@@ -18,6 +18,10 @@ import {
   getDailyAttendance,
   getEmployeeMonthly,
   getMonthlyAll,
+  getWorkSummary,
+  getEmployeeWorkDays,
+  exportWorkSummary,
+  exportEmployeeWorkDays,
   exportAttendance,
   correctAttendance,
   getAttendanceAudit,
@@ -79,6 +83,10 @@ router.put('/attendance-rules', saveAttendanceRules);
 router.get('/attendance/daily', getDailyAttendance);
 router.get('/attendance/monthly', getMonthlyAll);
 router.get('/attendance/export', exportAttendance);
+router.get('/attendance/work-summary', getWorkSummary);
+router.get('/attendance/work-summary/export', exportWorkSummary);
+router.get('/attendance/work-summary/:id/export', exportEmployeeWorkDays);
+router.get('/attendance/work-summary/:id', getEmployeeWorkDays);
 router.get('/attendance/employee/:id', getEmployeeMonthly);
 router.post('/attendance/correct', correctAttendance);
 router.post('/attendance/:id/correct', correctAttendance);

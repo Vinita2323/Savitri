@@ -348,6 +348,7 @@ export const AdminSidebar = () => {
             { id: 'employee_directory', label: 'Employee Directory' },
             { id: 'employee_attendance', label: 'Attendance Management' },
             { id: 'employee_attendance_report', label: 'Attendance Reports' },
+            { id: 'employee_work_summary', label: 'Work Summary' },
             { id: 'employee_tasks', label: 'Task Management' },
             { id: 'employee_review', label: 'Task Review' },
             { id: 'employee_leaves', label: 'Leave Management' },

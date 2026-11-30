@@ -33,6 +33,8 @@ const sellerPurchaseSchema = new mongoose.Schema(
       mime: { type: String, trim: true, default: '' },
       size: { type: Number, default: 0 },
     },
+    // Photos of the goods as proof of the purchase (up to 5), referenced the same way as the bill.
+    proofPhotos: { type: [{ _id: false, url: String, name: String, mime: String, size: Number }], default: [] },
     purchaseDate: { type: Date, required: true, index: true },
 
     // Stock effect

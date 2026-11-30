@@ -101,6 +101,24 @@ const normalizeInvoiceRef = (ref, sellerId) => {
   return { ok: true, value: { url, name: String(ref.name || 'invoice').slice(0, 120), mime: String(ref.mime || '').slice(0, 60), size: Number(ref.size) || 0 } };
 };
 
+export const MAX_PROOF_PHOTOS = 5;
+
+// Proof photos use the same upload as the bill, so the same ownership check applies; only pictures are allowed.
+export const normalizeProofPhotos = (list, sellerId) => {
+  if (list === undefined || list === null) return { ok: true, value: [] };
+  if (!Array.isArray(list)) return { ok: false, message: 'Proof photos are not valid.' };
+  if (list.length > MAX_PROOF_PHOTOS) return { ok: false, message: `You can add at most ${MAX_PROOF_PHOTOS} proof photos.` };
+  const value = [];
+  for (const ref of list) {
+    const photo = normalizeInvoiceRef(ref, sellerId);
+    if (!photo.ok || !photo.value || !/\.(jpe?g|png|webp)$/i.test(photo.value.url)) {
+      return { ok: false, message: 'A proof photo could not be used. Add JPG, PNG or WEBP photos again.' };
+    }
+    if (!value.some((x) => x.url === photo.value.url)) value.push(photo.value);
+  }
+  return { ok: true, value };
+};
+
 const newPurchaseId = () => {
   const d = new Date();
   const ymd = `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, '0')}${String(d.getUTCDate()).padStart(2, '0')}`;
@@ -188,6 +206,8 @@ export const createSellerPurchase = async (req, res, next) => {
 
     const invoice = normalizeInvoiceRef(b.invoiceFile, sellerId);
     if (!invoice.ok) return res.status(400).json({ success: false, message: invoice.message });
+    const proof = normalizeProofPhotos(b.proofPhotos, sellerId);
+    if (!proof.ok) return res.status(400).json({ success: false, message: proof.message });
 
     const product = await Product.findById(b.productId);
     if (!product || String(product.sellerId) !== sellerId) {
@@ -238,6 +258,7 @@ export const createSellerPurchase = async (req, res, next) => {
       invoiceNumber: String(b.invoiceNumber || '').trim().slice(0, 60),
       notes: String(b.notes || '').trim().slice(0, 500),
       ...(invoice.value ? { invoiceFile: invoice.value } : {}),
+      proofPhotos: proof.value,
       purchaseDate,
       stockUpdated: addToStock,
       previousStock,

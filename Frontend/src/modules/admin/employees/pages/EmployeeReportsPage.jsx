@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useEmployees } from '../context/EmployeeContext';
 import EmployeeHeader from '../components/EmployeeHeader';
+import { fmtShort } from '../../../employee/components/ui';
 
 export default function EmployeeReportsPage({ onNavigate, currentTab = 'reports' }) {
   const {
@@ -374,7 +375,7 @@ export default function EmployeeReportsPage({ onNavigate, currentTab = 'reports'
                   <th className="py-3 px-4">Check-Out</th>
                   <th className="py-3 px-4">Hours</th>
                   <th className="py-3 px-4">Status</th>
-                  <th className="py-3 px-4">Late (Min)</th>
+                  <th className="py-3 px-4">Late</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -418,7 +419,7 @@ export default function EmployeeReportsPage({ onNavigate, currentTab = 'reports'
                       </td>
                       <td className="py-3.5 px-4">
                         <span className={row.lateMinutes > 0 ? 'text-rose-600 font-bold' : 'text-slate-400'}>
-                          {row.lateMinutes ? `${row.lateMinutes}m` : '-'}
+                          {row.lateMinutes ? fmtShort(row.lateMinutes) : '-'}
                         </span>
                       </td>
                     </tr>
@@ -533,7 +534,7 @@ export default function EmployeeReportsPage({ onNavigate, currentTab = 'reports'
                             )}
                             {isLate && (
                               <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-700">
-                                Late ({row.lateMinutes || 0}m)
+                                Late ({fmtShort(row.lateMinutes)})
                               </span>
                             )}
                           </td>
@@ -543,7 +544,7 @@ export default function EmployeeReportsPage({ onNavigate, currentTab = 'reports'
                           <td className="py-3.5 px-4 text-xs text-slate-500 max-w-xs">
                             {isMissingCheckout
                               ? 'Employee clocked in but no checkout timestamp was recorded for the shift.'
-                              : `Shift started with ${row.lateMinutes} minutes delay beyond allowed grace period.`}
+                              : `Shift started with ${fmtShort(row.lateMinutes)} delay beyond allowed grace period.`}
                           </td>
                           <td className="py-3.5 px-4">
                             <button

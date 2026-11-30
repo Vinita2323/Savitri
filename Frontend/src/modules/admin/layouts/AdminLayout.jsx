@@ -100,6 +100,7 @@ const CatalogControlPage = lazy(() => import('../catalog/CatalogControlPage'));
 const FulfillmentsPage = lazy(() => import('../fulfillment/FulfillmentsPage'));
 const EmployeeRegistrationsPage = lazy(() => import('../employees/pages/EmployeeRegistrationsPage'));
 const EmployeeAttendanceReportPage = lazy(() => import('../employees/pages/EmployeeAttendanceReportPage'));
+const EmployeeWorkSummaryPage = lazy(() => import('../employees/pages/EmployeeWorkSummaryPage'));
 const EmployeeTaskReviewPage = lazy(() => import('../employees/pages/EmployeeTaskReviewPage'));
 const EmployeeRulesPage = lazy(() => import('../employees/pages/EmployeeRulesPage'));
 const EmployeeSelfieMonitoringPage = lazy(() => import('../employees/pages/EmployeeSelfieMonitoringPage'));
@@ -396,6 +397,9 @@ const AdminLayoutContent = () => {
       case 'employee_attendance_report':
       case 'employees/attendance-report':
         return <EmployeeAttendanceReportPage onNavigate={(tab) => setActiveTab(tab)} />;
+      case 'employee_work_summary':
+      case 'employees/work-summary':
+        return <EmployeeWorkSummaryPage onNavigate={(tab) => setActiveTab(tab)} />;
       case 'employee_review':
       case 'employees/review':
         return <EmployeeTaskReviewPage onNavigate={(tab) => setActiveTab(tab)} />;

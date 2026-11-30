@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useEmployee } from '../context/EmployeeContext';
 import { EmployeeHeader } from '../components/EmployeeHeader';
+import { fmtShort } from '../../../employee/components/ui';
 import {
   Users,
   UserCheck,
@@ -307,7 +308,7 @@ export const EmployeeDashboardPage = ({ onNavigate }) => {
                             }`}
                           >
                             {rec.status}
-                            {rec.lateMinutes > 0 && ` (+${rec.lateMinutes}m)`}
+                            {rec.lateMinutes > 0 && ` (+${fmtShort(rec.lateMinutes)})`}
                           </span>
                         </td>
                       </tr>

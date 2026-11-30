@@ -17,6 +17,7 @@ import {
   getRules,
   istDateString,
   istMinutesOfDay,
+  liveWorkedMinutes,
   logActivity,
   notifyEmployee,
   parseHHmm,
@@ -366,7 +367,7 @@ export const getAttendanceRecords = async (req, res) => {
       total,
       page: Number(page),
       pages: Math.ceil(total / Number(limit)),
-      records,
+      records: records.map((r) => ({ ...r, totalDurationMinutes: liveWorkedMinutes(r) })),
     });
   } catch (err) {
     return res.status(500).json({ success: false, message: err.message });

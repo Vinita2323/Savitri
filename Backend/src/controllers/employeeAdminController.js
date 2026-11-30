@@ -37,8 +37,12 @@ import {
   recomputeAttendance,
   sanitizeEmployee,
   weekdayOfDateString,
-  workedMinutes,
+  liveWorkedMinutes,
+  isWorkedDay,
+  summarizeWork,
 } from '../services/employeeCore.js';
+import { renderXlsx, renderTablePdf } from '../services/payrollReports.js';
+import { summaryTable, employeeTable } from '../services/workReports.js';
 
 const fail = (res, status, message, extra = {}) => res.status(status).json({ success: false, message, ...extra });
 const serverError = (res, err) => {
@@ -419,7 +423,7 @@ export const getDailyAttendance = async (req, res) => {
         status,
         checkIn: rec?.checkIn || null,
         checkOut: rec?.checkOut || null,
-        workedMinutes: rec ? (rec.sessions?.some((x) => !x.logoutAt) && date === today ? workedMinutes(rec.sessions) : rec.totalDurationMinutes || 0) : 0,
+        workedMinutes: rec ? liveWorkedMinutes(rec) : 0,
         lateMinutes: rec?.lateMinutes || 0,
         loginCount: rec?.loginCount || 0,
         corrected: Boolean(rec?.correctionHistory?.length),
@@ -471,6 +475,120 @@ export const getMonthlyAll = async (req, res) => {
       rows.push({ employee: { _id: e._id, employeeId: e.employeeId, fullName: e.fullName, department: e.department, brandName: e.brandName }, ...s.counts, totalWorkedMinutes: s.totalWorkedMinutes });
     }
     return res.json({ success: true, month, rows });
+  } catch (err) {
+    return serverError(res, err);
+  }
+};
+
+const WORK_FIELDS = 'employee dateString status checkIn checkOut totalDurationMinutes sessions correction.isCorrected';
+
+/** Optional from / to (YYYY-MM-DD). No "from" means since the first record; "to" is never later than today. */
+const workRange = (req) => {
+  const today = istDateString();
+  const from = isValidDateString(req.query.from) ? req.query.from : null;
+  const to = isValidDateString(req.query.to) && req.query.to < today ? req.query.to : today;
+  return { from, to, dateString: from ? { $gte: from, $lte: to } : { $lte: to } };
+};
+
+const workEmployeeFilter = (req) => {
+  const empFilter = { ...brandFilter(req), ...EXPECTED_FILTER, registrationStatus: { $nin: ['Pending', 'Rejected'] } };
+  const s = str(req.query.search, 80);
+  if (s) {
+    const re = new RegExp(escapeRegex(s), 'i');
+    empFilter.$or = [{ fullName: re }, { employeeId: re }, { email: re }, { phone: re }];
+  }
+  return empFilter;
+};
+
+const workRows = async (empFilter, dateString, { skip = 0, limit }) => {
+  const emps = await Employee.find(empFilter).select('fullName employeeId department brandName joiningDate createdAt').sort({ fullName: 1, _id: 1 }).skip(skip).limit(limit).lean();
+  const records = await Attendance.find({ employee: { $in: emps.map((e) => e._id) }, dateString }).select(WORK_FIELDS).lean();
+  const byEmp = new Map(emps.map((e) => [String(e._id), []]));
+  for (const r of records) byEmp.get(String(r.employee))?.push(r);
+  return emps.map((e) => ({
+    employee: { _id: e._id, employeeId: e.employeeId, fullName: e.fullName, department: e.department, brandName: e.brandName },
+    since: attendanceStartDate(e),
+    ...summarizeWork(byEmp.get(String(e._id))),
+  }));
+};
+
+const workDays = async (emp, dateString) => {
+  const records = await Attendance.find({ employee: emp._id, dateString }).select(WORK_FIELDS).sort({ dateString: -1 }).lean();
+  const days = records.filter(isWorkedDay).map((r) => ({
+    date: r.dateString,
+    status: r.status,
+    checkIn: r.checkIn || null,
+    checkOut: r.checkOut || null,
+    workedMinutes: liveWorkedMinutes(r),
+  }));
+  return { summary: summarizeWork(records), days };
+};
+
+const sendWorkFile = async (res, table, format, name) => {
+  const buffer = format === 'xlsx' ? await renderXlsx(table) : await renderTablePdf(table);
+  res.setHeader('Content-Type', format === 'xlsx' ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename="${name}.${format}"`);
+  return res.send(buffer);
+};
+
+/** Days and hours worked by each employee, till date or within a date range. */
+export const getWorkSummary = async (req, res) => {
+  try {
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 50));
+    const { from, to, dateString } = workRange(req);
+    if (from && from > to) return fail(res, 400, 'The "from" date must not be after the "to" date.');
+    const empFilter = workEmployeeFilter(req);
+    const total = await Employee.countDocuments(empFilter);
+    const rows = await workRows(empFilter, dateString, { skip: (page - 1) * limit, limit });
+    return res.json({ success: true, from, to, total, page, pages: Math.ceil(total / limit), rows });
+  } catch (err) {
+    return serverError(res, err);
+  }
+};
+
+/** PDF / Excel of the summary for every matching employee (not only the page on screen). */
+export const exportWorkSummary = async (req, res) => {
+  try {
+    const format = req.query.format === 'xlsx' ? 'xlsx' : 'pdf';
+    const { from, to, dateString } = workRange(req);
+    if (from && from > to) return fail(res, 400, 'The "from" date must not be after the "to" date.');
+    const bf = brandFilter(req);
+    const rows = await workRows(workEmployeeFilter(req), dateString, { limit: 2000 });
+    const scope = bf.brandId ? rows[0]?.employee.brandName || bf.brandId : 'All brands';
+    const table = summaryTable({ rows, from, to, scope, showBrand: !bf.brandId, search: str(req.query.search, 80), format });
+    await logActivity({ action: 'attendance_exported', actor: actorFromReq(req), brandId: bf.brandId || '', details: { report: 'work-summary', from, to, format, rows: rows.length } });
+    return await sendWorkFile(res, table, format, `work-summary_${from || 'start'}_${to}`);
+  } catch (err) {
+    return serverError(res, err);
+  }
+};
+
+/** The dates one employee worked, newest first, with the time recorded on each. */
+export const getEmployeeWorkDays = async (req, res) => {
+  try {
+    const emp = await loadEmployee(req, res, req.params.id);
+    if (!emp) return undefined;
+    const { from, to, dateString } = workRange(req);
+    const { summary, days } = await workDays(emp, dateString);
+    return res.json({ success: true, from, to, employee: { _id: emp._id, employeeId: emp.employeeId, fullName: emp.fullName }, ...summary, days });
+  } catch (err) {
+    return serverError(res, err);
+  }
+};
+
+/** PDF / Excel of one employee's worked dates. */
+export const exportEmployeeWorkDays = async (req, res) => {
+  try {
+    const emp = await loadEmployee(req, res, req.params.id);
+    if (!emp) return undefined;
+    const format = req.query.format === 'xlsx' ? 'xlsx' : 'pdf';
+    const { from, to, dateString } = workRange(req);
+    if (from && from > to) return fail(res, 400, 'The "from" date must not be after the "to" date.');
+    const { summary, days } = await workDays(emp, dateString);
+    const table = employeeTable({ employee: emp, days, summary, from, to, format });
+    await logActivity({ action: 'attendance_exported', actor: actorFromReq(req), employee: emp, details: { report: 'employee-work', from, to, format, rows: days.length } });
+    return await sendWorkFile(res, table, format, `work-report_${emp.employeeId}_${to}`);
   } catch (err) {
     return serverError(res, err);
   }

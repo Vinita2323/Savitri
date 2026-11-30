@@ -1,13 +1,16 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, Boxes, CheckCircle2, ChevronLeft, ChevronRight, FileText, IndianRupee, Loader2, Paperclip, Plus, Search, ShoppingBag, Truck, X } from 'lucide-react';
+import { AlertCircle, Boxes, Camera, CheckCircle2, ChevronLeft, ChevronRight, FileText, IndianRupee, Loader2, Paperclip, Plus, Search, ShoppingBag, Truck, X } from 'lucide-react';
 import { productService, authService } from '../../../services/authService';
 import { sellerPurchaseService } from '../../../services/sellerPurchaseService';
 import SupplierNameInput from '../../../components/SupplierNameInput';
+import ProofPhotoThumbs from '../../../components/ProofPhotoThumbs';
 import { subscribeRealtime } from '../../../services/financeSocket';
 import { getEffectiveStock } from '../../../utils/productStock';
-import { INVOICE_ACCEPT, checkInvoiceFile, fileHref, formatFileSize } from '../../../utils/fileUrl';
+import { INVOICE_ACCEPT, INVOICE_MAX_BYTES, checkInvoiceFile, fileHref, formatFileSize } from '../../../utils/fileUrl';
 
 const PAGE_SIZE = 10;
+const MAX_PHOTOS = 5;
+const PHOTO_ACCEPT = 'image/jpeg,image/png,image/webp';
 const todayStr = () => new Date().toISOString().slice(0, 10);
 const inr = (v) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 }).format(Number(v) || 0);
 const day = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }); };
@@ -29,6 +32,12 @@ const Purchases = () => {
   const [attachingId, setAttachingId] = useState('');
   const [rowMsg, setRowMsg] = useState('');
   const fileInput = useRef(null);
+  // photos of the goods as proof: [{ id, file, preview, ref }]; `ref` is set once the photo is uploaded
+  const [photos, setPhotos] = useState([]);
+  const photoInput = useRef(null);
+  const photosRef = useRef(photos);
+  photosRef.current = photos;
+  useEffect(() => () => photosRef.current.forEach((p) => URL.revokeObjectURL(p.preview)), []);
 
   // history
   const [list, setList] = useState({ purchases: [], total: 0, pages: 1, summary: null, suppliers: [] });
@@ -134,6 +143,28 @@ const Purchases = () => {
   useEffect(() => { loadSuppliers(); }, [loadSuppliers]);
   const pickSupplier = (s, { typed } = {}) => setForm((x) => ({ ...x, supplierName: s.name, supplierPhone: typed && x.supplierPhone ? x.supplierPhone : s.phone || (typed ? x.supplierPhone : '') }));
 
+  const addPhotos = (e) => {
+    const files = [...(e.target.files || [])];
+    e.target.value = '';
+    if (!files.length) return;
+    const problems = [];
+    const good = files.filter((f) => {
+      if (!PHOTO_ACCEPT.split(',').includes(f.type)) { problems.push(`"${f.name}" is not a JPG, PNG or WEBP photo.`); return false; }
+      if (f.size > INVOICE_MAX_BYTES || f.size === 0) { problems.push(`"${f.name}" must be a photo of up to 5 MB.`); return false; }
+      return true;
+    });
+    const room = MAX_PHOTOS - photos.length;
+    if (good.length > room) problems.push(`Only ${room} more photo(s) can be added (at most ${MAX_PHOTOS}).`);
+    const added = good.slice(0, room).map((file) => ({ id: `${Date.now()}-${Math.random()}`, file, preview: URL.createObjectURL(file), ref: null }));
+    setPhotos((all) => [...all, ...added]);
+    setFormError(problems.join(' '));
+  };
+  const removePhoto = (id) => {
+    const gone = photos.find((p) => p.id === id);
+    if (gone) URL.revokeObjectURL(gone.preview);
+    setPhotos((all) => all.filter((p) => p.id !== id));
+  };
+
   const submit = async (e) => {
     e.preventDefault();
     setFormError(''); setNotice('');
@@ -155,12 +186,29 @@ const Purchases = () => {
           return;
         }
       }
-      const res = await sellerPurchaseService.create({ ...form, quantity: qty, unitPrice: price, ...(invoiceFile ? { invoiceFile } : {}) });
+      const proofPhotos = [];
+      for (const photo of photos) {
+        let ref = photo.ref;
+        if (!ref) {
+          try {
+            ref = (await sellerPurchaseService.uploadInvoice(photo.file)).invoiceFile;
+          } catch (err) {
+            setFormError(`"${photo.file.name}": ${err?.response?.data?.message || 'the photo could not be uploaded.'} The purchase was not recorded.`);
+            return;
+          }
+          // remembered, so a retry does not upload the same photo again
+          setPhotos((all) => all.map((p) => (p.id === photo.id ? { ...p, ref } : p)));
+        }
+        proofPhotos.push(ref);
+      }
+      const res = await sellerPurchaseService.create({ ...form, quantity: qty, unitPrice: price, ...(invoiceFile ? { invoiceFile } : {}), proofPhotos });
       setNotice(`Purchase ${res.purchase.purchaseId} recorded${res.purchase.stockUpdated ? ` — stock is now ${res.purchase.newStock}` : ''}.`);
       setForm({ ...EMPTY, purchaseDate: form.purchaseDate, supplierName: form.supplierName, addToStock: form.addToStock, updateCostPrice: form.updateCostPrice });
       setPickerText('');
       setInvoice(null);
       if (fileInput.current) fileInput.current.value = '';
+      photos.forEach((p) => URL.revokeObjectURL(p.preview));
+      setPhotos([]);
       setPage(1);
       setReload((n) => n + 1);
       loadProducts();
@@ -316,6 +364,25 @@ const Purchases = () => {
               </button>
             )}
           </div>
+          <div className="md:col-span-2 xl:col-span-4" data-testid="pur-proof">
+            <span className={label}>Purchase proof photos (optional)</span>
+            <p className="m-0 mb-2 text-xs text-slate-400">Photos of the stock you received, as proof of the purchase. Up to {MAX_PHOTOS} photos (JPG, PNG or WEBP, 5 MB each).</p>
+            <div className="flex flex-wrap items-center gap-3">
+              {photos.map((ph) => (
+                <div key={ph.id} data-testid="pur-proof-photo" className="relative h-20 w-20 overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
+                  <img src={ph.preview} alt={ph.file.name} title={ph.file.name} className="h-full w-full object-cover" />
+                  <button type="button" data-testid="pur-proof-remove" aria-label={`Remove ${ph.file.name}`} disabled={saving} onClick={() => removePhoto(ph.id)} className="absolute right-1 top-1 flex h-6 w-6 cursor-pointer items-center justify-center rounded-full border-none bg-white/90 p-0 text-rose-600 shadow disabled:opacity-40"><X size={14} /></button>
+                </div>
+              ))}
+              {photos.length < MAX_PHOTOS && (
+                <button type="button" data-testid="pur-proof-add" disabled={saving} onClick={() => photoInput.current?.click()} className="flex h-20 w-20 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-[#689A2B] bg-emerald-50/40 text-xs font-semibold text-[#557f22] disabled:opacity-40">
+                  <Camera size={18} /> Add photo
+                </button>
+              )}
+              {photos.length > 0 && <span className="text-xs text-slate-500">{photos.length} of {MAX_PHOTOS} added</span>}
+              <input ref={photoInput} data-testid="pur-proof-file" type="file" accept={PHOTO_ACCEPT} multiple onChange={addPhotos} className="hidden" />
+            </div>
+          </div>
         </div>
 
         <div className="flex flex-col gap-3 rounded-xl border border-slate-100 bg-slate-50 p-3 sm:flex-row sm:items-center sm:justify-between">
@@ -348,12 +415,12 @@ const Purchases = () => {
           </div>
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[900px] border-collapse text-left text-sm">
-            <thead><tr className="bg-slate-50 text-xs uppercase tracking-wider text-slate-500">{['Purchase', 'Date', 'Product', 'Qty', 'Unit price', 'Total', 'Supplier', 'Invoice', 'Status', ''].map((h) => <th key={h} className="border-b border-slate-100 px-3 py-3 font-medium">{h}</th>)}</tr></thead>
+          <table className="w-full min-w-[1040px] border-collapse text-left text-sm">
+            <thead><tr className="bg-slate-50 text-xs uppercase tracking-wider text-slate-500">{['Purchase', 'Date', 'Product', 'Qty', 'Unit price', 'Total', 'Supplier', 'Invoice', 'Proof', 'Status', ''].map((h) => <th key={h} className="border-b border-slate-100 px-3 py-3 font-medium">{h}</th>)}</tr></thead>
             <tbody className="divide-y divide-slate-100" data-testid="pur-rows">
-              {listLoading ? <tr><td colSpan={10} className="px-4 py-12 text-center text-slate-500"><span className="inline-flex items-center gap-2"><Loader2 size={15} className="animate-spin" /> Loading…</span></td></tr>
-                : listError ? <tr><td colSpan={10} className="px-4 py-12 text-center text-rose-700">{listError}</td></tr>
-                : list.purchases.length === 0 ? <tr><td colSpan={10} className="px-4 py-12 text-center text-slate-500">No purchases yet. Record your first restock above.</td></tr>
+              {listLoading ? <tr><td colSpan={11} className="px-4 py-12 text-center text-slate-500"><span className="inline-flex items-center gap-2"><Loader2 size={15} className="animate-spin" /> Loading…</span></td></tr>
+                : listError ? <tr><td colSpan={11} className="px-4 py-12 text-center text-rose-700">{listError}</td></tr>
+                : list.purchases.length === 0 ? <tr><td colSpan={11} className="px-4 py-12 text-center text-slate-500">No purchases yet. Record your first restock above.</td></tr>
                 : list.purchases.map((p) => (
                   <tr key={p._id} data-testid="pur-row" className="hover:bg-slate-50/70">
                     <td className="px-3 py-3 font-mono text-xs text-slate-600">{p.purchaseId}{p.invoiceNumber ? <div className="text-slate-400">{p.invoiceNumber}</div> : null}</td>
@@ -375,6 +442,7 @@ const Purchases = () => {
                         <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-slate-600 hover:border-[#689A2B]">{attachingId === p._id ? <Loader2 size={12} className="animate-spin" /> : <Paperclip size={12} />} {attachingId === p._id ? 'Uploading…' : 'Attach'}<input type="file" data-testid="pur-attach-input" accept={INVOICE_ACCEPT} className="hidden" disabled={attachingId === p._id} onChange={(e) => { attachLater(p, e.target.files?.[0]); e.target.value = ''; }} /></label>
                       ) : <span className="text-slate-300">—</span>}
                     </td>
+                    <td className="px-3 py-3"><ProofPhotoThumbs photos={p.proofPhotos} size="h-9 w-9" className="w-[130px]" /></td>
                     <td className="px-3 py-3"><span className={`rounded-full border px-2.5 py-0.5 text-xs ${p.status === 'CANCELLED' ? 'border-rose-200 bg-rose-50 text-rose-700' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}>{p.status === 'CANCELLED' ? 'Cancelled' : 'Recorded'}</span></td>
                     <td className="px-3 py-3 text-right">{p.status === 'RECORDED' && <button type="button" data-testid="pur-cancel" onClick={() => { setCancelTarget(p); setCancelReason(''); setCancelError(''); }} className="cursor-pointer rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-xs font-semibold text-rose-600 hover:bg-rose-50">Cancel</button>}</td>
                   </tr>

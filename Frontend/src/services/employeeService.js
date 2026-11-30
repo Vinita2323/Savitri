@@ -77,6 +77,20 @@ export const employeeManagementService = {
   dailyAttendance: (params = {}) => unwrap(API.get('/employee-management/attendance/daily', { params }), 'Could not load attendance'),
   monthlyAttendance: (params = {}) => unwrap(API.get('/employee-management/attendance/monthly', { params }), 'Could not load monthly attendance'),
   employeeAttendance: (id, params = {}) => unwrap(API.get(`/employee-management/attendance/employee/${id}`, { params }), 'Could not load attendance'),
+  workSummary: (params = {}) => unwrap(API.get('/employee-management/attendance/work-summary', { params }), 'Could not load the work summary'),
+  employeeWorkDays: (id, params = {}) => unwrap(API.get(`/employee-management/attendance/work-summary/${id}`, { params }), 'Could not load the worked days'),
+  /** PDF or Excel of the work summary; with an employee id, of that employee's worked dates. Resolves to a Blob. */
+  workReportFile: async (employeeId, params = {}) => {
+    const path = `/employee-management/attendance/work-summary${employeeId ? `/${employeeId}` : ''}/export`;
+    try {
+      return (await API.get(path, { params, responseType: 'blob', timeout: 120000 })).data;
+    } catch (err) {
+      const text = await err.response?.data?.text?.().catch(() => '');
+      let message = '';
+      try { message = JSON.parse(text).message; } catch { /* not a JSON answer */ }
+      throw new Error(message || 'Could not create the report');
+    }
+  },
   attendanceAudit: (id) => unwrap(API.get(`/employee-management/attendance/${id}/audit`), 'Could not load audit trail'),
   correctAttendance: (body) => unwrap(API.post('/employee-management/attendance/correct', body), 'Could not save correction'),
   exportAttendance: async (params = {}) => {

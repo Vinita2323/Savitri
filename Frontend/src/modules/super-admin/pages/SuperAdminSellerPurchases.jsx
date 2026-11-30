@@ -12,6 +12,7 @@ import { downloadTablePdf, pdfMoney } from '../utils/tablePdf';
 import {
   DetailDrawer, Fact, PurchaseSummaryCards, selectClass, tableClass, tableWrap, tdClass, textButtonClass, thClass,
 } from '../components/seller-purchases/purchaseUi';
+import ProofPhotoThumbs from '../../../components/ProofPhotoThumbs';
 
 const PAGE_SIZE = 20;
 const EMPTY_FILTERS = { search: '', sellerId: '', supplier: '', category: '', status: 'RECORDED', from: '', to: '' };
@@ -302,6 +303,7 @@ export const SuperAdminSellerPurchases = () => {
             <Fact label="Supplier phone" value={sel.supplierPhone || '—'} />
             <Fact label="Invoice no." value={sel.invoiceNumber || '—'} />
             <Fact label="Invoice file" value={sel.invoiceFile?.url ? <a data-testid="sp-detail-invoice" href={fileHref(sel.invoiceFile.url)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-[#2563eb] no-underline hover:underline"><FileText size={14} /> {sel.invoiceFile.name || 'View invoice'}</a> : 'Not attached'} />
+            <Fact label="Proof photos" value={sel.proofPhotos?.length ? <ProofPhotoThumbs photos={sel.proofPhotos} size="h-16 w-16" className="justify-end" /> : 'Not added'} />
             <Fact label="Stock added" value={sel.stockUpdated ? `Yes (${sel.previousStock} → ${sel.newStock})` : 'No (record only)'} />
             <Fact label="Seller" value={`${sel.seller?.name || '—'}${sel.seller?.city ? ` · ${sel.seller.city}` : ''}`} />
             <Fact label="Status" value={sel.status === 'CANCELLED' ? `Cancelled ${formatWhen(sel.cancelledAt)}${sel.cancelReason ? ` — ${sel.cancelReason}` : ''}` : 'Recorded'} />

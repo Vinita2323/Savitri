@@ -201,6 +201,11 @@ export const SuperAdminSidebar = () => {
           icon: CalendarCheck,
         },
         {
+          to: '/super-admin/employees/work-summary',
+          label: 'Work Summary',
+          icon: CalendarCheck,
+        },
+        {
           to: '/super-admin/employees/tasks',
           label: 'Task Management',
           icon: ClipboardList,

@@ -52,7 +52,7 @@ router.use(protect('seller'));
 router.get('/', listMySellerPurchases);
 router.get('/suppliers', listMySellerSuppliers);
 router.post('/', simpleRateLimit({ windowMs: 60_000, max: 60 }), createSellerPurchase);
-router.post('/invoice', simpleRateLimit({ windowMs: 60_000, max: 30 }), runInvoiceUpload, uploadPurchaseInvoice);
+router.post('/invoice', simpleRateLimit({ windowMs: 60_000, max: 60 }), runInvoiceUpload, uploadPurchaseInvoice);
 router.put('/:id/invoice', simpleRateLimit({ windowMs: 60_000, max: 60 }), setPurchaseInvoice);
 router.put('/:id/cancel', simpleRateLimit({ windowMs: 60_000, max: 60 }), cancelSellerPurchase);
 

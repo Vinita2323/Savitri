@@ -512,7 +512,7 @@ export const listSalaryEmployees = async ({ scope, search, department, salaryTyp
   if (search) { const rx = new RegExp(String(search).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'); q.$or = [{ fullName: rx }, { employeeId: rx }]; }
   const sal = await EmployeeSalary.find({ ...brandFilter(scope) }).lean();
   const byEmp = new Map(sal.map((s) => [String(s.employee), s]));
-  let emps = await Employee.find(q).select('_id employeeId fullName department designation brandId').sort({ fullName: 1 }).lean();
+  let emps = await Employee.find(q).select('_id employeeId fullName department designation brandId joiningDate').sort({ fullName: 1 }).lean();
   if (salaryType) emps = emps.filter((e) => byEmp.get(String(e._id))?.salaryType === salaryType);
   if (configured === 'YES') emps = emps.filter((e) => byEmp.has(String(e._id)));
   if (configured === 'NO') emps = emps.filter((e) => !byEmp.has(String(e._id)));
@@ -524,7 +524,7 @@ export const listSalaryEmployees = async ({ scope, search, department, salaryTyp
     total: emps.length, page: pg, pages: Math.max(1, Math.ceil(emps.length / lim)), departments,
     employees: slice.map((e) => {
       const s = byEmp.get(String(e._id));
-      return { id: String(e._id), employeeId: e.employeeId, name: e.fullName, department: e.department, designation: e.designation, brandId: e.brandId, configured: Boolean(s), salary: s ? shapeStructure(s) : null, nextPaymentDate: s ? nextPaymentDate(s) : null };
+      return { id: String(e._id), employeeId: e.employeeId, name: e.fullName, department: e.department, designation: e.designation, brandId: e.brandId, joiningDate: e.joiningDate ? istDateString(e.joiningDate) : null, configured: Boolean(s), salary: s ? shapeStructure(s) : null, nextPaymentDate: s ? nextPaymentDate(s) : null };
     }),
   };
 };

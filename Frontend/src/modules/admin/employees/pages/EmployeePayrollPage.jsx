@@ -45,7 +45,7 @@ export const EmployeePayrollPage = ({ onNavigate }) => {
         <Tabs tabs={TABS} value={tab} onChange={setTab} />
         {tab === 'dashboard' && <PayrollDashboardTab {...common} />}
         {tab === 'setup' && <SalarySetupTab {...common} />}
-        {tab === 'payroll' && <PayrollRunsTab {...common} />}
+        {tab === 'payroll' && <PayrollRunsTab {...common} onOpenSetup={() => setTab('setup')} />}
         {tab === 'adjustments' && <AdjustmentsTab {...common} />}
         {tab === 'reports' && <ReportsTab {...common} />}
         {tab === 'policy' && <PolicyAuditTab {...common} />}

@@ -3,7 +3,7 @@ import { Download, History, Pencil } from 'lucide-react';
 import { useEmployee } from '../context/EmployeeContext';
 import { EmployeeHeader } from '../components/EmployeeHeader';
 import { employeeManagementService } from '../../../../services/employeeService';
-import { Badge, Card, Empty, Field, Notice, Spinner, btnGhost, btnPrimary, fmtDate, fmtDateTime, fmtDuration, fmtTime, inputCls, todayIST } from '../../../employee/components/ui';
+import { Badge, Card, Empty, Field, Notice, Spinner, btnGhost, btnPrimary, fmtDate, fmtDateTime, fmtDuration, fmtShort, fmtTime, inputCls, todayIST } from '../../../employee/components/ui';
 
 const STATUSES = ['ALL', 'Present', 'Late', 'Half Day', 'Absent', 'On Leave', 'Holiday', 'Weekly Off'];
 const CORRECTABLE = ['Present', 'Late', 'Half Day', 'Absent', 'On Leave', 'Holiday'];
@@ -106,7 +106,7 @@ export const EmployeeAttendanceReportPage = ({ onNavigate }) => {
                         <td className="px-3 py-3 text-slate-700">{fmtTime(r.checkIn)}</td>
                         <td className="px-3 py-3 text-slate-700">{fmtTime(r.checkOut)}</td>
                         <td className="px-3 py-3 text-slate-700">{r.workedMinutes ? fmtDuration(r.workedMinutes) : '—'}</td>
-                        <td className="px-3 py-3 text-slate-700">{r.lateMinutes ? `${r.lateMinutes}m` : '—'}</td>
+                        <td className="px-3 py-3 text-slate-700">{r.lateMinutes ? fmtShort(r.lateMinutes) : '—'}</td>
                         <td className="px-3 py-3"><div className="flex justify-end gap-1.5">
                           {r.recordId && r.corrected && <button type="button" className={`${btnGhost} !px-2.5 !py-1.5`} title="Audit trail" onClick={() => showAudit(r)}><History className="w-3.5 h-3.5" /></button>}
                           <button type="button" className={`${btnGhost} !px-2.5 !py-1.5 !text-xs`} data-perm="attendance.edit" onClick={() => openFix(r)}><Pencil className="w-3.5 h-3.5" /> Correct</button>

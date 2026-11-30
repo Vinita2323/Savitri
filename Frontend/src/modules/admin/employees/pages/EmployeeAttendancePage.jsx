@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useEmployee } from '../context/EmployeeContext';
 import { EmployeeHeader } from '../components/EmployeeHeader';
+import { fmtShort } from '../../../employee/components/ui';
 import {
   Clock,
   Calendar,
@@ -345,7 +346,7 @@ export const EmployeeAttendancePage = ({ onNavigate }) => {
                               }`}
                             >
                               {rec.status}
-                              {rec.lateMinutes > 0 && ` (+${rec.lateMinutes}m)`}
+                              {rec.lateMinutes > 0 && ` (+${fmtShort(rec.lateMinutes)})`}
                             </span>
                             {rec.correction?.isCorrected && (
                               <span

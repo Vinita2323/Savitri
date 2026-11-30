@@ -187,6 +187,49 @@ export const workedMinutes = (sessions = [], now = new Date()) => {
   return Math.round(total / 60000);
 };
 
+/**
+ * Worked minutes to display. The stored total only changes on login / logout / check-out, so a row that
+ * is still on duty today is counted up to `now`. Closed rows and past days keep the stored total.
+ */
+export const liveWorkedMinutes = (att, now = new Date()) => {
+  const stored = att.totalDurationMinutes || 0;
+  if (att.checkOut || att.dateString !== istDateString(now)) return stored;
+  if (att.sessions?.some((s) => !s.logoutAt)) return workedMinutes(att.sessions, now);
+  // A check-in recorded by an admin has no login sessions: count from the check-in time.
+  if (!att.sessions?.length && att.checkIn && !['Absent', 'On Leave', 'Holiday'].includes(att.status)) {
+    return Math.max(0, Math.round((now.getTime() - new Date(att.checkIn).getTime()) / 60000));
+  }
+  return stored;
+};
+
+/**
+ * Whether the employee worked on this attendance row. A half day with no check-in is an approved half-day leave,
+ * unless an admin set it by correction.
+ */
+export const isWorkedDay = (att) => {
+  if (['Present', 'Late', 'Incomplete'].includes(att.status)) return true;
+  return att.status === 'Half Day' && Boolean(att.checkIn || att.correction?.isCorrected);
+};
+
+/** Totals over any number of attendance rows: days worked and the time recorded on those days. */
+export const summarizeWork = (records = [], now = new Date()) => {
+  const today = istDateString(now);
+  const total = { daysWorked: 0, fullDays: 0, halfDays: 0, lateDays: 0, workedMinutes: 0, missingCheckout: 0, firstWorked: null, lastWorked: null };
+  for (const r of records) {
+    if (!isWorkedDay(r)) continue;
+    total.daysWorked += 1;
+    if (r.status === 'Half Day') total.halfDays += 1;
+    else total.fullDays += 1;
+    if (r.status === 'Late') total.lateDays += 1;
+    total.workedMinutes += liveWorkedMinutes(r, now);
+    // A past day that was never checked out holds only part of the time, or none.
+    if (r.checkIn && !r.checkOut && r.dateString < today) total.missingCheckout += 1;
+    if (!total.firstWorked || r.dateString < total.firstWorked) total.firstWorked = r.dateString;
+    if (!total.lastWorked || r.dateString > total.lastWorked) total.lastWorked = r.dateString;
+  }
+  return total;
+};
+
 const lateInfo = (firstLogin, rules) => {
   const start = parseHHmm(rules.officeStartTime, 570);
   const grace = Number(rules.graceMinutes) || 0;

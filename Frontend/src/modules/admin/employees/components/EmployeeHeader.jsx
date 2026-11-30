@@ -21,6 +21,7 @@ import {
   Activity,
   Camera,
   Wallet,
+  Timer,
 } from 'lucide-react';
 
 export const EmployeeHeader = ({ activeTabName = 'dashboard', onNavigate }) => {
@@ -37,6 +38,7 @@ export const EmployeeHeader = ({ activeTabName = 'dashboard', onNavigate }) => {
     { id: 'directory', to: `${basePath}/directory`, label: 'Directory', icon: Users },
     { id: 'attendance', to: `${basePath}/attendance`, label: 'Attendance', icon: Clock },
     { id: 'attendance-report', to: `${basePath}/attendance-report`, label: 'Attendance Reports', icon: CalendarRange },
+    { id: 'work-summary', to: `${basePath}/work-summary`, label: 'Work Summary', icon: Timer },
     { id: 'tasks', to: `${basePath}/tasks`, label: 'Tasks', icon: CheckSquare },
     { id: 'selfies', to: `${basePath}/selfies`, label: 'Selfie Monitoring', icon: Camera },
     { id: 'review', to: `${basePath}/review`, label: 'Task Review', icon: ClipboardCheck },

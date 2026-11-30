@@ -130,9 +130,10 @@ export const renderXlsx = async (table) => {
   for (const r of table.rows) ws.addRow(table.columns.map((c) => (c.type === 'money' ? (r[c.key] || 0) / 100 : r[c.key] ?? '')));
   const tr = ws.addRow(table.columns.map((c, i) => (i === 0 ? 'TOTAL' : table.totals && c.key in table.totals ? (c.type === 'money' ? table.totals[c.key] / 100 : table.totals[c.key]) : '')));
   tr.font = { bold: true };
+  if (table.note) ws.addRow([table.note]).font = { italic: true, color: { argb: 'FF666666' } };
   table.columns.forEach((c, i) => {
     const col = ws.getColumn(i + 1);
-    col.width = Math.max(12, Math.min(34, c.label.length + 6));
+    col.width = c.weight ? Math.max(c.label.length + 4, Math.round(c.weight * 14)) : Math.max(12, Math.min(34, c.label.length + 6));
     if (c.type === 'money') col.numFmt = '#,##0.00';
   });
   return Buffer.from(await wb.xlsx.writeBuffer());
@@ -144,7 +145,7 @@ export const renderTablePdf = async (table) => {
   const doc = new PDFDocument({ size: 'A4', layout: 'landscape', margin: 28 });
   const W = doc.page.width - 56;
   const n = table.columns.length;
-  const weights = table.columns.map((c) => (c.type === 'money' ? 1.1 : c.key === 'employeeName' || c.key === 'period' ? 1.7 : c.type === 'int' ? 0.7 : 1.25));
+  const weights = table.columns.map((c) => c.weight || (c.type === 'money' ? 1.1 : c.key === 'employeeName' || c.key === 'period' ? 1.7 : c.type === 'int' ? 0.7 : 1.25));
   const tw = weights.reduce((a, b) => a + b, 0);
   const widths = weights.map((w) => (w / tw) * W);
   const rowH = 17;
@@ -157,13 +158,13 @@ export const renderTablePdf = async (table) => {
     return y + rowH + 4;
   };
   doc.font('Helvetica-Bold').fontSize(15).text(table.title, 28, 28);
-  doc.font('Helvetica').fontSize(8.5).fillColor('#555').text(table.subtitle || '', 28, 48).text(`Generated ${new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}  |  Amounts in INR`, 28, 60).fillColor('#000');
+  doc.font('Helvetica').fontSize(8.5).fillColor('#555').text(table.subtitle || '', 28, 48).text(`Generated ${new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}  |  ${table.note || 'Amounts in INR'}`, 28, 60).fillColor('#000');
   let y = drawHead(80);
   const line = (vals, bold) => {
     if (y > doc.page.height - 50) { doc.addPage({ size: 'A4', layout: 'landscape', margin: 28 }); y = drawHead(28); }
     let x = 28;
     doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(7.5);
-    vals.forEach((v, i) => { const c = table.columns[i]; doc.text(v, x + 3, y + 4, { width: widths[i] - 6, align: c.type === 'money' || c.type === 'int' ? 'right' : 'left', lineBreak: false, ellipsis: true }); x += widths[i]; });
+    vals.forEach((v, i) => { const c = table.columns[i]; doc.text(v, x + 3, y + 4, { width: widths[i] - 6, height: 10, align: c.type === 'money' || c.type === 'int' ? 'right' : 'left', lineBreak: false, ellipsis: true }); x += widths[i]; });
     doc.moveTo(28, y + rowH).lineTo(28 + W, y + rowH).lineWidth(0.3).strokeColor('#ccc').stroke().strokeColor('#000');
     y += rowH;
   };

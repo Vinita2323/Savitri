@@ -63,6 +63,7 @@ const BulkUploadsPage = lazy(() => import('../../admin/catalog/BulkUploadsPage')
 const CatalogControlPage = lazy(() => import('../../admin/catalog/CatalogControlPage'));
 const EmployeeRegistrationsPage = lazy(() => import('../../admin/employees/pages/EmployeeRegistrationsPage'));
 const EmployeeAttendanceReportPage = lazy(() => import('../../admin/employees/pages/EmployeeAttendanceReportPage'));
+const EmployeeWorkSummaryPage = lazy(() => import('../../admin/employees/pages/EmployeeWorkSummaryPage'));
 const EmployeeTaskReviewPage = lazy(() => import('../../admin/employees/pages/EmployeeTaskReviewPage'));
 const EmployeeRulesPage = lazy(() => import('../../admin/employees/pages/EmployeeRulesPage'));
 const EmployeeSelfieMonitoringPage = lazy(() => import('../../admin/employees/pages/EmployeeSelfieMonitoringPage'));
@@ -239,6 +240,7 @@ const SuperAdminRoutesContent = () => {
           <Route path="/employees/overview" element={<SuperAdminEmployeeWrapper Component={EmployeeOverviewPage} currentTab="overview" />} />
           <Route path="/employees/registrations" element={<SuperAdminEmployeeWrapper Component={EmployeeRegistrationsPage} currentTab="registrations" />} />
           <Route path="/employees/attendance-report" element={<SuperAdminEmployeeWrapper Component={EmployeeAttendanceReportPage} currentTab="attendance-report" />} />
+          <Route path="/employees/work-summary" element={<SuperAdminEmployeeWrapper Component={EmployeeWorkSummaryPage} currentTab="work-summary" />} />
           <Route path="/employees/review" element={<SuperAdminEmployeeWrapper Component={EmployeeTaskReviewPage} currentTab="review" />} />
           <Route path="/employees/rules" element={<SuperAdminEmployeeWrapper Component={EmployeeRulesPage} currentTab="rules" />} />
           <Route path="/employees/payroll" element={<SuperAdminEmployeeWrapper Component={EmployeePayrollPage} currentTab="payroll" />} />
