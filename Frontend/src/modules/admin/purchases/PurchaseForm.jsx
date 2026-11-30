@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Camera, Plus, Trash2, Upload, X } from 'lucide-react';
 import adminPurchaseService from '../../../services/adminPurchaseService';
 import SupplierNameInput from '../../../components/SupplierNameInput';
+import { INVOICE_ACCEPT, INVOICE_MAX_FILES, checkInvoiceFile, formatFileSize } from '../../../utils/fileUrl';
 import { Card, Notice, btnGhost, btnPrimary, inputCls } from '../../employee/components/ui';
 import { Labeled, Modal, fmtMoney, parsePaise, parsePct, mulDivInt, today, METHODS } from './purchaseUi';
 
@@ -38,7 +39,7 @@ export default function PurchaseForm({ onSaved }) {
   const [search, setSearch] = useState('');
   const [lines, setLines] = useState([blankLine()]);
   const [f, setF] = useState({ supplierName: '', supplierPhone: '', supplierEmail: '', supplierAddress: '', purchaseDate: today(), discount: '', additionalExpenses: '', paymentStatus: 'PAID', paymentMethod: 'CASH', paidAmount: '', invoiceNumber: '', notes: '' });
-  const [invoice, setInvoice] = useState(null);
+  const [invoices, setInvoices] = useState([]); // uploaded bills: [{ key, name, mime, size }]
   const [uploading, setUploading] = useState(false);
   // photos of the goods as proof: [{ key, name, mime, size, preview }]
   const [photos, setPhotos] = useState([]);
@@ -92,13 +93,23 @@ export default function PurchaseForm({ onSaved }) {
   }, [lines, f.discount, f.additionalExpenses]);
 
   const chooseFile = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const files = [...(e.target.files || [])];
+    e.target.value = '';
+    if (!files.length) return;
     setError('');
-    if (!['application/pdf', 'image/jpeg', 'image/png', 'image/webp'].includes(file.type)) { setError('The bill must be a PDF, JPG, PNG or WEBP file.'); e.target.value = ''; return; }
-    if (file.size > 5 * 1024 * 1024) { setError('The bill is larger than 5 MB.'); e.target.value = ''; return; }
+    const room = INVOICE_MAX_FILES - invoices.length;
+    const problems = files.length > room ? [`Only ${room} more file(s) can be added (at most ${INVOICE_MAX_FILES}).`] : [];
     setUploading(true);
-    try { const r = await adminPurchaseService.uploadInvoice(file); setInvoice(r.invoiceFile); } catch (x) { setError(x.message); } finally { setUploading(false); }
+    for (const file of files.slice(0, room)) {
+      const problem = checkInvoiceFile(file);
+      if (problem) { problems.push(`"${file.name}": ${problem}`); continue; }
+      try {
+        const r = await adminPurchaseService.uploadInvoice(file);
+        setInvoices((list) => [...list, r.invoiceFile]);
+      } catch (x) { problems.push(`"${file.name}": ${x.message}`); }
+    }
+    setUploading(false);
+    if (problems.length) setError(problems.join(' '));
   };
 
   const MAX_PHOTOS = 5;
@@ -135,7 +146,7 @@ export default function PurchaseForm({ onSaved }) {
     setError(''); setDup(null); setBusy(true);
     try {
       const body = {
-        ...f, idempotencyKey: keyRef.current, confirmDuplicate: confirmDuplicate || undefined, invoiceFile: invoice || undefined,
+        ...f, idempotencyKey: keyRef.current, confirmDuplicate: confirmDuplicate || undefined, invoiceFiles: invoices, invoiceFile: invoices[0],
         proofPhotos: photos.map(({ key, name, mime, size }) => ({ key, name, mime, size })),
         items: lines.map((l) => ({ productId: l.productId, variantSku: l.variantSku || undefined, quantity: Number(l.quantity), unitPrice: l.unitPrice, gstPercent: l.gst })),
       };
@@ -194,11 +205,23 @@ export default function PurchaseForm({ onSaved }) {
           {f.paymentStatus !== 'UNPAID' && <Labeled label="Payment method"><select data-testid="pf-method" className={inputCls} value={f.paymentMethod} onChange={(e) => setF({ ...f, paymentMethod: e.target.value })}>{Object.entries(METHODS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Labeled>}
           {needPaid && <Labeled label="Amount paid so far (₹)"><input data-testid="pf-paid" inputMode="decimal" className={inputCls} value={f.paidAmount} onChange={(e) => setF({ ...f, paidAmount: e.target.value })} /></Labeled>}
           <Labeled label="Invoice / bill number"><input data-testid="pf-invno" className={inputCls} value={f.invoiceNumber} onChange={(e) => setF({ ...f, invoiceNumber: e.target.value })} /></Labeled>
-          <div>
-            <p className="m-0 text-xs font-semibold text-slate-600 mb-1">Invoice / bill file (optional)</p>
-            <input ref={fileRef} data-testid="pf-file" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp" onChange={chooseFile} className="text-xs" />
-            {uploading && <p className="m-0 text-xs text-slate-500">Uploading…</p>}
-            {invoice && <p className="m-0 text-xs text-emerald-700" data-testid="pf-invoice-ok"><Upload size={12} className="inline mr-1" />{invoice.name} attached</p>}
+          <div className="sm:col-span-3" data-testid="pf-bills">
+            <p className="m-0 text-xs font-semibold text-slate-600 mb-1">Invoice / bill files (optional)</p>
+            <p className="m-0 mb-2 text-xs text-slate-400">PDF, photo or Word documents. Up to {INVOICE_MAX_FILES} files, 5 MB each.</p>
+            <input ref={fileRef} data-testid="pf-file" type="file" accept={INVOICE_ACCEPT} multiple onChange={chooseFile} className="hidden" />
+            <div className="flex flex-col items-start gap-2">
+              {invoices.map((f) => (
+                <p key={f.key} data-testid="pf-invoice-ok" className="m-0 flex max-w-full items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800">
+                  <Upload size={12} className="shrink-0" /><span className="truncate">{f.name}</span><span className="shrink-0 font-normal">{formatFileSize(f.size)}</span>
+                  <button type="button" data-testid="pf-invoice-remove" aria-label={`Remove ${f.name}`} onClick={() => setInvoices((list) => list.filter((x) => x.key !== f.key))} className="flex shrink-0 cursor-pointer border-0 bg-transparent p-0 text-rose-600"><X size={14} /></button>
+                </p>
+              ))}
+              {invoices.length < INVOICE_MAX_FILES && (
+                <button type="button" data-testid="pf-invoice-add" disabled={uploading} onClick={() => fileRef.current?.click()} className={`${btnGhost} disabled:opacity-50`}>
+                  <Plus size={14} className="inline mr-1" />{uploading ? 'Uploading…' : invoices.length ? 'Add more files' : 'Add files'}
+                </button>
+              )}
+            </div>
           </div>
           <div className="sm:col-span-3" data-testid="pf-proof">
             <p className="m-0 text-xs font-semibold text-slate-600 mb-1">Purchase proof photos (optional)</p>

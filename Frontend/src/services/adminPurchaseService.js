@@ -39,7 +39,7 @@ export const adminPurchaseService = {
     fd.append('file', file);
     return unwrap(API.post(`${B}/invoice`, fd, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 120000 }), 'Could not upload the invoice');
   },
-  invoiceBlob: (id, download = false) => openBlob(`${B}/${id}/invoice`, download),
+  invoiceBlob: (id, download = false, n = 0) => openBlob(`${B}/${id}/invoice${n ? `/${n}` : ''}`, download),
   uploadProofPhoto: (file) => {
     const fd = new FormData();
     fd.append('file', file);

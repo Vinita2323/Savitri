@@ -4,9 +4,10 @@ import { productService, authService } from '../../../services/authService';
 import { sellerPurchaseService } from '../../../services/sellerPurchaseService';
 import SupplierNameInput from '../../../components/SupplierNameInput';
 import ProofPhotoThumbs from '../../../components/ProofPhotoThumbs';
+import BillLinks from '../../../components/BillLinks';
 import { subscribeRealtime } from '../../../services/financeSocket';
 import { getEffectiveStock } from '../../../utils/productStock';
-import { INVOICE_ACCEPT, INVOICE_MAX_BYTES, checkInvoiceFile, fileHref, formatFileSize } from '../../../utils/fileUrl';
+import { INVOICE_ACCEPT, INVOICE_MAX_BYTES, INVOICE_MAX_FILES, billsOf, checkInvoiceFile, formatFileSize } from '../../../utils/fileUrl';
 
 const PAGE_SIZE = 10;
 const MAX_PHOTOS = 5;
@@ -29,7 +30,8 @@ const Purchases = () => {
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
   const [notice, setNotice] = useState('');
-  const [invoice, setInvoice] = useState(null); // File chosen for the purchase being recorded
+  // bills chosen for the purchase being recorded: [{ id, file, ref }]; `ref` is set once the file is uploaded
+  const [bills, setBills] = useState([]);
   const [attachingId, setAttachingId] = useState('');
   const [rowMsg, setRowMsg] = useState('');
   const fileInput = useRef(null);
@@ -167,6 +169,36 @@ const Purchases = () => {
     setPhotos((all) => all.filter((p) => p.id !== id));
   };
 
+  const addBills = (e) => {
+    const files = [...(e.target.files || [])];
+    e.target.value = '';
+    if (!files.length) return;
+    const problems = [];
+    const good = files.filter((f) => { const p = checkInvoiceFile(f); if (p) problems.push(`"${f.name}": ${p}`); return !p; });
+    const room = INVOICE_MAX_FILES - bills.length;
+    if (good.length > room) problems.push(`Only ${room} more file(s) can be added (at most ${INVOICE_MAX_FILES}).`);
+    setBills((all) => [...all, ...good.slice(0, room).map((file) => ({ id: `${Date.now()}-${Math.random()}`, file, ref: null }))]);
+    setFormError(problems.join(' '));
+  };
+
+  // Uploads the chosen files one by one. A file that is already uploaded is not sent again on a retry.
+  const uploadAll = async (items, setItems) => {
+    const refs = [];
+    for (const item of items) {
+      let ref = item.ref;
+      if (!ref) {
+        try {
+          ref = (await sellerPurchaseService.uploadInvoice(item.file)).invoiceFile;
+        } catch (err) {
+          throw new Error(`"${item.file.name}": ${err?.response?.data?.message || 'the file could not be uploaded.'} The purchase was not recorded.`);
+        }
+        setItems((all) => all.map((x) => (x.id === item.id ? { ...x, ref } : x)));
+      }
+      refs.push(ref);
+    }
+    return refs;
+  };
+
   const submit = async (e) => {
     e.preventDefault();
     setFormError(''); setNotice('');
@@ -175,40 +207,22 @@ const Purchases = () => {
     if (!Number.isInteger(qty) || qty < 1) return setFormError('Quantity must be a whole number of at least 1.');
     if (!Number.isFinite(price) || price < 0) return setFormError('Enter the purchase price per unit.');
     if (!form.supplierName.trim()) return setFormError('Supplier name is required.');
-    const fileProblem = checkInvoiceFile(invoice);
-    if (fileProblem) return setFormError(fileProblem);
     setSaving(true);
     try {
-      let invoiceFile;
-      if (invoice) {
-        try {
-          invoiceFile = (await sellerPurchaseService.uploadInvoice(invoice)).invoiceFile;
-        } catch (err) {
-          setFormError(err?.response?.data?.message || 'The invoice could not be uploaded. The purchase was not recorded.');
-          return;
-        }
+      let invoiceFiles;
+      let proofPhotos;
+      try {
+        invoiceFiles = await uploadAll(bills, setBills);
+        proofPhotos = await uploadAll(photos, setPhotos);
+      } catch (err) {
+        setFormError(err.message);
+        return;
       }
-      const proofPhotos = [];
-      for (const photo of photos) {
-        let ref = photo.ref;
-        if (!ref) {
-          try {
-            ref = (await sellerPurchaseService.uploadInvoice(photo.file)).invoiceFile;
-          } catch (err) {
-            setFormError(`"${photo.file.name}": ${err?.response?.data?.message || 'the photo could not be uploaded.'} The purchase was not recorded.`);
-            return;
-          }
-          // remembered, so a retry does not upload the same photo again
-          setPhotos((all) => all.map((p) => (p.id === photo.id ? { ...p, ref } : p)));
-        }
-        proofPhotos.push(ref);
-      }
-      const res = await sellerPurchaseService.create({ ...form, quantity: qty, unitPrice: price, ...(invoiceFile ? { invoiceFile } : {}), proofPhotos });
+      const res = await sellerPurchaseService.create({ ...form, quantity: qty, unitPrice: price, invoiceFiles, ...(invoiceFiles[0] ? { invoiceFile: invoiceFiles[0] } : {}), proofPhotos });
       setNotice(`Purchase ${res.purchase.purchaseId} recorded${res.purchase.stockUpdated ? ` — stock is now ${res.purchase.newStock}` : ''}.`);
       setForm({ ...EMPTY, purchaseDate: form.purchaseDate, supplierName: form.supplierName, addToStock: form.addToStock, updateCostPrice: form.updateCostPrice });
       setPickerText('');
-      setInvoice(null);
-      if (fileInput.current) fileInput.current.value = '';
+      setBills([]);
       photos.forEach((p) => URL.revokeObjectURL(p.preview));
       setPhotos([]);
       setPage(1);
@@ -223,18 +237,36 @@ const Purchases = () => {
     }
   };
 
-  const attachLater = async (purchase, file) => {
-    if (!file) return;
+  // adds files to a purchase that is already recorded
+  const attachLater = async (purchase, files) => {
+    if (!files.length) return;
     setRowMsg('');
-    const problem = checkInvoiceFile(file);
+    const current = billsOf(purchase);
+    if (current.length + files.length > INVOICE_MAX_FILES) return setRowMsg(`A purchase can have at most ${INVOICE_MAX_FILES} bill files.`);
+    const problem = files.map((f) => { const p = checkInvoiceFile(f); return p && `"${f.name}": ${p}`; }).find(Boolean);
     if (problem) return setRowMsg(problem);
     setAttachingId(purchase._id);
     try {
-      const up = await sellerPurchaseService.uploadInvoice(file);
-      await sellerPurchaseService.setInvoice(purchase._id, up.invoiceFile);
+      const added = [];
+      for (const file of files) added.push((await sellerPurchaseService.uploadInvoice(file)).invoiceFile);
+      await sellerPurchaseService.setInvoices(purchase._id, [...current, ...added]);
       setReload((n) => n + 1);
     } catch (err) {
-      setRowMsg(err?.response?.data?.message || 'Could not attach the invoice.');
+      setRowMsg(err?.response?.data?.message || 'Could not attach the files.');
+    } finally {
+      setAttachingId('');
+    }
+  };
+
+  const removeBill = async (purchase, bill) => {
+    if (!window.confirm(`Remove "${bill.name}" from purchase ${purchase.purchaseId}?`)) return;
+    setRowMsg('');
+    setAttachingId(purchase._id);
+    try {
+      await sellerPurchaseService.setInvoices(purchase._id, billsOf(purchase).filter((x) => x.url !== bill.url));
+      setReload((n) => n + 1);
+    } catch (err) {
+      setRowMsg(err?.response?.data?.message || 'Could not remove the file.');
     } finally {
       setAttachingId('');
     }
@@ -354,23 +386,21 @@ const Purchases = () => {
             <input className={input} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} maxLength={500} placeholder="Optional" />
           </div>
           <div className="md:col-span-2">
-            <label className={label}>Attach invoice / bill</label>
-            <input ref={fileInput} data-testid="pur-invoice-file" type="file" accept={INVOICE_ACCEPT} className="hidden" onChange={(e) => {
-              const f = e.target.files?.[0] || null;
-              const problem = checkInvoiceFile(f);
-              if (problem) { setFormError(problem); setInvoice(null); e.target.value = ''; return; }
-              setFormError(''); setInvoice(f);
-            }} />
-            {invoice ? (
-              <div data-testid="pur-invoice-chip" className="flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2">
-                <span className="flex min-w-0 items-center gap-2 text-sm font-medium text-emerald-800"><FileText size={16} className="shrink-0" /><span className="truncate">{invoice.name}</span><span className="shrink-0 text-xs font-normal text-emerald-700">{formatFileSize(invoice.size)}</span></span>
-                <button type="button" data-testid="pur-invoice-remove" aria-label="Remove invoice" onClick={() => { setInvoice(null); if (fileInput.current) fileInput.current.value = ''; }} className="cursor-pointer rounded-full border-none bg-white p-1 text-slate-500 hover:text-rose-600"><X size={14} /></button>
-              </div>
-            ) : (
-              <button type="button" data-testid="pur-invoice-pick" onClick={() => fileInput.current?.click()} className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-3 py-2.5 text-sm font-medium text-slate-600 hover:border-[#689A2B] hover:bg-emerald-50/40">
-                <Paperclip size={15} /> Choose PDF or photo <span className="text-xs font-normal text-slate-400">(max 5 MB)</span>
-              </button>
-            )}
+            <label className={label}>Attach invoices / bills</label>
+            <input ref={fileInput} data-testid="pur-invoice-file" type="file" accept={INVOICE_ACCEPT} multiple className="hidden" onChange={addBills} />
+            <div className="space-y-2">
+              {bills.map((b) => (
+                <div key={b.id} data-testid="pur-invoice-chip" className="flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2">
+                  <span className="flex min-w-0 items-center gap-2 text-sm font-medium text-emerald-800"><FileText size={16} className="shrink-0" /><span className="truncate">{b.file.name}</span><span className="shrink-0 text-xs font-normal text-emerald-700">{formatFileSize(b.file.size)}</span></span>
+                  <button type="button" data-testid="pur-invoice-remove" aria-label={`Remove ${b.file.name}`} disabled={saving} onClick={() => setBills((all) => all.filter((x) => x.id !== b.id))} className="cursor-pointer rounded-full border-none bg-white p-1 text-slate-500 hover:text-rose-600 disabled:opacity-40"><X size={14} /></button>
+                </div>
+              ))}
+              {bills.length < INVOICE_MAX_FILES && (
+                <button type="button" data-testid="pur-invoice-pick" disabled={saving} onClick={() => fileInput.current?.click()} className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-3 py-2.5 text-sm font-medium text-slate-600 hover:border-[#689A2B] hover:bg-emerald-50/40 disabled:opacity-40">
+                  <Paperclip size={15} /> {bills.length ? 'Add more files' : 'Choose PDF, photo or Word files'} <span className="text-xs font-normal text-slate-400">(up to {INVOICE_MAX_FILES}, 5 MB each)</span>
+                </button>
+              )}
+            </div>
           </div>
           <div className="md:col-span-2 xl:col-span-4" data-testid="pur-proof">
             <span className={label}>Purchase proof photos (optional)</span>
@@ -439,16 +469,12 @@ const Purchases = () => {
                     <td className="px-3 py-3 font-mono font-semibold">{inr(p.totalAmount)}</td>
                     <td className="px-3 py-3">{p.supplierName}</td>
                     <td className="px-3 py-3">
-                      {p.invoiceFile?.url ? (
-                        <div className="flex flex-col items-start gap-0.5">
-                          <a data-testid="pur-invoice-link" href={fileHref(p.invoiceFile.url)} target="_blank" rel="noopener noreferrer" title={p.invoiceFile.name} className="inline-flex items-center gap-1 text-xs font-semibold text-[#2563eb] no-underline hover:underline"><FileText size={13} /> View</a>
-                          {p.status === 'RECORDED' && (
-                            <label className="cursor-pointer text-[11px] text-slate-400 underline hover:text-slate-600">{attachingId === p._id ? 'Uploading…' : 'Replace'}<input type="file" data-testid="pur-replace-input" accept={INVOICE_ACCEPT} className="hidden" disabled={attachingId === p._id} onChange={(e) => { attachLater(p, e.target.files?.[0]); e.target.value = ''; }} /></label>
-                          )}
-                        </div>
-                      ) : p.status === 'RECORDED' ? (
-                        <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-slate-600 hover:border-[#689A2B]">{attachingId === p._id ? <Loader2 size={12} className="animate-spin" /> : <Paperclip size={12} />} {attachingId === p._id ? 'Uploading…' : 'Attach'}<input type="file" data-testid="pur-attach-input" accept={INVOICE_ACCEPT} className="hidden" disabled={attachingId === p._id} onChange={(e) => { attachLater(p, e.target.files?.[0]); e.target.value = ''; }} /></label>
-                      ) : <span className="text-slate-300">—</span>}
+                      <div className="flex flex-col items-start gap-1">
+                        {(billsOf(p).length > 0 || p.status !== 'RECORDED') && <BillLinks files={billsOf(p)} linkTestId="pur-invoice-link" disabled={attachingId === p._id} onRemove={p.status === 'RECORDED' ? (bill) => removeBill(p, bill) : undefined} />}
+                        {p.status === 'RECORDED' && billsOf(p).length < INVOICE_MAX_FILES && (
+                          <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-slate-600 hover:border-[#689A2B]">{attachingId === p._id ? <Loader2 size={12} className="animate-spin" /> : <Paperclip size={12} />} {attachingId === p._id ? 'Uploading…' : billsOf(p).length ? 'Add more' : 'Attach'}<input type="file" data-testid="pur-attach-input" accept={INVOICE_ACCEPT} multiple className="hidden" disabled={attachingId === p._id} onChange={(e) => { const files = [...e.target.files]; e.target.value = ''; attachLater(p, files); }} /></label>
+                        )}
+                      </div>
                     </td>
                     <td className="px-3 py-3"><ProofPhotoThumbs photos={p.proofPhotos} size="h-9 w-9" className="w-[130px]" /></td>
                     <td className="px-3 py-3"><span className={`rounded-full border px-2.5 py-0.5 text-xs ${p.status === 'CANCELLED' ? 'border-rose-200 bg-rose-50 text-rose-700' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}>{p.status === 'CANCELLED' ? 'Cancelled' : 'Recorded'}</span></td>

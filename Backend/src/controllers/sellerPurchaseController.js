@@ -8,6 +8,7 @@ import SellerPurchase from '../models/SellerPurchase.model.js';
 import { emitToRoom } from '../socket/socket.js';
 import { invalidateProductsCache } from './productController.js';
 import { buildSupplierBook, SUPPLIER_BOOK_SCAN } from '../utils/supplierBook.js';
+import { BILL_EXT, BILL_TYPES_TEXT, MAX_BILL_FILES, billsOf, sniffBill } from '../utils/billFiles.js';
 
 const escapeRegex = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const round2 = (n) => Number(Number(n).toFixed(2));
@@ -30,23 +31,10 @@ const notifyChanged = (sellerId) => {
 
 export const INVOICE_DIR = path.join(process.cwd(), 'uploads', 'seller_invoices');
 export const INVOICE_MAX_BYTES = 5 * 1024 * 1024;
-export const INVOICE_EXT = { '.pdf': 'application/pdf', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp' };
+export const INVOICE_EXT = BILL_EXT;
 
 // The real file content must match the claimed type (an .exe renamed to .pdf is rejected).
-const sniffMime = (filePath) => {
-  const fd = fs.openSync(filePath, 'r');
-  try {
-    const buf = Buffer.alloc(12);
-    fs.readSync(fd, buf, 0, 12, 0);
-    if (buf.slice(0, 4).toString('latin1') === '%PDF') return 'application/pdf';
-    if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg';
-    if (buf.slice(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
-    if (buf.slice(0, 4).toString('latin1') === 'RIFF' && buf.slice(8, 12).toString('latin1') === 'WEBP') return 'image/webp';
-    return null;
-  } finally {
-    fs.closeSync(fd);
-  }
-};
+const sniffMime = (filePath) => sniffBill(fs.readFileSync(filePath))?.mime || null;
 
 const cloudinaryOn = () => {
   const name = process.env.CLOUDINARY_CLOUD_NAME;
@@ -58,19 +46,21 @@ const cloudinaryOn = () => {
 export const uploadPurchaseInvoice = async (req, res, next) => {
   const file = req.file;
   try {
-    if (!file) return res.status(400).json({ success: false, message: 'Choose an invoice file (PDF, JPG, PNG or WEBP, up to 5 MB).' });
+    if (!file) return res.status(400).json({ success: false, message: 'Choose an invoice file (PDF, JPG, PNG, WEBP, DOC or DOCX, up to 5 MB).' });
     const realMime = sniffMime(file.path);
     const claimedExt = path.extname(file.filename).toLowerCase();
     if (!realMime || INVOICE_EXT[claimedExt] !== realMime) {
       fs.unlink(file.path, () => {});
-      return res.status(400).json({ success: false, message: 'This file is not a valid PDF or image. Please attach the original invoice file.' });
+      return res.status(400).json({ success: false, message: 'This file is not a valid PDF, image or Word document. Please attach the original file.' });
     }
     const sellerId = String(req.user.id);
     const meta = { name: String(file.originalname || 'invoice').slice(0, 120), mime: realMime, size: file.size };
 
     if (cloudinaryOn()) {
       try {
-        const up = await uploadToCloudinary(file.path, `seller_invoices/${sellerId}`);
+        // Word files are stored as they are; the name keeps the extension in their link
+        const options = /\.docx?$/.test(claimedExt) ? { resource_type: 'raw', public_id: file.filename } : {};
+        const up = await uploadToCloudinary(file.path, `seller_invoices/${sellerId}`, options);
         fs.unlink(file.path, () => {});
         return res.status(200).json({ success: true, invoiceFile: { url: up.secure_url, ...meta } });
       } catch (err) {
@@ -91,7 +81,7 @@ const normalizeInvoiceRef = (ref, sellerId) => {
   const url = String(ref.url || '').trim();
   const sid = String(sellerId);
   let ok = false;
-  const local = url.match(/^\/uploads\/seller_invoices\/([a-f0-9]{24})-[a-f0-9]{24}\.(pdf|jpg|png|webp)$/);
+  const local = url.match(/^\/uploads\/seller_invoices\/([a-f0-9]{24})-[a-f0-9]{24}\.(pdf|jpg|png|webp|doc|docx)$/);
   if (local) {
     ok = local[1] === sid && fs.existsSync(path.join(INVOICE_DIR, path.basename(url)));
   } else if (/^https:\/\/res\.cloudinary\.com\//.test(url) && cloudinaryOn()) {
@@ -100,6 +90,24 @@ const normalizeInvoiceRef = (ref, sellerId) => {
   if (!ok) return { ok: false, message: 'The invoice file could not be found. Please upload it again.' };
   return { ok: true, value: { url, name: String(ref.name || 'invoice').slice(0, 120), mime: String(ref.mime || '').slice(0, 60), size: Number(ref.size) || 0 } };
 };
+
+// Several bills per purchase. Files already on the purchase are kept as stored; new ones are checked like any upload.
+export const normalizeBills = (list, sellerId, existing = []) => {
+  if (list === undefined || list === null) return { ok: true, value: [] };
+  if (!Array.isArray(list)) return { ok: false, message: 'The attached bills are not valid.' };
+  if (list.length > MAX_BILL_FILES) return { ok: false, message: `You can attach at most ${MAX_BILL_FILES} bill files.` };
+  const value = [];
+  for (const ref of list) {
+    const kept = existing.find((x) => x.url === ref?.url);
+    const bill = kept ? { ok: true, value: { url: kept.url, name: kept.name, mime: kept.mime, size: kept.size } } : normalizeInvoiceRef(ref, sellerId);
+    if (!bill.ok || !bill.value) return { ok: false, message: bill.message || 'The attached bills are not valid.' };
+    if (!value.some((x) => x.url === bill.value.url)) value.push(bill.value);
+  }
+  return { ok: true, value };
+};
+
+// `invoiceFiles` is the list; a single `invoiceFile` is still accepted.
+const requestedBills = (body = {}) => body.invoiceFiles ?? (body.invoiceFile ? [body.invoiceFile] : []);
 
 export const MAX_PROOF_PHOTOS = 5;
 
@@ -204,8 +212,8 @@ export const createSellerPurchase = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'Purchase date is too old (more than 5 years).' });
     }
 
-    const invoice = normalizeInvoiceRef(b.invoiceFile, sellerId);
-    if (!invoice.ok) return res.status(400).json({ success: false, message: invoice.message });
+    const bills = normalizeBills(requestedBills(b), sellerId);
+    if (!bills.ok) return res.status(400).json({ success: false, message: bills.message });
     const proof = normalizeProofPhotos(b.proofPhotos, sellerId);
     if (!proof.ok) return res.status(400).json({ success: false, message: proof.message });
 
@@ -257,7 +265,8 @@ export const createSellerPurchase = async (req, res, next) => {
       supplierPhone: String(b.supplierPhone || '').trim().slice(0, 20),
       invoiceNumber: String(b.invoiceNumber || '').trim().slice(0, 60),
       notes: String(b.notes || '').trim().slice(0, 500),
-      ...(invoice.value ? { invoiceFile: invoice.value } : {}),
+      ...(bills.value[0] ? { invoiceFile: bills.value[0] } : {}),
+      invoiceFiles: bills.value,
       proofPhotos: proof.value,
       purchaseDate,
       stockUpdated: addToStock,
@@ -295,19 +304,20 @@ export const createSellerPurchase = async (req, res, next) => {
   }
 };
 
-// PUT /api/seller-purchases/:id/invoice   body: { invoiceFile } (from the upload endpoint) or { invoiceFile: null } to remove
+// PUT /api/seller-purchases/:id/invoice   body: { invoiceFiles: [...] } is the complete new list ([] removes all)
 export const setPurchaseInvoice = async (req, res, next) => {
   try {
     const sellerId = String(req.user.id);
     if (!isId(req.params.id)) return res.status(404).json({ success: false, message: 'Purchase not found.' });
     const purchase = await SellerPurchase.findOne({ _id: req.params.id, sellerId });
     if (!purchase) return res.status(404).json({ success: false, message: 'Purchase not found.' });
-    const invoice = normalizeInvoiceRef(req.body?.invoiceFile, sellerId);
-    if (!invoice.ok) return res.status(400).json({ success: false, message: invoice.message });
-    purchase.invoiceFile = invoice.value || { url: '', name: '', mime: '', size: 0 };
+    const bills = normalizeBills(requestedBills(req.body), sellerId, billsOf(purchase.toObject(), 'url'));
+    if (!bills.ok) return res.status(400).json({ success: false, message: bills.message });
+    purchase.invoiceFiles = bills.value;
+    purchase.invoiceFile = bills.value[0] || { url: '', name: '', mime: '', size: 0 };
     await purchase.save();
     notifyChanged(sellerId);
-    return res.status(200).json({ success: true, message: invoice.value ? 'Invoice attached.' : 'Invoice removed.', purchase });
+    return res.status(200).json({ success: true, message: bills.value.length ? 'Bills saved.' : 'Invoice removed.', purchase });
   } catch (err) {
     next(err);
   }

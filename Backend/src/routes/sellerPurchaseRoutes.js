@@ -36,7 +36,7 @@ const upload = multer({
   limits: { fileSize: INVOICE_MAX_BYTES, files: 1 },
   fileFilter(req, file, cb) {
     if (INVOICE_EXT[path.extname(file.originalname || '').toLowerCase()]) return cb(null, true);
-    return cb(new Error('Only PDF, JPG, PNG or WEBP files can be attached.'));
+    return cb(new Error('Only PDF, JPG, PNG, WEBP, DOC or DOCX files can be attached.'));
   },
 });
 const runInvoiceUpload = (req, res, next) => {
@@ -52,7 +52,7 @@ router.use(protect('seller'));
 router.get('/', listMySellerPurchases);
 router.get('/suppliers', listMySellerSuppliers);
 router.post('/', simpleRateLimit({ windowMs: 60_000, max: 60 }), createSellerPurchase);
-router.post('/invoice', simpleRateLimit({ windowMs: 60_000, max: 60 }), runInvoiceUpload, uploadPurchaseInvoice);
+router.post('/invoice', simpleRateLimit({ windowMs: 60_000, max: 120 }), runInvoiceUpload, uploadPurchaseInvoice);
 router.put('/:id/invoice', simpleRateLimit({ windowMs: 60_000, max: 60 }), setPurchaseInvoice);
 router.put('/:id/cancel', simpleRateLimit({ windowMs: 60_000, max: 60 }), cancelSellerPurchase);
 

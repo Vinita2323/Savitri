@@ -13,7 +13,7 @@ export const SuperAdminAdminPurchases = () => (
       subtitleClassName="m-0 mt-0.5 text-sm font-normal text-slate-500"
     />
     <div className="w-full flex-1 p-4 sm:p-6" data-testid="sa-admin-purchases">
-      <History listFn={adminPurchaseService.allAdminPurchases} detailFetcher={adminPurchaseService.adminPurchaseDetail} showAdmin readOnlyDetail invoiceLoaderFor={(id, dl) => adminPurchaseService.invoiceBlob(id, dl)} />
+      <History listFn={adminPurchaseService.allAdminPurchases} detailFetcher={adminPurchaseService.adminPurchaseDetail} showAdmin readOnlyDetail invoiceLoaderFor={(id, dl, n) => adminPurchaseService.invoiceBlob(id, dl, n)} />
     </div>
   </div>
 );

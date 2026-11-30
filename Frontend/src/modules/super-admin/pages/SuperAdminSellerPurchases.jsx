@@ -1,12 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertCircle, Boxes, ChevronLeft, ChevronRight, Download, FileText, IndianRupee, Loader2, Search, ShoppingBag, Store, Truck, X,
+  AlertCircle, Boxes, ChevronLeft, ChevronRight, Download, IndianRupee, Loader2, Search, ShoppingBag, Store, Truck, X,
 } from 'lucide-react';
 import { SuperAdminHeader } from '../components/SuperAdminHeader';
 import { useSuperAdmin } from '../context/SuperAdminContext';
 import { superAdminService } from '../../../services/superAdminService';
 import { subscribeRealtime } from '../../../services/financeSocket';
-import { fileHref } from '../../../utils/fileUrl';
+import { billsOf } from '../../../utils/fileUrl';
+import BillLinks from '../../../components/BillLinks';
 import { PurchaseReportView } from '../components/seller-purchases/PurchaseReportView';
 import { downloadTablePdf, pdfMoney } from '../utils/tablePdf';
 import {
@@ -267,7 +268,7 @@ export const SuperAdminSellerPurchases = () => {
                       <td className={`${tdClass} font-mono`}>{formatINR(p.unitPrice)}</td>
                       <td className={`${tdClass} font-mono font-medium`}>{formatINR(p.totalAmount)}</td>
                       <td className={tdClass}>{p.supplierName}</td>
-                      <td className={tdClass}>{p.invoiceFile?.url ? <a data-testid="sp-invoice-link" href={fileHref(p.invoiceFile.url)} target="_blank" rel="noopener noreferrer" title={p.invoiceFile.name} className="inline-flex items-center gap-1 text-xs font-semibold text-[#2563eb] no-underline hover:underline"><FileText size={13} /> View</a> : <span className="text-slate-300">—</span>}</td>
+                      <td className={tdClass}><BillLinks files={billsOf(p)} linkTestId="sp-invoice-link" /></td>
                       <td className={tdClass}>
                         <span className={`rounded-full border px-2.5 py-0.5 text-xs ${p.status === 'CANCELLED' ? 'border-rose-200 bg-rose-50 text-rose-700' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}>{p.status === 'CANCELLED' ? 'Cancelled' : 'Recorded'}</span>
                       </td>
@@ -302,7 +303,7 @@ export const SuperAdminSellerPurchases = () => {
             <Fact label="Supplier" value={sel.supplierName} />
             <Fact label="Supplier phone" value={sel.supplierPhone || '—'} />
             <Fact label="Invoice no." value={sel.invoiceNumber || '—'} />
-            <Fact label="Invoice file" value={sel.invoiceFile?.url ? <a data-testid="sp-detail-invoice" href={fileHref(sel.invoiceFile.url)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-[#2563eb] no-underline hover:underline"><FileText size={14} /> {sel.invoiceFile.name || 'View invoice'}</a> : 'Not attached'} />
+            <Fact label="Invoice files" value={billsOf(sel).length ? <BillLinks files={billsOf(sel)} linkTestId="sp-detail-invoice" className="items-end" /> : 'Not attached'} />
             <Fact label="Proof photos" value={sel.proofPhotos?.length ? <ProofPhotoThumbs photos={sel.proofPhotos} size="h-16 w-16" className="justify-end" /> : 'Not added'} />
             <Fact label="Stock added" value={sel.stockUpdated ? `Yes (${sel.previousStock} → ${sel.newStock})` : 'No (record only)'} />
             <Fact label="Seller" value={`${sel.seller?.name || '—'}${sel.seller?.city ? ` · ${sel.seller.city}` : ''}`} />

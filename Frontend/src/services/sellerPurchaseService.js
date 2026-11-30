@@ -12,7 +12,8 @@ export const sellerPurchaseService = {
     fd.append('file', file);
     return (await API.post('/seller-purchases/invoice', fd, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 120000 })).data;
   },
-  setInvoice: async (id, invoiceFile) => (await API.put(`/seller-purchases/${id}/invoice`, { invoiceFile })).data,
+  // the complete new list of bills ([] removes all). `invoiceFile` (the first) is sent too, for a server not yet updated.
+  setInvoices: async (id, invoiceFiles) => (await API.put(`/seller-purchases/${id}/invoice`, { invoiceFiles, invoiceFile: invoiceFiles[0] || null })).data,
 };
 
 export default sellerPurchaseService;

@@ -15,6 +15,7 @@ import { emitToRoom } from '../socket/socket.js';
 import { toPaise, ratio, MoneyError } from '../utils/payrollMoney.js';
 import { istStart, istEnd, isValidDay, rollUp, PERIODS } from '../utils/reportPeriods.js';
 import { buildSupplierBook, SUPPLIER_BOOK_SCAN } from '../utils/supplierBook.js';
+import { BILL_TYPES_TEXT, MAX_BILL_FILES, billsOf, shortName, sniffBill } from '../utils/billFiles.js';
 
 /**
  * Admin purchases (stock bought for the Admin's own store) and READ-ONLY visibility of the purchases of associated sellers.
@@ -56,19 +57,12 @@ const newPurchaseId = () => {
 
 export const ADMIN_INVOICE_ROOT = path.resolve(process.env.ADMIN_INVOICE_STORAGE_DIR || path.join(process.cwd(), 'private_uploads', 'admin_purchase_invoices'));
 export const INVOICE_MAX = 5 * 1024 * 1024;
-const sniff = (b) => {
-  if (!Buffer.isBuffer(b) || b.length < 12) return null;
-  if (b.slice(0, 5).toString('latin1') === '%PDF-') return { mime: 'application/pdf', ext: 'pdf' };
-  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return { mime: 'image/jpeg', ext: 'jpg' };
-  if (b.slice(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return { mime: 'image/png', ext: 'png' };
-  if (b.slice(0, 4).toString('latin1') === 'RIFF' && b.slice(8, 12).toString('latin1') === 'WEBP') return { mime: 'image/webp', ext: 'webp' };
-  return null;
-};
+const sniff = sniffBill;
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: INVOICE_MAX, files: 1 } }).single('file');
 export const invoiceUploadMiddleware = (req, res, next) =>
   upload(req, res, (err) => {
     if (!err) return next();
-    return err.code === 'LIMIT_FILE_SIZE' ? fail(res, 413, 'The file is larger than 5 MB.') : fail(res, 400, 'The file could not be read. Send one PDF, JPG, PNG or WEBP file.');
+    return err.code === 'LIMIT_FILE_SIZE' ? fail(res, 413, 'The file is larger than 5 MB.') : fail(res, 400, 'The file could not be read. Send one PDF, JPG, PNG, WEBP, DOC or DOCX file.');
   });
 const invoicePath = (key) => { const f = path.resolve(ADMIN_INVOICE_ROOT, key); return f.startsWith(ADMIN_INVOICE_ROOT + path.sep) ? f : null; };
 
@@ -79,7 +73,7 @@ export const uploadProofPhoto = async (req, res) => {
   try {
     if (!req.file) return fail(res, 400, 'Choose a photo (JPG, PNG or WEBP, up to 5 MB).');
     const type = sniff(req.file.buffer);
-    if (!type || type.mime === 'application/pdf') return fail(res, 400, 'Only photos (JPG, PNG or WEBP) can be added as proof.');
+    if (!type || !type.mime.startsWith('image/')) return fail(res, 400, 'Only photos (JPG, PNG or WEBP) can be added as proof.');
     const key = path.posix.join(String(req.user.id), `${crypto.randomBytes(16).toString('hex')}.${type.ext}`);
     await fs.promises.mkdir(path.dirname(invoicePath(key)), { recursive: true });
     await fs.promises.writeFile(invoicePath(key), req.file.buffer, { flag: 'wx' });
@@ -90,16 +84,16 @@ export const uploadProofPhoto = async (req, res) => {
   }
 };
 
-/** POST /invoice: stores the bill privately and returns a reference to send with the purchase. Only for the uploader. */
+/** POST /invoice: stores one bill file privately and returns a reference to send with the purchase. Only for the uploader. */
 export const uploadInvoice = async (req, res) => {
   try {
-    if (!req.file) return fail(res, 400, 'Choose an invoice file (PDF, JPG, PNG or WEBP, up to 5 MB).');
+    if (!req.file) return fail(res, 400, `Choose an invoice file (${BILL_TYPES_TEXT}, up to 5 MB).`);
     const type = sniff(req.file.buffer);
-    if (!type) return fail(res, 400, 'Only PDF, JPG, PNG or WEBP files are accepted. This file is not one of them.');
+    if (!type) return fail(res, 400, `Only ${BILL_TYPES_TEXT} files are accepted. This file is not one of them.`);
     const key = path.posix.join(String(req.user.id), `${crypto.randomBytes(16).toString('hex')}.${type.ext}`);
     await fs.promises.mkdir(path.dirname(invoicePath(key)), { recursive: true });
     await fs.promises.writeFile(invoicePath(key), req.file.buffer, { flag: 'wx' });
-    return res.status(201).json({ success: true, invoiceFile: { key, name: String(req.file.originalname || 'invoice').replace(/[^A-Za-z0-9._ -]/g, '_').slice(0, 80), mime: type.mime, size: req.file.size } });
+    return res.status(201).json({ success: true, invoiceFile: { key, name: shortName(String(req.file.originalname || 'invoice').replace(/[^A-Za-z0-9._ -]/g, '_')), mime: type.mime, size: req.file.size } });
   } catch (err) {
     console.error('[AdminPurchase] invoice upload', err);
     return fail(res, 500, 'Could not save the file.');
@@ -298,14 +292,23 @@ const buildPurchase = async (req) => {
     }
   } else if (b.paymentMethod) paymentMethod = PAY_METHODS.includes(String(b.paymentMethod).toUpperCase()) ? String(b.paymentMethod).toUpperCase() : '';
 
-  let invoiceFile = { key: '', name: '', mime: '', size: 0 };
-  if (b.invoiceFile && b.invoiceFile.key) {
-    const key = String(b.invoiceFile.key);
-    const mine = key.startsWith(`${req.user.id}/`) && /^[a-f0-9]{24}\/[a-f0-9]{32}\.(pdf|jpg|png|webp)$/.test(key); // a bill another admin uploaded can not be attached
+  // bills: `invoiceFiles` is the list (a single `invoiceFile` is still accepted); each must be a file this admin uploaded
+  let wanted = [];
+  if (b.invoiceFiles !== undefined && b.invoiceFiles !== null) {
+    if (!Array.isArray(b.invoiceFiles)) return { error: 'The attached bills are not valid.' };
+    wanted = b.invoiceFiles;
+  } else if (b.invoiceFile && b.invoiceFile.key) wanted = [b.invoiceFile];
+  if (wanted.length > MAX_BILL_FILES) return { error: `You can attach at most ${MAX_BILL_FILES} bill files.` };
+  const invoiceFiles = [];
+  for (const bill of wanted) {
+    const key = String(bill?.key || '');
+    const mine = key.startsWith(`${req.user.id}/`) && /^[a-f0-9]{24}\/[a-f0-9]{32}\.(pdf|jpg|png|webp|doc|docx)$/.test(key); // a bill another admin uploaded can not be attached
     const f = mine ? invoicePath(key) : null;
     if (!f || !fs.existsSync(f)) return { error: 'The invoice file could not be found. Please upload it again.' };
-    invoiceFile = { key, name: String(b.invoiceFile.name || 'invoice').slice(0, 80), mime: String(b.invoiceFile.mime || '').slice(0, 60), size: Number(b.invoiceFile.size) || 0 };
+    if (invoiceFiles.some((x) => x.key === key)) continue;
+    invoiceFiles.push({ key, name: shortName(bill.name), mime: String(bill.mime || '').slice(0, 100), size: Number(bill.size) || 0 });
   }
+  const invoiceFile = invoiceFiles[0] || { key: '', name: '', mime: '', size: 0 };
   // proof photos: each one must be a photo this admin uploaded
   const proofPhotos = [];
   if (b.proofPhotos !== undefined && b.proofPhotos !== null) {
@@ -325,7 +328,7 @@ const buildPurchase = async (req) => {
       supplierName, supplierPhone, supplierEmail, supplierAddress: String(b.supplierAddress || '').trim().slice(0, 250), purchaseDate,
       invoiceNumber: String(b.invoiceNumber || '').trim().slice(0, 60), notes: String(b.notes || '').trim().slice(0, 500),
       lines, totalQuantity: lines.reduce((t, l) => t + l.quantity, 0), subtotalPaise, gstPaise, additionalExpensesPaise, discountPaise, finalPaise,
-      paymentStatus, paidPaise, paymentMethod, invoiceFile, proofPhotos, updateCostPrice: b.updateCostPrice !== false && b.updateCostPrice !== 'false',
+      paymentStatus, paidPaise, paymentMethod, invoiceFile, invoiceFiles, proofPhotos, updateCostPrice: b.updateCostPrice !== false && b.updateCostPrice !== 'false',
     },
   };
 };
@@ -339,12 +342,13 @@ export const shape = (p, { full = true } = {}) => {
     id: String(o._id), purchaseId: o.purchaseId, adminId: String(o.adminId), adminName: o.adminName, storeName: o.storeName, brandId: o.brandId, supplierName: o.supplierName, supplierPhone: o.supplierPhone,
     purchaseDate: o.purchaseDate, invoiceNumber: o.invoiceNumber, status: o.status, totalQuantity: o.totalQuantity, lineCount: (o.lines || []).length,
     subtotalPaise: o.subtotalPaise, gstPaise: o.gstPaise, additionalExpensesPaise: o.additionalExpensesPaise, discountPaise: o.discountPaise, finalPaise: o.finalPaise,
-    paymentStatus: o.paymentStatus, paidPaise: o.paidPaise, balancePaise: Math.max(0, o.finalPaise - o.paidPaise), paymentMethod: o.paymentMethod, hasInvoice: Boolean(o.invoiceFile?.key), createdAt: o.createdAt,
+    paymentStatus: o.paymentStatus, paidPaise: o.paidPaise, balancePaise: Math.max(0, o.finalPaise - o.paidPaise), paymentMethod: o.paymentMethod, hasInvoice: billsOf(o, 'key').length > 0, createdAt: o.createdAt,
     productsText: (o.lines || []).map((l) => l.productName).join(', ').slice(0, 160),
   };
   if (!full) return base;
   return {
     ...base, supplierEmail: o.supplierEmail, supplierAddress: o.supplierAddress, notes: o.notes, invoiceFile: o.invoiceFile?.key ? { name: o.invoiceFile.name, mime: o.invoiceFile.mime, size: o.invoiceFile.size } : null,
+    invoiceFiles: billsOf(o, 'key').map((x, n) => ({ n, name: x.name, mime: x.mime, size: x.size })),
     proofPhotos: (o.proofPhotos || []).map((ph, n) => ({ n, name: ph.name, mime: ph.mime, size: ph.size })),
     lines: (o.lines || []).map((l) => ({ product: String(l.product), productName: l.productName, sku: l.sku, variantSku: l.variantSku, variantTitle: l.variantTitle, unit: l.unit, quantity: l.quantity, unitPricePaise: l.unitPricePaise, gstPercentX100: l.gstPercentX100, subtotalPaise: l.subtotalPaise, gstPaise: l.gstPaise, previousStock: l.previousStock, newStock: l.newStock, stockApplied: l.stockApplied })),
     cancelledAt: o.cancelledAt, cancelledBy: o.cancelledBy?.name || '', cancelReason: o.cancelReason, history: o.history,
@@ -392,7 +396,7 @@ export const createAdminPurchase = async (req, res) => {
       adminId, adminName: req.user.name || req.user.email || '', adminRole: String(req.user.role || ''), brandId: req.scope && !req.scope.isAll ? req.scope.brandId : '', storeName, idempotencyKey, fingerprint,
       supplierName: d.supplierName, supplierPhone: d.supplierPhone, supplierEmail: d.supplierEmail, supplierAddress: d.supplierAddress, purchaseDate: d.purchaseDate, invoiceNumber: d.invoiceNumber, notes: d.notes,
       lines, totalQuantity: d.totalQuantity, subtotalPaise: d.subtotalPaise, gstPaise: d.gstPaise, additionalExpensesPaise: d.additionalExpensesPaise, discountPaise: d.discountPaise, finalPaise: d.finalPaise,
-      paymentStatus: d.paymentStatus, paidPaise: d.paidPaise, paymentMethod: d.paymentMethod, invoiceFile: d.invoiceFile, proofPhotos: d.proofPhotos, status: 'PROCESSING', history: [{ action: 'CREATED', by: req.user.name || '', note: 'Purchase received' }],
+      paymentStatus: d.paymentStatus, paidPaise: d.paidPaise, paymentMethod: d.paymentMethod, invoiceFile: d.invoiceFile, invoiceFiles: d.invoiceFiles, proofPhotos: d.proofPhotos, status: 'PROCESSING', history: [{ action: 'CREATED', by: req.user.name || '', note: 'Purchase received' }],
     };
 
     // 2) the purchase record first (unique idempotency key = only one request can get past this point)
@@ -575,16 +579,18 @@ export const downloadProofPhoto = async (req, res) => {
   }
 };
 
-/** The bill: only the admin who bought it, or a Super Admin. */
+/** One bill (by its position, the first by default): only the admin who bought it, or a Super Admin. */
 export const downloadInvoice = async (req, res) => {
   try {
     if (!isId(req.params.id)) return fail(res, 404, 'Purchase not found.');
-    const p = await AdminPurchase.findById(req.params.id).select('adminId invoiceFile').lean();
-    if (!p || !p.invoiceFile?.key || (!isSuper(req) && String(p.adminId) !== String(req.user.id))) return fail(res, 404, 'Invoice not found.');
-    const f = invoicePath(p.invoiceFile.key);
+    const p = await AdminPurchase.findById(req.params.id).select('adminId invoiceFile invoiceFiles').lean();
+    const n = req.params.n === undefined ? 0 : Number(req.params.n);
+    const bill = Number.isInteger(n) && n >= 0 ? billsOf(p, 'key')[n] : null;
+    if (!bill || (!isSuper(req) && String(p.adminId) !== String(req.user.id))) return fail(res, 404, 'Invoice not found.');
+    const f = invoicePath(bill.key);
     if (!f || !fs.existsSync(f)) return fail(res, 410, 'The stored invoice file is missing.');
-    res.setHeader('Content-Type', p.invoiceFile.mime || 'application/octet-stream');
-    res.setHeader('Content-Disposition', `${req.query.download === '1' ? 'attachment' : 'inline'}; filename="${String(p.invoiceFile.name || 'invoice').replace(/"/g, '')}"`);
+    res.setHeader('Content-Type', bill.mime || 'application/octet-stream');
+    res.setHeader('Content-Disposition', `${req.query.download === '1' ? 'attachment' : 'inline'}; filename="${String(bill.name || 'invoice').replace(/"/g, '')}"`);
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'private, no-store');
     res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src data:");
@@ -750,6 +756,7 @@ export const getAssociatedSellerPurchase = async (req, res) => {
         paymentStatus: 'NOT_RECORDED', stockUpdated: r.stockUpdated, previousStock: r.previousStock, newStock: r.newStock,
         products: [{ productName: r.productName, sku: r.sku, variantTitle: r.variantTitle, unit: r.unit, quantity: r.quantity, unitPricePaise: rupeesToPaise(r.unitPrice), amountPaise: rupeesToPaise(r.totalAmount) }],
         totalAmountPaise: rupeesToPaise(r.totalAmount), invoice: r.invoiceFile?.url ? { url: r.invoiceFile.url, name: r.invoiceFile.name, mime: r.invoiceFile.mime, size: r.invoiceFile.size } : null,
+        invoices: billsOf(r, 'url').map((x) => ({ url: x.url, name: x.name, mime: x.mime, size: x.size })),
       },
     });
   } catch (err) {

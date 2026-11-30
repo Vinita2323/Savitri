@@ -9,16 +9,24 @@ export const fileHref = (url) => {
   return `${origin}${u.startsWith('/') ? '' : '/'}${u}`;
 };
 
-export const INVOICE_ACCEPT = '.pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp';
+export const INVOICE_ACCEPT = '.pdf,.jpg,.jpeg,.png,.webp,.doc,.docx,application/pdf,image/jpeg,image/png,image/webp,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 export const INVOICE_MAX_BYTES = 5 * 1024 * 1024;
+export const INVOICE_MAX_FILES = 10;
 
 // Returns an error message, or '' when the file can be attached.
 export const checkInvoiceFile = (file) => {
   if (!file) return '';
-  if (!/\.(pdf|jpe?g|png|webp)$/i.test(file.name || '')) return 'Only PDF, JPG, PNG or WEBP files can be attached.';
+  if (!/\.(pdf|jpe?g|png|webp|docx?)$/i.test(file.name || '')) return 'Only PDF, JPG, PNG, WEBP, DOC or DOCX files can be attached.';
   if (file.size > INVOICE_MAX_BYTES) return 'The file is too large. The maximum size is 5 MB.';
   if (file.size === 0) return 'The selected file is empty.';
   return '';
+};
+
+// Every bill of a purchase; older purchases only have the single `invoiceFile`.
+export const billsOf = (purchase) => {
+  const list = (purchase?.invoiceFiles || []).filter((f) => f?.url);
+  if (list.length) return list;
+  return purchase?.invoiceFile?.url ? [purchase.invoiceFile] : [];
 };
 
 export const formatFileSize = (bytes) => {

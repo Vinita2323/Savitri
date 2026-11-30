@@ -1,13 +1,13 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Download, Eye, Lock } from 'lucide-react';
 import adminPurchaseService from '../../../services/adminPurchaseService';
+import BillLinks from '../../../components/BillLinks';
 import { downloadPurchasePdf } from './purchasePdf';
 import { downloadTablePdf, pdfMoney } from '../../super-admin/utils/tablePdf';
 import { Card, Empty, Notice, Spinner, btnGhost, btnPrimary, btnDanger, inputCls } from '../../employee/components/ui';
 import { Drawer, Labeled, Modal, Pager, Stat, PayChip, StatusChip, fmtMoney, fmtDate, fmtDateTime, useDebounced, METHODS, today } from './purchaseUi';
 
 const monthStart = () => `${today().slice(0, 7)}-01`;
-const BASE_URL = (import.meta.env.VITE_API_URL || '').replace(/\/api\/?$/, '');
 
 /** shows a stored file from a temporary in-memory URL (no token in any link) */
 const FileModal = ({ title, loader, mime, onClose }) => {
@@ -116,7 +116,7 @@ export function PurchaseDetail({ id, onClose, onChanged, fetcher = adminPurchase
   const [ask, setAsk] = useState(false);
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
-  const [file, setFile] = useState(false);
+  const [file, setFile] = useState(null); // the bill opened on screen
   const [photo, setPhoto] = useState(null); // proof photo opened large
   const load = useCallback(() => fetcher(id).then(setD).catch((e) => setError(e.message)), [id, fetcher]);
   useEffect(() => { load(); }, [load]);
@@ -126,10 +126,13 @@ export function PurchaseDetail({ id, onClose, onChanged, fetcher = adminPurchase
     setBusy(true); setError('');
     try { await adminPurchaseService.cancel(id, reason.trim()); setAsk(false); setReason(''); setMsg('Purchase cancelled and its stock reversed.'); await load(); onChanged?.(); } catch (e) { setError(e.message); setAsk(false); } finally { setBusy(false); }
   };
-  const download = async () => {
-    try { const b = await (invoiceLoader || ((x) => adminPurchaseService.invoiceBlob(id, x)))(true); const url = URL.createObjectURL(b); const a = document.createElement('a'); a.href = url; a.download = d.purchase.invoiceFile?.name || 'invoice'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000); } catch (e) { setError(e.message); }
+  const billBlob = (n, asDownload) => (invoiceLoader ? invoiceLoader(asDownload, n) : adminPurchaseService.invoiceBlob(id, asDownload, n));
+  const download = async (bill) => {
+    try { const b = await billBlob(bill.n, true); const url = URL.createObjectURL(b); const a = document.createElement('a'); a.href = url; a.download = bill.name || 'invoice'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000); } catch (e) { setError(e.message); }
   };
   const p = d?.purchase;
+  const bills = p?.invoiceFiles || (p?.invoiceFile ? [{ ...p.invoiceFile, n: 0 }] : []);
+  const canPreview = (mime) => mime === 'application/pdf' || String(mime).startsWith('image/'); // Word files are download only
   return (
     <Drawer title={p ? `${p.purchaseId} · ${p.supplierName}` : 'Purchase'} subtitle={p ? `${p.storeName} · ${fmtDate(p.purchaseDate)}` : ''} onClose={onClose} testId="pur-drawer">
       {!d && !error && <Spinner />}
@@ -160,11 +163,16 @@ export function PurchaseDetail({ id, onClose, onChanged, fetcher = adminPurchase
             <p className="m-0 flex justify-between font-bold"><span>Balance</span><span>{fmtMoney(p.balancePaise)}</span></p>
           </div>
           {p.notes && <p className="m-0 text-sm text-slate-600">Notes: {p.notes}</p>}
-          {p.invoiceFile && (
-            <div className="flex flex-wrap items-center gap-2" data-testid="pur-invoice">
-              <span className="text-sm">Bill: <b>{p.invoiceFile.name}</b></span>
-              <button type="button" data-testid="pur-invoice-view" className={btnGhost} onClick={() => setFile(true)}><Eye size={14} className="inline mr-1" />View</button>
-              <button type="button" data-testid="pur-invoice-dl" className={btnGhost} onClick={download}><Download size={14} className="inline mr-1" />Download</button>
+          {bills.length > 0 && (
+            <div className="space-y-2" data-testid="pur-invoice">
+              <p className="m-0 text-sm">Bills ({bills.length})</p>
+              {bills.map((bill) => (
+                <div key={bill.n} className="flex flex-wrap items-center gap-2" data-testid="pur-bill">
+                  <span className="text-sm break-all"><b>{bill.name}</b></span>
+                  {canPreview(bill.mime) && <button type="button" data-testid="pur-invoice-view" className={btnGhost} onClick={() => setFile(bill)}><Eye size={14} className="inline mr-1" />View</button>}
+                  <button type="button" data-testid="pur-invoice-dl" className={btnGhost} onClick={() => download(bill)}><Download size={14} className="inline mr-1" />Download</button>
+                </div>
+              ))}
             </div>
           )}
           {p.proofPhotos?.length > 0 && (
@@ -197,7 +205,7 @@ export function PurchaseDetail({ id, onClose, onChanged, fetcher = adminPurchase
         </Modal>
       )}
       {photo && <FileModal title={photo.name} mime={photo.mime} loader={() => adminPurchaseService.proofBlob(id, photo.n)} onClose={() => setPhoto(null)} />}
-      {file && p?.invoiceFile && <FileModal title={p.invoiceFile.name} mime={p.invoiceFile.mime} loader={() => (invoiceLoader || ((x) => adminPurchaseService.invoiceBlob(id, x)))(false)} onClose={() => setFile(false)} />}
+      {file && <FileModal title={file.name} mime={file.mime} loader={() => billBlob(file.n, false)} onClose={() => setFile(null)} />}
     </Drawer>
   );
 }
@@ -294,7 +302,7 @@ export function History({ version, onChanged, listFn = adminPurchaseService.list
           <Pager page={data.page} pages={data.pages} onPage={setPage} />
         </>
       )}
-      {open && <PurchaseDetail id={open} onClose={() => setOpen(null)} onChanged={() => { load(); onChanged?.(); }} fetcher={detailFetcher || adminPurchaseService.get} canCancel={!readOnlyDetail} invoiceLoader={invoiceLoaderFor ? (x) => invoiceLoaderFor(open, x) : undefined} />}
+      {open && <PurchaseDetail id={open} onClose={() => setOpen(null)} onChanged={() => { load(); onChanged?.(); }} fetcher={detailFetcher || adminPurchaseService.get} canCancel={!readOnlyDetail} invoiceLoader={invoiceLoaderFor ? (asDownload, n) => invoiceLoaderFor(open, asDownload, n) : undefined} />}
     </div>
   );
 }
@@ -359,7 +367,9 @@ const SellerPurchaseDetail = ({ id, onClose }) => {
           {p.stockUpdated && <p className="m-0 text-xs text-slate-500">Seller stock: {p.previousStock} to {p.newStock}</p>}
           {p.notes && <p className="m-0 text-sm text-slate-600">Notes: {p.notes}</p>}
           {p.status === 'CANCELLED' && <Notice type="warning">Cancelled by the seller. {p.cancelReason}</Notice>}
-          {p.invoice ? <a data-testid="sp-invoice" href={/^https?:/.test(p.invoice.url) ? p.invoice.url : `${BASE_URL}${p.invoice.url}`} target="_blank" rel="noreferrer" className={`${btnGhost} no-underline inline-block`}><Eye size={14} className="inline mr-1" />View the seller's bill ({p.invoice.name})</a> : <p className="m-0 text-xs text-slate-400">No bill was attached.</p>}
+          {p.invoices?.length || p.invoice ? (
+            <div data-testid="sp-invoice"><p className="m-0 mb-1 text-sm">The seller's bills</p><BillLinks files={p.invoices?.length ? p.invoices : [p.invoice]} /></div>
+          ) : <p className="m-0 text-xs text-slate-400">No bill was attached.</p>}
         </div>
       )}
     </Drawer>

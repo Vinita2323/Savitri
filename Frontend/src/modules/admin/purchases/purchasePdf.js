@@ -51,7 +51,13 @@ export const downloadPurchasePdf = (d) => {
     doc.setFontSize(9).setTextColor(180, 40, 40).text(`Cancelled ${ist(p.cancelledAt, true)} by ${p.cancelledBy || '-'}: ${p.cancelReason || ''}`, M, doc.lastAutoTable.finalY + 16, { maxWidth: W - 2 * M });
     doc.lastAutoTable.finalY += 14;
   }
-  if (p.invoiceFile) doc.setFontSize(9).setTextColor(100).text(`Bill attached: ${p.invoiceFile.name}`, M, doc.lastAutoTable.finalY + 16);
+  const bills = p.invoiceFiles || (p.invoiceFile ? [p.invoiceFile] : []);
+  if (bills.length) {
+    doc.setFontSize(9).setTextColor(100);
+    const text = doc.splitTextToSize(`${bills.length === 1 ? 'Bill' : 'Bills'} attached: ${bills.map((f) => f.name).join(', ')}`, W - 2 * M);
+    doc.text(text, M, doc.lastAutoTable.finalY + 16);
+    doc.lastAutoTable.finalY += (text.length - 1) * 11;
+  }
 
   if (d.movements?.length) {
     autoTable(doc, {
