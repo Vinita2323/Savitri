@@ -22,6 +22,7 @@ const Purchases = () => {
   // products for the picker
   const [products, setProducts] = useState([]);
   const [productsLoading, setProductsLoading] = useState(true);
+  const [productsError, setProductsError] = useState(false);
   const [pickerText, setPickerText] = useState('');
   const [pickerOpen, setPickerOpen] = useState(false);
   const [form, setForm] = useState(EMPTY);
@@ -54,6 +55,7 @@ const Purchases = () => {
 
   const loadProducts = useCallback(async () => {
     setProductsLoading(true);
+    setProductsError(false);
     try {
       let sellerData = null;
       try { const c = localStorage.getItem('savitri_seller_data'); if (c) sellerData = JSON.parse(c); } catch { /* ignore */ }
@@ -75,7 +77,7 @@ const Purchases = () => {
       }
       setProducts(all);
     } catch {
-      setProducts([]);
+      setProductsError(true); // a list loaded earlier stays usable
     } finally {
       setProductsLoading(false);
     }
@@ -297,7 +299,7 @@ const Purchases = () => {
               className={input}
               autoComplete="off"
             />
-            {pickerOpen && (
+            {pickerOpen && !(productsError && products.length === 0) && (
               <div className="absolute z-20 mt-1 max-h-60 w-full overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-lg">
                 {matches.length === 0 ? <div className="px-3 py-3 text-sm text-slate-500">{productsLoading ? 'Loading…' : 'No matching product in your catalogue.'}</div> : matches.map((p) => (
                   <button type="button" key={p._id || p.id} data-testid="pur-option" onMouseDown={(e) => e.preventDefault()} onClick={() => choose(p)} className="flex w-full cursor-pointer items-center justify-between gap-3 border-none bg-white px-3 py-2 text-left text-sm hover:bg-orange-50">
@@ -305,6 +307,12 @@ const Purchases = () => {
                     <span className="shrink-0 text-xs text-slate-400">{p.sku || ''} · stock {getEffectiveStock(p)}</span>
                   </button>
                 ))}
+              </div>
+            )}
+            {productsError && (
+              <div role="alert" data-testid="pur-products-error" className="mt-1.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800">
+                <span>{products.length ? 'Could not refresh your products, so stock numbers may be out of date.' : 'Could not load your products. What you have filled in is kept.'}</span>
+                <button type="button" data-testid="pur-products-retry" onClick={loadProducts} className="cursor-pointer rounded-lg border border-amber-300 bg-white px-3 py-1 font-bold text-amber-800">Retry</button>
               </div>
             )}
           </div>

@@ -27,22 +27,24 @@ const IncomingGigModal = ({
       .join(', ');
   };
 
+  // An address arrives as text or as an object (return pickups send objects). Only text may be rendered.
+  const addressText = (a) => (typeof a === 'string' ? a : a?.address || formatShipAddr(a));
+
   const pickupAddress =
-    (typeof job.pickupLocation === 'string' ? job.pickupLocation : job.pickupLocation?.address) ||
-    (typeof job.pickup === 'string' ? job.pickup : job.pickup?.address) ||
-    job.pickupAddress ||
-    (job.isReturn ? (formatShipAddr(job.customerAddress) || job.customerAddress) : '') ||
+    addressText(job.pickupLocation) ||
+    addressText(job.pickup) ||
+    addressText(job.pickupAddress) ||
+    (job.isReturn ? addressText(job.customerAddress) : '') ||
     job.items?.[0]?.seller ||
     'Pickup Location';
 
   const dropAddress =
-    (typeof job.dropLocation === 'string' ? job.dropLocation : job.dropLocation?.address) ||
-    (typeof job.drop === 'string' ? job.drop : job.drop?.address) ||
-    job.dropAddress ||
+    addressText(job.dropLocation) ||
+    addressText(job.drop) ||
+    addressText(job.dropAddress) ||
     (job.isReturn
-      ? (formatShipAddr(job.sellerAddress) || job.sellerName || job.sellerAddress)
-      : formatShipAddr(job.shippingAddress)) ||
-    job.shippingAddress?.addressLine1 ||
+      ? addressText(job.sellerAddress) || job.sellerName
+      : addressText(job.shippingAddress)) ||
     job.customerName ||
     'Drop Destination';
 

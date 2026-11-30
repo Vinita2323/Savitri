@@ -18,7 +18,8 @@ export const getDismissedJobIds = () => {
 const offerKey = (jobOrId) => {
   if (!jobOrId) return '';
   if (typeof jobOrId === 'string') return jobOrId;
-  const id = String(jobOrId.orderId || jobOrId.bookingId || jobOrId._id || '');
+  // A return also carries the original order's `orderId`, and the popup replaces it with the return id: always key on returnId.
+  const id = String(jobOrId.returnId || jobOrId.orderId || jobOrId.bookingId || jobOrId._id || '');
   const stamp = jobOrId.captainAssignedAt || jobOrId.assignedAt || '';
   if (!stamp) return id;
   const when = new Date(stamp);

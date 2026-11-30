@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import payrollService from '../../../../services/payrollService';
 import { Card, Empty, Notice, Spinner, btnGhost, inputCls } from '../../../employee/components/ui';
 import { Pager, StatusPill, TYPE_LABEL, STATUS_STYLE, fmtMoney, useDebounced } from './payrollUi';
@@ -13,7 +13,13 @@ export default function PayrollRunsTab({ brandId, isSuper, version, onChanged, d
   const [open, setOpen] = useState(null);
   const search = useDebounced(f.search);
 
-  const load = useCallback(() => payrollService.payrolls(brandId, { ...f, search, page, limit: 25 }).then(setData).catch((e) => setError(e.message)), [brandId, f.status, f.from, f.to, f.department, search, page, version]); // eslint-disable-line react-hooks/exhaustive-deps
+  const seq = useRef(0); // only the latest request may update the list or its error
+  const load = useCallback(() => {
+    const my = ++seq.current;
+    return payrollService.payrolls(brandId, { ...f, search, page, limit: 25 })
+      .then((r) => { if (my === seq.current) { setData(r); setError(''); } })
+      .catch((e) => { if (my === seq.current) setError(e.message); });
+  }, [brandId, f.status, f.from, f.to, f.department, search, page, version]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { load(); }, [load]);
   const set = (p) => { setF({ ...f, ...p }); setPage(1); };
 

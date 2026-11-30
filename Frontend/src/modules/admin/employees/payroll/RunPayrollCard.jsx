@@ -39,6 +39,19 @@ const blocker = (e, from, to) => {
   if (s.effectiveTo && s.effectiveTo < from) return `Salary ended on ${fmtDate(s.effectiveTo)}`;
   return '';
 };
+const isFullMonths = (from, to) => from.endsWith('-01') && addDays(to, 1).endsWith('-01');
+const weekday = (ds) => new Date(`${ds}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' });
+
+/** True when a monthly salary paid on working days has only weekly offs to pay in the period, so it comes to nothing. */
+const earnsNothing = (e, from, to) => {
+  if (e.salary.monthlyBasis === 'CALENDAR_DAYS') return false;
+  const offs = e.salary.weeklyOffDays || [];
+  let day = [from, e.joiningDate, e.salary.version === 1 ? e.salary.effectiveFrom : null].filter(Boolean).sort().pop();
+  const end = e.salary.effectiveTo && e.salary.effectiveTo < to ? e.salary.effectiveTo : to;
+  for (; day <= end; day = addDays(day, 1)) if (!offs.includes(weekday(day))) return false;
+  return true;
+};
+
 const partial = (e, from) => {
   const starts = [e.joiningDate, e.salary.version === 1 ? e.salary.effectiveFrom : null].filter((d) => d && d > from).sort().pop();
   return starts ? `Paid only from ${fmtDate(starts)}` : '';
@@ -96,6 +109,8 @@ export default function RunPayrollCard({ brandId, onDone, onOpenSetup }) {
   const hidden = selected.filter((e) => !shown.some((s) => s.id === e.id)).length;
   const blockedCount = list.filter((e) => e.blocked).length;
   const allOn = selectable.length > 0 && selectable.every((e) => sel.has(e.id));
+  const partMonth = problem || isFullMonths(from, to) ? [] : selected.filter((e) => e.salary.salaryType === 'MONTHLY');
+  const unpaid = partMonth.filter((e) => earnsNothing(e, from, to));
 
   const toggle = (id) => { reset(); setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; }); };
   const toggleAll = () => { reset(); setSel((s) => { const n = new Set(s); selectable.forEach((e) => (allOn ? n.delete(e.id) : n.add(e.id))); return n; }); };
@@ -184,6 +199,15 @@ export default function RunPayrollCard({ brandId, onDone, onOpenSetup }) {
 
         <Step n={3} title="Calculate and review">
           <p className="m-0 text-xs text-slate-500">This only calculates salaries from attendance and approved leave. No money is paid: open each payroll below to check and approve it. A working day without attendance may be deducted as absent.</p>
+          {partMonth.length > 0 && (
+            <div role="alert" data-testid="gen-part-month">
+              <Notice type="warn">
+                <p className="m-0 font-bold">{partMonth.length} monthly {partMonth.length === 1 ? 'employee is' : 'employees are'} selected, but this period is not a full month.</p>
+                <p className="m-0 mt-1 text-xs">Pay will cover only these days. A later payroll that includes any of them, such as the full month, will skip {partMonth.length === 1 ? 'this employee' : 'these employees'} unless this one is cancelled first.</p>
+                {unpaid.length > 0 && <p className="m-0 mt-1 text-xs font-bold">Only weekly offs in this period, so pay would be ₹0 for: {unpaid.map((e) => e.name).join(', ')}.</p>}
+              </Notice>
+            </div>
+          )}
           <div className="flex flex-wrap items-center gap-3">
             <button type="button" data-testid="gen-go" data-perm="payroll.create" className={btnPrimary} disabled={busy || Boolean(hint)} onClick={go}>
               {busy ? 'Calculating…' : selected.length ? `Calculate payroll for ${selected.length} ${selected.length === 1 ? 'employee' : 'employees'}` : 'Calculate payroll'}
