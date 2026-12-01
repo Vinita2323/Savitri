@@ -8,6 +8,8 @@ import {
   approveRegistration,
   rejectRegistration,
   resetEmployeePassword,
+  previewEmployeeBrand,
+  changeBrandOfEmployee,
   listDepartments,
   createDepartment,
   updateDepartment,
@@ -71,6 +73,8 @@ router.get('/registrations/:id', getRegistration);
 router.post('/registrations/:id/approve', approveRegistration);
 router.post('/registrations/:id/reject', rejectRegistration);
 router.post('/employees/:id/reset-password', resetEmployeePassword);
+router.get('/employees/:id/brand-change', superOnly, previewEmployeeBrand);
+router.post('/employees/:id/brand-change', superOnly, changeBrandOfEmployee);
 router.put('/employees/:id/department', assignEmployeeDepartment);
 
 router.get('/departments', listDepartments);

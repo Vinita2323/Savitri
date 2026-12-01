@@ -42,7 +42,10 @@ router.use((req, res, next) => {
       writable: true,
       configurable: true,
     });
-    if (req.body && typeof req.body === 'object') req.body.brandId = req.scope.brandId;
+    if (req.body && typeof req.body === 'object') {
+      req.requestedBrandId = req.body.brandId; // what the form asked for, so that a different choice can be refused
+      req.body.brandId = req.scope.brandId;
+    }
   }
   next();
 });

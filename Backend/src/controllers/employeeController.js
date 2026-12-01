@@ -158,6 +158,12 @@ export const createEmployee = async (req, res) => {
       });
     }
 
+    // With a brand selected at the top of the panel, everything is saved in that brand. If the form shows another one, stop:
+    // saving would put the employee in a brand nobody chose.
+    if (req.requestedBrandId && req.requestedBrandId !== brandId) {
+      return res.status(409).json({ success: false, code: 'BRAND_MISMATCH', message: 'The brand in the form is not the brand selected at the top of the panel. Select the same brand in both places, then save again.' });
+    }
+
     // The brand must be a real, active brand; its name always comes from the brand record.
     const brand = brandId ? await Brand.findOne({ brandId }).select('brandId name').lean() : null;
     if (!brand) {

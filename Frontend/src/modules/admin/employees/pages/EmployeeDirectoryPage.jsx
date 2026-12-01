@@ -1,9 +1,11 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import payrollService from '../../../../services/payrollService';
 import { SalarySection, SalaryConfigModal, emptySalary, formToBody } from '../payroll/SalaryForm';
 import { useEmployee } from '../context/EmployeeContext';
 import { EmployeeHeader } from '../components/EmployeeHeader';
 import { FilePreview } from '../components/FilePreview';
+import ChangeBrandModal from '../components/ChangeBrandModal';
 import {
   Users,
   Search,
@@ -42,7 +44,11 @@ export const EmployeeDirectoryPage = ({ onNavigate }) => {
     handleUpdateEmployee,
     handleToggleStatus,
     isLoading,
+    fetchEmployees,
+    showAlert,
   } = useEmployee();
+  const isSuper = useLocation().pathname.startsWith('/super-admin');
+  const [brandFor, setBrandFor] = useState(null);
 
   const [search, setSearch] = useState('');
   const [departmentFilter, setDepartmentFilter] = useState('ALL');
@@ -63,7 +69,10 @@ export const EmployeeDirectoryPage = ({ onNavigate }) => {
   const [phone, setPhone] = useState('');
   const [designation, setDesignation] = useState('');
   const [department, setDepartment] = useState('Retail Operations');
-  const [brandId, setBrandId] = useState(activeBrandId === 'ALL' ? 'brand_fg' : activeBrandId);
+  // Follows the brand selected at the top of the panel; with "All Brands" it must be chosen (nothing is preset)
+  const fixedBrand = activeBrandId && activeBrandId !== 'ALL' ? activeBrandId : '';
+  const [brandId, setBrandId] = useState(fixedBrand);
+  useEffect(() => { setBrandId(fixedBrand); }, [fixedBrand, isAddModalOpen]);
   const [employmentType, setEmploymentType] = useState('Full-time');
   const [shiftName, setShiftName] = useState(shifts[0]?.name || 'Standard Shift');
   const [emgName, setEmgName] = useState('');
@@ -112,7 +121,7 @@ export const EmployeeDirectoryPage = ({ onNavigate }) => {
       designation: designation || 'Associate',
       department,
       brandId,
-      brandName: brandObj?.name || 'Fashion Gallary',
+      brandName: brandObj?.name || '',
       employmentType,
       shift: shiftObj || {
         name: shiftName,
@@ -458,10 +467,14 @@ Open Payroll > Salary setup to finish it.`);
                     Brand Assignment *
                   </label>
                   <select
+                    data-testid="add-brand"
+                    required
                     value={brandId}
+                    disabled={Boolean(fixedBrand)}
                     onChange={(e) => setBrandId(e.target.value)}
-                    className="w-full text-sm font-semibold px-3.5 py-2.5 border border-slate-200 rounded-xl focus:outline-none focus:border-emerald-500 bg-white"
+                    className="w-full text-sm font-semibold px-3.5 py-2.5 border border-slate-200 rounded-xl focus:outline-none focus:border-emerald-500 bg-white disabled:bg-slate-50"
                   >
+                    <option value="">Choose a brand</option>
                     {brandsList
                       .filter((b) => b.id !== 'ALL')
                       .map((b) => (
@@ -470,6 +483,7 @@ Open Payroll > Salary setup to finish it.`);
                         </option>
                       ))}
                   </select>
+                  {fixedBrand && <p className="m-0 mt-1 text-xs text-slate-500">To use another brand, change it at the top of the panel.</p>}
                 </div>
 
                 <div>
@@ -731,6 +745,11 @@ Open Payroll > Salary setup to finish it.`);
                 <button data-perm="payroll.view" type="button" data-testid="dir-salary" onClick={() => setSalaryFor({ id: editingEmp._id, employeeId: editingEmp.employeeId, name: editingEmp.fullName, brandId: editingEmp.brandId })} className="px-3 py-1.5 text-xs font-bold bg-white border border-emerald-300 text-emerald-800 rounded-lg cursor-pointer">Open salary</button>
               </div>
 
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 flex items-center justify-between gap-3">
+                <span className="text-xs text-slate-700">Brand: <b>{editingEmp.brandName || editingEmp.brandId}</b>{!isSuper && ' (only a Super Admin can change it)'}</span>
+                {isSuper && <button data-perm="employees.manage" type="button" data-testid="dir-brand" onClick={() => { setBrandFor(editingEmp); setEditingEmp(null); }} className="px-3 py-1.5 text-xs font-bold bg-white border border-slate-300 text-slate-800 rounded-lg cursor-pointer">Change brand</button>}
+              </div>
+
               <div className="flex justify-end gap-2.5 pt-4 border-t">
                 <button
                   type="button"
@@ -752,6 +771,7 @@ Open Payroll > Salary setup to finish it.`);
       )}
 
       {salaryFor && <SalaryConfigModal employee={salaryFor} brandId={salaryFor.brandId} onClose={() => setSalaryFor(null)} />}
+      {brandFor && <ChangeBrandModal employee={brandFor} brands={brandsList} onClose={() => setBrandFor(null)} onDone={(text) => { setBrandFor(null); showAlert?.(text, 'success'); fetchEmployees?.(); }} />}
       {preview && <FilePreview files={preview.files} index={preview.index} onIndex={(i) => setPreview((q) => ({ ...q, index: i }))} onClose={() => setPreview(null)} />}
     </div>
   );

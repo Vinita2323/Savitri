@@ -1,5 +1,6 @@
 import bcrypt from 'bcryptjs';
 import { clearEmployeePushTokens } from '../utils/pushNotificationHelper.js';
+import { BrandChangeError, changeEmployeeBrand, previewBrandChange } from '../services/employeeBrandService.js';
 import mongoose from 'mongoose';
 import Employee from '../models/Employee.model.js';
 import Attendance from '../models/Attendance.model.js';
@@ -131,6 +132,40 @@ export const getOverview = async (req, res) => {
     });
   } catch (err) {
     return serverError(res, err);
+  }
+};
+
+// ═════════════════ CHANGE BRAND (Super Admin) ═════════════════
+
+const brandChangeFail = (res, err) => (err instanceof BrandChangeError ? fail(res, err.status, err.message, { code: err.code, ...err.extra }) : serverError(res, err));
+
+export const previewEmployeeBrand = async (req, res) => {
+  try {
+    const emp = await loadEmployee(req, res);
+    if (!emp) return undefined;
+    const { from, to, blockers, counts, notes } = await previewBrandChange(emp, str(req.query.to, 60));
+    return res.json({ success: true, plan: { from, to, blockers, counts, notes } });
+  } catch (err) {
+    return brandChangeFail(res, err);
+  }
+};
+
+export const changeBrandOfEmployee = async (req, res) => {
+  try {
+    const emp = await loadEmployee(req, res);
+    if (!emp) return undefined;
+    const reason = str(req.body?.reason, 300);
+    if (!reason) return fail(res, 400, 'Write the reason.');
+    const { employee, plan } = await changeEmployeeBrand(emp._id, str(req.body?.toBrandId, 60));
+    const details = { from: plan.from.brandId, to: plan.to.brandId, reason, moved: plan.counts };
+    // both brands see it in their log
+    const log = { action: 'employee_brand_changed', actor: actorFromReq(req), employee, entity: 'Employee', entityId: employee._id, details };
+    await logActivity({ ...log, brandId: plan.from.brandId });
+    await logActivity({ ...log, brandId: plan.to.brandId });
+    await notifyEmployee(employee, { type: 'general', title: 'Your brand was changed', message: `You now belong to ${plan.to.name}.`, link: '/employee/profile' });
+    return res.json({ success: true, message: `${employee.fullName} was moved to ${plan.to.name}.`, employee: sanitizeEmployee(employee) });
+  } catch (err) {
+    return brandChangeFail(res, err);
   }
 };
 

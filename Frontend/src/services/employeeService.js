@@ -71,6 +71,8 @@ export const employeeManagementService = {
   rejectRegistration: (id, reason) => unwrap(API.post(`/employee-management/registrations/${id}/reject`, { reason }), 'Could not reject'),
   resetPassword: (id, password) => unwrap(API.post(`/employee-management/employees/${id}/reset-password`, { password }), 'Could not reset password'),
 
+  previewBrand: (id, to) => unwrap(API.get(`/employee-management/employees/${id}/brand-change`, { params: { to } }), 'Could not check this change'),
+  changeBrand: (id, toBrandId, reason) => unwrap(API.post(`/employee-management/employees/${id}/brand-change`, { toBrandId, reason }), 'Could not change the brand'),
   automation: (params = {}) => unwrap(API.get('/employee-management/attendance-automation', { params }), 'Could not load the automatic check-out settings'),
   saveAutomation: (body) => unwrap(API.put('/employee-management/attendance-automation', body), 'Could not save the automatic check-out settings'),
   overtimeRecords: (params = {}) => unwrap(API.get('/employee-management/overtime/records', { params }), 'Could not load late work'),

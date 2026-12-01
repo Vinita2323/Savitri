@@ -187,6 +187,7 @@ rule('GET', '/employee-management/registrations(/:)?', ['employees.view']);
 rule('POST', '/employee-management/registrations/:/approve', ['employees.approve']);
 rule('POST', '/employee-management/registrations/:/reject', ['employees.reject']);
 rule('POST', '/employee-management/employees/:/reset-password', ['employees.manage']);
+rule('GET POST', '/employee-management/employees/:/brand-change', ['employees.manage']); // and Super Admin only
 rule('PUT', '/employee-management/employees/:/department', ['employees.edit']);
 rule('GET', '/employee-management/departments', ['employees.view']);
 rule('POST', '/employee-management/departments', ['employees.edit']);
