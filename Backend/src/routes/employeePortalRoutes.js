@@ -40,7 +40,7 @@ import {
   markNotificationRead,
   markAllNotificationsRead,
 } from '../controllers/employeePortalController.js';
-import { myTodayStatus, myHistory, submitMySelfie, registerPushToken, removePushToken, reportPushFailure, sendTestPush, selfieGate } from '../controllers/employeeSelfieController.js';
+import { myTodayStatus, myHistory, submitMySelfie, registerPushToken, removePushToken, pushTokenStatus, reportPushFailure, sendTestPush, selfieGate } from '../controllers/employeeSelfieController.js';
 import { MAX_IMAGE_BYTES } from '../services/employeeSelfieService.js';
 
 const router = express.Router();
@@ -134,6 +134,7 @@ router.post('/selfie/login', simpleRateLimit({ windowMs: 60_000, max: 20 }), upl
 router.post('/selfie/submit', simpleRateLimit({ windowMs: 60_000, max: 20 }), uploadSelfiePhoto, submitMySelfie('PERIODIC'));
 router.post('/push-token', simpleRateLimit({ windowMs: 60_000, max: 30 }), registerPushToken);
 router.delete('/push-token', removePushToken);
+router.get('/push-token/status', pushTokenStatus);
 router.post('/push-token/failure', simpleRateLimit({ windowMs: 60_000, max: 30 }), reportPushFailure);
 router.post('/push-test', simpleRateLimit({ windowMs: 60_000, max: 6 }), sendTestPush);
 

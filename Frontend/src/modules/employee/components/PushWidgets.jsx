@@ -4,6 +4,7 @@ import employeePortalService from '../../../services/employeePortalService';
 import { requestNotificationPermission } from '../../../services/pushNotificationService';
 import { PUSH_EVENT, pushError, pushStatus, registerEmployeePush, runsInApp } from '../utils/employeePush';
 import { STAGE_LABELS } from '../utils/pushErrors';
+import { browserEnvironment } from '../../../utils/pushSupport';
 import { btnGhost } from './ui';
 
 const usePushStatus = () => {
@@ -79,7 +80,7 @@ export const EnableNotifications = ({ onlyWhenOn = false }) => {
     <div data-testid="push-off" data-status={status} className="text-left min-w-0">
       <p className="m-0 text-xs font-medium text-amber-800">{HELP[status]}</p>
       {error && <ErrorDetails error={error} />}
-      {error?.stage === 'app' && <OpenInChrome />}
+      {(error?.stage === 'app' || (error?.stage === 'browser' && !browserEnvironment().chrome)) && <OpenInChrome />}
       {label && (
         <button type="button" data-testid={testId} onClick={enable} disabled={busy} className="mt-1.5 text-xs font-bold text-emerald-700 hover:underline bg-transparent border-0 p-0 cursor-pointer inline-flex items-center gap-1.5">
           {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Icon className="w-3.5 h-3.5" />} {busy ? 'Trying…' : label}

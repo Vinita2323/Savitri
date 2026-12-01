@@ -117,7 +117,10 @@ const TRANSIENT = new Set(['messaging/internal-error', 'messaging/server-unavail
 const RETRY_DELAYS_MS = [5000, 30000];
 const pause = (ms) => new Promise((r) => { setTimeout(r, ms).unref?.(); });
 
-// Channels the Android app creates (docs/ANDROID_APP_PUSH.md). Until it does, Android uses the app's default channel.
+// The notification channel of the installed Employee app (com.savitri.employee) that rings. A channel the app does not
+// have would be shown silently. Change it here when a new app version renames the channel (docs/ANDROID_APP_PUSH.md).
+const APP_CHANNEL_RING = process.env.EMPLOYEE_APP_CHANNEL || 'critical_order_alerts_v8';
+const APP_CHANNEL_SILENT = 'silent_notifications_v1';
 const SELFIE_PUSH = /^(selfie_(due|overdue|login_required|missed)|push_test)$/;
 
 /** The same notification for the Android app: Android itself shows it, so it works with the app closed. */
@@ -131,7 +134,7 @@ const forAndroidApp = (payload) => {
     android: {
       priority: 'high',
       ...(Number.isFinite(payload.ttlSeconds) ? { ttl: Math.max(0, Math.round(payload.ttlSeconds)) * 1000 } : {}),
-      notification: { channelId: selfie ? 'selfie_reminders' : 'employee_updates', sound: 'default', ...(tag ? { tag } : {}) },
+      notification: { channelId: payload.data?.type === 'selfie_submitted' ? APP_CHANNEL_SILENT : APP_CHANNEL_RING, sound: 'default', ...(tag ? { tag } : {}) },
     },
   };
 };
@@ -192,7 +195,7 @@ export async function sendNotificationToEmployee(employeeId, payload, { retryDel
     }
 
     if (dead.length) {
-      await Employee.updateOne({ _id: emp._id }, { $pull: { fcmTokens: { $in: dead }, fcmTokenMobile: { $in: dead } } });
+      await Employee.updateOne({ _id: emp._id }, { $pull: { fcmTokens: { $in: dead }, fcmTokenMobile: { $in: dead }, fcmMobileSessions: { token: { $in: dead } } } });
       entry.removed = dead.length;
     }
     entry.errorCodes = [...errors];
@@ -212,7 +215,7 @@ export async function sendNotificationToEmployee(employeeId, payload, { retryDel
 }
 
 /** Signs every device of an employee out of push (password change or reset). */
-export const clearEmployeePushTokens = (employeeId) => Employee.updateOne({ _id: employeeId }, { $set: { fcmTokens: [], fcmTokenMobile: [] } });
+export const clearEmployeePushTokens = (employeeId) => Employee.updateOne({ _id: employeeId }, { $set: { fcmTokens: [], fcmTokenMobile: [], fcmMobileSessions: [] } });
 
 export default {
   sendNotificationToUser,

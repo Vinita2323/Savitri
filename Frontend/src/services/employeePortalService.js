@@ -119,6 +119,8 @@ export const employeePortalService = {
   },
   registerPush: (token, platform = 'web') => unwrap(API.post(`${P}/push-token`, { token, platform }), 'Could not turn on reminders'),
   removePush: (token) => unwrap(API.delete(`${P}/push-token`, { data: { token }, timeout: 8000 })),
+  removePushSession: () => unwrap(API.delete(`${P}/push-token`, { data: { session: true }, timeout: 8000 })),
+  pushStatus: () => unwrap(API.get(`${P}/push-token/status`, { timeout: 8000 })),
   reportPushFailure: ({ stage, code, status, message }) => unwrap(API.post(`${P}/push-token/failure`, { stage, code, status, message }, { timeout: 8000 })),
   testPush: (delaySeconds = 0) => unwrap(API.post(`${P}/push-test`, { delaySeconds }), 'Could not send the test'),
 

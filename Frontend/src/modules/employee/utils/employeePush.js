@@ -1,6 +1,6 @@
 import employeePortalService, { employeeSession } from '../../../services/employeePortalService';
 import { browserEnvironment } from '../../../utils/pushSupport';
-import { nativeToken, onNativeToken, requestNativeToken } from './nativeApp';
+import { nativeToken, onNativeToken, requestNativeToken, tellAppSignIn } from './nativeApp';
 import { getFCMTokenOrThrow, unsupportedError } from '../../../services/pushNotificationService';
 import { describeDeviceError, describeServerError } from './pushErrors';
 
@@ -21,7 +21,8 @@ const finish = (result) => { lastResult = result; window.dispatchEvent(new Event
 
 const permission = () => (typeof Notification === 'undefined' || !('serviceWorker' in navigator) ? 'unsupported' : Notification.permission);
 
-// Inside the Android app the browser's own push and permission do not matter: the app supplies the token
+// The app's token is used when the app gave one, or when this is an app's WebView (which has no web push, whatever it
+// claims). In every other case, phone makers' browsers included, web push is tried.
 export const runsInApp = () => Boolean(nativeToken()) || browserEnvironment().webview;
 
 /** 'unsupported' | 'default' (not asked) | 'denied' | 'checking' | 'on' | 'failed' */
@@ -55,13 +56,42 @@ const fail = (info) => {
   return null;
 };
 
+const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
+
+/**
+ * The installed app registers itself with the server: tell it who is signed in, then ask the server whether it did.
+ * 'on', or an error text saying what is missing.
+ */
+const registerThroughApp = async () => {
+  const registered = () => employeePortalService.pushStatus().then((d) => d.registered === true);
+  if (await registered()) return 'on';
+  if (!tellAppSignIn(employeeSession.getToken(), employeeSession.getEmployee())) return 'The app did not give the portal a notification token.';
+  for (let i = 0; i < 8; i += 1) {
+    // eslint-disable-next-line no-await-in-loop
+    await wait(1500);
+    // eslint-disable-next-line no-await-in-loop
+    if (await registered()) return 'on';
+  }
+  return 'The app was told about the sign-in but did not register its notification token with the server.';
+};
+
 /** Resolves with the token, or null after recording the reason (see pushError). */
 const register = async () => {
   let token;
   const mobile = runsInApp();
   try {
-    token = mobile ? await requestNativeToken() : await getFCMTokenOrThrow();
-    if (!token) throw Object.assign(new Error(`Running in ${browserEnvironment().name}. The app did not give the portal a notification token.`), { stage: 'app', code: 'app-token-missing' });
+    token = mobile ? await requestNativeToken(3) : await getFCMTokenOrThrow();
+    if (!token) {
+      const session = signedOut;
+      let result;
+      try { result = await registerThroughApp(); } catch (err) { return fail(describeServerError(err)); }
+      if (session !== signedOut) return null;
+      if (result !== 'on') throw Object.assign(new Error(`Running in ${browserEnvironment().name}. ${result}`), { stage: 'app', code: 'app-token-missing' });
+      registeredAt = Date.now();
+      lastError = null;
+      finish('on');
+      return null;
+    }
   } catch (e) {
     const session = signedOut;
     // too slow is not the same as refused: if the token still arrives, finish the registration by itself
@@ -107,6 +137,7 @@ export const unregisterEmployeePush = async () => {
   lastResult = null;
   lastError = null;
   reported.clear();
+  if (runsInApp()) await employeePortalService.removePushSession().catch(() => {});
   try {
     const token = read();
     if (!token) return;

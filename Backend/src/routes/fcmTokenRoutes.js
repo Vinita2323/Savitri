@@ -1,11 +1,33 @@
 import express from 'express';
+import jwt from 'jsonwebtoken';
 import { protect } from '../middleware/authMiddleware.js';
+import { protectEmployee } from '../middleware/employeeAuth.js';
+import { logPushRegistrationFailures } from '../middleware/logPushRegistration.js';
+import { registerPushToken, removePushToken } from '../controllers/employeeSelfieController.js';
+import { getJwtSecret, JWT_ALGORITHMS } from '../utils/jwtConfig.js';
 import User from '../models/User.model.js';
 import Seller from '../models/Seller.model.js';
 import Captain from '../models/Captain.model.js';
 import { sendPushNotification } from '../services/firebaseAdmin.js';
 
 const router = express.Router();
+
+/**
+ * The Employee Android app saves its token here. Employees are kept in their own collection and have their own sign-in
+ * checks (revoked sessions, deactivated accounts), so their requests go to the employee handlers; every other role
+ * continues below unchanged.
+ */
+const forEmployees = (handler, platform) => (req, res, next) => {
+  const token = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
+  let role = '';
+  try { role = jwt.verify(token, getJwtSecret(), { algorithms: JWT_ALGORITHMS }).role; } catch { /* answered by the normal check below */ }
+  const log = role === 'employee' || req.body?.role === 'employee' ? logPushRegistrationFailures : (_q, _s, go) => go();
+  return log(req, res, () => {
+    if (role !== 'employee') return next();
+    if (platform) req.body = { ...req.body, platform };
+    return protectEmployee(req, res, () => handler(req, res));
+  });
+};
 
 // Helper to get entity model based on authenticated user role
 const getEntityModel = (role) => {
@@ -18,7 +40,7 @@ const getEntityModel = (role) => {
 // POST /api/fcm-tokens/save or POST /api/fcm-tokens
 // Save Web FCM Token (Max 10 per account as per SOP)
 // ──────────────────────────────────────────────
-router.post(['/save', '/'], protect(), async (req, res) => {
+router.post(['/save', '/'], forEmployees(registerPushToken), protect(), async (req, res) => {
   try {
     const { token, platform = 'web' } = req.body;
     const userId = req.user.id;
@@ -69,7 +91,7 @@ router.post(['/save', '/'], protect(), async (req, res) => {
 // POST /api/fcm-tokens/mobile/save
 // Save Mobile FCM Token (Max 10 per account as per SOP)
 // ──────────────────────────────────────────────
-router.post('/mobile/save', protect(), async (req, res) => {
+router.post('/mobile/save', forEmployees(registerPushToken, 'mobile'), protect(), async (req, res) => {
   try {
     const { token } = req.body;
     const userId = req.user.id;
@@ -108,7 +130,7 @@ router.post('/mobile/save', protect(), async (req, res) => {
 // DELETE /api/fcm-tokens/remove
 // Remove FCM Token (e.g. on logout)
 // ──────────────────────────────────────────────
-router.delete('/remove', protect(), async (req, res) => {
+router.delete('/remove', forEmployees(removePushToken), protect(), async (req, res) => {
   try {
     const { token, platform = 'web' } = req.body;
     const userId = req.user.id;

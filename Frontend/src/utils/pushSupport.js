@@ -3,16 +3,33 @@
  * The list mirrors isSupported() in firebase/messaging.
  */
 
-/** { webview, name }: whether the page runs inside another app's built-in browser, and a short readable name. */
+// Browsers by the name they put in their user agent. Phone makers' browsers look like a WebView but are not an app.
+const BROWSERS = [
+  [/HeyTapBrowser|OppoBrowser/i, 'Oppo/Realme/OnePlus browser'], [/VivoBrowser/i, 'Vivo browser'], [/MiuiBrowser/i, 'Xiaomi browser'],
+  [/HuaweiBrowser/i, 'Huawei browser'], [/SamsungBrowser/i, 'Samsung Internet'], [/EdgA?\//, 'Edge'], [/OPR\/|OPT\//, 'Opera'],
+  [/UCBrowser/i, 'UC Browser'], [/DuckDuckGo/i, 'DuckDuckGo'], [/Firefox\//, 'Firefox'],
+];
+
+/**
+ * { webview, chrome, name }. webview: the page runs inside another app. chrome: not a browser known by another name.
+ * name is short and readable, and says how the portal was opened.
+ */
 export const browserEnvironment = () => {
-  if (typeof navigator === 'undefined') return { webview: false, name: 'unknown browser' };
+  if (typeof navigator === 'undefined') return { webview: false, chrome: false, name: 'unknown browser' };
   const ua = navigator.userAgent || '';
-  const engine = /Chrome\/(\d+)/.exec(ua)?.[1];
+  const engine = /Chrome\/(\d+)/.exec(ua)?.[1] || /Firefox\/(\d+)/.exec(ua)?.[1];
   const android = /Android (\d+)/.exec(ua)?.[1];
+  const brand = BROWSERS.find(([pattern]) => pattern.test(ua))?.[1];
   // Android marks its WebView with "; wv"; app wrappers add their own object to the page
-  const webview = /;\s*wv\)/.test(ua) || (/Android/.test(ua) && /Version\/\d+\.\d+ Chrome\//.test(ua)) || Boolean(window.flutter_inappwebview || window.ReactNativeWebView);
-  const label = webview ? (android ? 'Android WebView' : 'a WebView') : engine ? 'Chrome-based browser' : 'this browser';
-  return { webview, name: [label, engine, android && `(Android ${android})`].filter(Boolean).join(' ') };
+  const webview = /;\s*wv\)/.test(ua) || Boolean(window.flutter_inappwebview || window.ReactNativeWebView || window.SavitriApp);
+  // an app can make up its browser name and versions, so say which part is certain
+  const label = webview ? (window.flutter_inappwebview ? 'Flutter app, reported as Chrome' : android ? 'Android WebView' : 'a WebView') : brand || (/Version\/[\d.]+ Chrome\//.test(ua) ? 'unknown WebView-type browser' : engine ? 'Chrome-based browser' : 'this browser');
+  const mode = ['standalone', 'fullscreen', 'minimal-ui'].find((m) => window.matchMedia?.(`(display-mode: ${m})`).matches);
+  return {
+    webview,
+    chrome: !webview && label === 'Chrome-based browser',
+    name: `${[label, engine, android && `(Android ${android})`].filter(Boolean).join(' ')}, opened ${mode ? 'as an installed app' : 'as a page'}`,
+  };
 };
 
 /** Missing features that can be checked at once. */

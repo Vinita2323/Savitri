@@ -1,106 +1,48 @@
-# Push notifications in the Android app (APK)
+# Push notifications in the Employee Android app
 
-The APK shows `https://naturalagrofarm.com/employee` in a WebView. Android WebView has no web push, so the app must
-receive pushes itself through Firebase Cloud Messaging (FCM) and give its token to the page. The page and the server
-already support this. The app needs the six changes below.
+`com.savitri.employee` 1.0.0 (Flutter, `flutter_inappwebview`) needs **no new APK** for push. This describes how it works
+with the portal and what a future version must keep.
 
-The code samples are starting points and have not been compiled against this app.
+## How it works
 
-## 1. Firebase project
+1. The app gets an FCM token in Firebase project `swdms-681e9`.
+2. After sign-in, the portal calls the app's handler `captureLoginResponse` with the current sign-in:
+   `{"url": "/employee-portal/login", "body": {"token": …, "employee": {…}}}`.
+3. The app saves its token with `POST /api/fcm-tokens/save` (`platform: "mobile"`). Employee requests there get the
+   employee portal's sign-in checks and are stored on the employee.
+4. The portal asks `GET /api/employee-portal/push-token/status` whether this sign-in has registered a token.
+5. At logout, the portal removes the token registered by that sign-in and blocks that sign-in from registering again.
 
-Register the app's package name in Firebase project **`swdms-681e9`** and put that project's `google-services.json` in
-`android/app/`. With any other project, every push fails with `messaging/mismatched-credential`.
+## What the server sends
 
-## 2. Notification permission and channels
+A high-priority message with a `notification` part, so Android shows it even when the app is not running, and a `data`
+part with `type`, `title`, `body`, `link` and `notificationId`.
 
-On Android 13 and later, request `POST_NOTIFICATIONS` at run time. Create both channels at every app start, before any
-push can arrive:
+| Notification | Channel | Sound |
+|---|---|---|
+| Everything except the confirmation below | `critical_order_alerts_v8` | The app's ringtone |
+| "Selfie submitted" confirmation | `silent_notifications_v1` | None |
 
-| Channel ID | Name | Importance | Sound |
-|---|---|---|---|
-| `selfie_reminders` | Selfie reminders | High | `res/raw/selfie_reminder` (your sound file), vibration on |
-| `employee_updates` | Updates | High | Default |
+**If a new app version renames the ringing channel, reminders become silent.** Set `EMPLOYEE_APP_CHANNEL` on the server to
+the new name at the same time, or keep creating the old channel.
 
-The sound belongs to the channel. Android fixes it when the channel is first created; to change it later, use a new
-channel ID and tell the backend developer (`forAndroidApp` in `Backend/src/utils/pushNotificationHelper.js`).
+## What a new app version must keep
 
-## 3. Give the token to the page
+- the handler `captureLoginResponse` and the call to `/fcm-tokens/save`
+- both channels above, created at app start
+- `google-services.json` of project `swdms-681e9`
 
-Do this after each page load **and** whenever Firebase issues a new token. JSON-encode the token rather than joining
-strings:
+A future app can instead hand its token to the page with `window.savitriSetPushToken(token)`.
 
-```js
-window.savitriPushToken = TOKEN;
-window.savitriSetPushToken && window.savitriSetPushToken(TOKEN);
-```
+## Recommended app changes
 
-The page registers it once an employee is signed in, replaces it when it changes and removes it at logout. The app must
-not call the API itself.
+- **Security:** the app writes FCM tokens and captured login responses to the device log. Remove these in release builds.
+- While the app is open, its notifications use the silent channel; only the portal's own ring is heard then.
+- The browser name is hard-coded as Android 13 / Chrome 116, which misleads troubleshooting.
 
-Do this only while the WebView is showing `https://naturalagrofarm.com`.
+## If reminders do not arrive
 
-Optional: the page also asks for the token. Answer in whichever way fits the app:
-
-| App type | The page calls |
-|---|---|
-| Native Android | `SavitriApp.getPushToken()`, returning the token or an empty string |
-| Flutter `webview_flutter` | `SavitriApp.postMessage('{"type":"getPushToken"}')`; answer with the script above |
-| Flutter `flutter_inappwebview` | handler `getPushToken`, returning the token |
-| React Native WebView | `postMessage('{"type":"getPushToken"}')`; answer with the script above |
-
-### Flutter (`webview_flutter`)
-
-```dart
-Future<void> sendToken() async {
-  final token = await FirebaseMessaging.instance.getToken();
-  final url = Uri.tryParse(await controller.currentUrl() ?? '');
-  if (token == null || url?.scheme != 'https' || url?.host != 'naturalagrofarm.com') return;
-  final t = jsonEncode(token);
-  await controller.runJavaScript(
-      'window.savitriPushToken=$t;window.savitriSetPushToken&&window.savitriSetPushToken($t);');
-}
-
-// NavigationDelegate(onPageFinished: (_) => sendToken())
-// FirebaseMessaging.instance.onTokenRefresh.listen((_) => sendToken());
-```
-
-### Native Android (Kotlin)
-
-```kotlin
-fun sendToken() = FirebaseMessaging.getInstance().token.addOnSuccessListener { token ->
-    val url = Uri.parse(webView.url ?: "")
-    if (url.scheme == "https" && url.host == "naturalagrofarm.com") {
-        val t = JSONObject.quote(token)
-        webView.evaluateJavascript(
-            "window.savitriPushToken=$t;window.savitriSetPushToken&&window.savitriSetPushToken($t);", null)
-    }
-}
-// call from WebViewClient.onPageFinished and from FirebaseMessagingService.onNewToken (on the main thread)
-```
-
-## 4. What the server sends
-
-A high-priority message with a `notification` part, so Android shows it and plays the channel's sound even when the app
-is closed. The `data` part holds `type`, `title`, `body`, `link` and `notificationId`.
-
-## 5. App open
-
-Android does not show the notification while the app is in front. Show it yourself (`onMessage` in Flutter,
-`onMessageReceived` in Kotlin) on channel `selfie_reminders` when `type` is `selfie_due`, `selfie_overdue`,
-`selfie_missed`, `selfie_login_required` or `push_test`, otherwise on `employee_updates`.
-
-## 6. Tapping a notification
-
-Open `https://naturalagrofarm.com` + `data.link` in the WebView, both when the app was closed (launch intent /
-`getInitialMessage`) and in the background (`onNewIntent` / `onMessageOpenedApp`). Accept only links starting with
-`/employee/`.
-
-## Checking it
-
-1. Install the new APK, sign in, and allow notifications. The yellow warning disappears, and **Notifications** shows
-   "Reminders are on for this device".
-2. Follow `SELFIE_PUSH_TESTING.md`, skipping its Chrome installation steps and test 3. Include one full 2-hour cycle.
-3. If the warning says `app-token-missing`, step 3 is not working. If sends fail with `messaging/mismatched-credential`
-   (admin: Selfie Monitoring → View selfies → Reminder delivery, or the server log), check step 1.
-
-An employee who also turned reminders on in Chrome on the same phone gets each reminder twice: log out there.
+- Banner code `app-token-missing`: look for `[PushRegistration]` in the server log.
+- **Force stop** in Android settings blocks everything until the app is opened again.
+- Phone makers' battery savers can block delivery. On OnePlus, Oppo and Realme: App info → Battery usage → allow
+  background activity and auto launch.

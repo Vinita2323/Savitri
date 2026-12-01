@@ -60,16 +60,31 @@ export const registerPushToken = async (req, res) => {
     const platform = req.body?.platform ?? 'web';
     if (!['web', 'mobile'].includes(platform)) return fail(res, 400, 'The device type must be "web" or "mobile".');
     const field = platform === 'mobile' ? 'fcmTokenMobile' : 'fcmTokens';
+    const sid = req.sessionId || '';
+    if (sid && (await Employee.exists({ _id: req.employee._id, fcmSignedOutSids: sid }))) return fail(res, 401, 'This sign-in has been logged out.', { code: 'SIGNED_OUT' });
     // a device belongs to whoever registered it last (shared phones, expired sessions)
-    await Employee.updateMany({ _id: { $ne: req.employee._id }, $or: [{ fcmTokens: token }, { fcmTokenMobile: token }] }, { $pull: { fcmTokens: token, fcmTokenMobile: token } });
+    await Employee.updateMany({ _id: { $ne: req.employee._id }, $or: [{ fcmTokens: token }, { fcmTokenMobile: token }] }, { $pull: { fcmTokens: token, fcmTokenMobile: token, fcmMobileSessions: { token } } });
     // keep the 10 newest devices
-    await Employee.updateOne({ _id: req.employee._id }, { $pull: { fcmTokens: token, fcmTokenMobile: token } });
-    await Employee.updateOne({ _id: req.employee._id }, { $push: { [field]: { $each: [token], $slice: -10 } } });
+    await Employee.updateOne({ _id: req.employee._id }, { $pull: { fcmTokens: token, fcmTokenMobile: token, fcmMobileSessions: { token } } });
+    const push = { [field]: { $each: [token], $slice: -10 } };
+    if (platform === 'mobile' && sid) push.fcmMobileSessions = { $each: [{ token, sid }], $slice: -10 };
+    await Employee.updateOne({ _id: req.employee._id }, { $push: push });
     return res.json({ success: true });
   } catch (err) {
     // the error's text only: the full object can carry the device token
     console.error(`[PushRegistration] could not save the device: employee=${req.employee?.employeeId} error=${redact(err?.name)} code=${redact(err?.code)} message="${redact(err?.message)}"`);
     return fail(res, 500, 'The server could not save this device. Please try again.', { code: 'PUSH_SAVE_FAILED' });
+  }
+};
+
+/** Whether the Android app has registered its token with this sign-in. */
+export const pushTokenStatus = async (req, res) => {
+  try {
+    const emp = await Employee.findById(req.employee._id).select('+fcmTokenMobile +fcmMobileSessions');
+    const tokens = new Set(emp?.fcmTokenMobile || []);
+    return res.json({ success: true, registered: Boolean(req.sessionId) && (emp?.fcmMobileSessions || []).some((s) => s.sid === req.sessionId && tokens.has(s.token)) });
+  } catch (err) {
+    return handle(res, err);
   }
 };
 
@@ -92,7 +107,14 @@ export const reportPushFailure = (req, res) => {
 export const removePushToken = async (req, res) => {
   try {
     const token = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
-    if (token) await Employee.updateOne({ _id: req.employee._id }, { $pull: { fcmTokens: token, fcmTokenMobile: token } });
+    const gone = token ? [token] : [];
+    // logging out inside the Android app: the app's token is known only to the server, by the sign-in that registered it
+    if (req.body?.session === true && req.sessionId) {
+      const emp = await Employee.findById(req.employee._id).select('+fcmMobileSessions');
+      (emp?.fcmMobileSessions || []).filter((s) => s.sid === req.sessionId).forEach((s) => gone.push(s.token));
+      await Employee.updateOne({ _id: req.employee._id }, { $push: { fcmSignedOutSids: { $each: [req.sessionId], $slice: -20 } } });
+    }
+    if (gone.length) await Employee.updateOne({ _id: req.employee._id }, { $pull: { fcmTokens: { $in: gone }, fcmTokenMobile: { $in: gone }, fcmMobileSessions: { token: { $in: gone } } } });
     return res.json({ success: true });
   } catch (err) {
     return handle(res, err);

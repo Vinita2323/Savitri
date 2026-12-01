@@ -1,4 +1,5 @@
 /** Turns a push registration failure into something an employee can read and send to the administrator. */
+import { browserEnvironment } from '../../../utils/pushSupport';
 
 export const STAGE_LABELS = {
   browser: 'Checking this browser',
@@ -37,6 +38,7 @@ const hintFor = ({ stage, code, status, message }) => {
     return RETRY_THEN_TELL;
   }
   if (stage === 'app') return 'This version of the app cannot receive reminders yet. Update the app if a newer version is available. Until then, open the portal in Google Chrome and turn reminders on there.';
+  if (stage === 'browser' && !browserEnvironment().chrome) return 'This browser cannot receive reminders. Open the portal in Google Chrome, turn reminders on there, and use Chrome\'s menu to install it on the home screen.';
   if (stage === 'browser') return 'Use an up-to-date Google Chrome (not a private tab). On Android, install the app from Chrome.';
   if (stage === 'worker') return 'Close the app and open it again. If it still fails, clear this site\'s data in the browser settings and sign in again.';
   if (code === 'timeout') return 'Google\'s push service is not answering. Check the internet connection and turn off any VPN or ad blocker. If it answers late, setup finishes by itself.';
