@@ -1,4 +1,4 @@
-import React, { lazy, Suspense } from 'react';
+import React, { lazy, Suspense, useEffect } from 'react';
 import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { EmployeeAuthProvider, useEmployeeAuth } from '../context/EmployeeAuthContext';
 import EmployeeLayout from '../layouts/EmployeeLayout';
@@ -22,15 +22,29 @@ const PortalSalary = lazy(() => import('../pages/PortalSalary'));
 const EmployeeProtected = () => {
   const { isAuthenticated, checking } = useEmployeeAuth();
   const location = useLocation();
+  // signed in and on a page: the "return here after login" value has done its job
+  useEffect(() => { if (isAuthenticated && !checking) sessionStorage.removeItem('savitri_employee_auth_expired_redirect'); }, [isAuthenticated, checking]);
   if (checking) return <Spinner label="Checking your session…" />;
   if (!isAuthenticated) {
-    sessionStorage.setItem('savitri_employee_auth_expired_redirect', location.pathname);
+    sessionStorage.setItem('savitri_employee_auth_expired_redirect', location.pathname + location.search);
     return <Navigate to="/employee/login" replace />;
   }
   return <Outlet />;
 };
 
+/** Makes the employee portal installable as its own app. Linked only here, so no other panel is affected. */
+const useEmployeeManifest = () => {
+  useEffect(() => {
+    const link = document.createElement('link');
+    link.rel = 'manifest';
+    link.href = '/employee-manifest.json';
+    document.head.appendChild(link);
+    return () => link.remove();
+  }, []);
+};
+
 export default function EmployeeRoutes() {
+  useEmployeeManifest();
   return (
     <EmployeeAuthProvider>
       <Suspense fallback={<Spinner />}>

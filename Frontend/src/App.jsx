@@ -43,10 +43,15 @@ function App() {
 
     setupForegroundNotificationHandler((payload) => {
       console.log('🔔 [App Notification Received]:', payload);
-      // a selfie reminder for an employee rings with the same sound captains hear, and refreshes the selfie status at once
-      if (/^selfie_(due|overdue|missed)$/.test(String(payload?.data?.type || '')) && window.location.pathname.startsWith('/employee')) {
-        playRing();
-        window.dispatchEvent(new CustomEvent('employee-selfie-changed'));
+      if (window.location.pathname.startsWith('/employee')) {
+        // update the bell and list at once (the employee panel rings for new notifications from there)
+        window.dispatchEvent(new Event('employee-notifications-changed'));
+        // a selfie reminder rings with the same sound captains hear, and refreshes the selfie status
+        if (/^selfie_(due|overdue|missed)$/.test(String(payload?.data?.type || ''))) {
+          playRing();
+          window.dispatchEvent(new CustomEvent('employee-selfie-changed'));
+        }
+        if (payload?.data?.type === 'push_test') playRing({ maxMs: 6000 });
       }
       // Optional direct navigation if deep link provided
       if (payload?.data?.link) {

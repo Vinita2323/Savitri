@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { employeePortalService, employeeSession } from '../../../services/employeePortalService';
+import { unregisterEmployeePush } from '../utils/employeePush';
 
 const EmployeeAuthContext = createContext(null);
 
@@ -40,6 +41,7 @@ export const EmployeeAuthProvider = ({ children }) => {
   }, []);
 
   const logout = useCallback(async () => {
+    await unregisterEmployeePush();
     await employeePortalService.logout();
     employeeSession.clear();
     setEmployee(null);

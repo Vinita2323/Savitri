@@ -13,6 +13,8 @@ const firebaseConfig = {
 
 let app = null;
 let messaging = null;
+// Resolves with the messaging instance (or null) once the browser support check, which is asynchronous, has finished
+let messagingReady = Promise.resolve(null);
 
 try {
   if (getApps().length === 0) {
@@ -23,15 +25,16 @@ try {
 
   // Check if browser environment supports FCM service workers
   if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
-    isSupported().then((supported) => {
+    messagingReady = isSupported().then((supported) => {
       if (supported) {
         messaging = getMessaging(app);
       }
-    }).catch(() => {});
+      return messaging;
+    }).catch(() => null);
   }
 } catch (err) {
   console.warn('[Firebase Init Warning]:', err.message);
 }
 
-export { app, messaging, getToken, onMessage };
+export { app, messaging, messagingReady, getToken, onMessage };
 export default app;

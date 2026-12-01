@@ -193,7 +193,7 @@ API.interceptors.response.use(
         if (!currentPath.startsWith('/employee/login') && !currentPath.startsWith('/employee/register') && !currentPath.startsWith('/employee/forgot-password')) {
           localStorage.removeItem('savitri_employee_token');
           localStorage.removeItem('savitri_employee_data');
-          sessionStorage.setItem('savitri_employee_auth_expired_redirect', currentPath);
+          sessionStorage.setItem('savitri_employee_auth_expired_redirect', currentPath + window.location.search);
           window.location.href = '/employee/login';
         }
       } else if (currentPath.startsWith('/super-admin')) {

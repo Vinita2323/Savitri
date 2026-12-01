@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { sendNotificationToEmployee } from '../utils/pushNotificationHelper.js';
 import Employee from '../models/Employee.model.js';
 import EmployeeSettings from '../models/EmployeeSettings.model.js';
 import Brand from '../models/Brand.model.js';
@@ -55,6 +56,8 @@ export const registerPushToken = async (req, res) => {
   try {
     const token = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
     if (token.length < 20 || token.length > 4096) return fail(res, 400, 'A valid push token is required.');
+    // a device belongs to whoever registered it last (shared phones, expired sessions)
+    await Employee.updateMany({ _id: { $ne: req.employee._id }, fcmTokens: token }, { $pull: { fcmTokens: token } });
     // keep the 10 newest devices
     await Employee.updateOne({ _id: req.employee._id }, { $pull: { fcmTokens: token } });
     await Employee.updateOne({ _id: req.employee._id }, { $push: { fcmTokens: { $each: [token], $slice: -10 } } });
@@ -75,10 +78,39 @@ export const removePushToken = async (req, res) => {
 };
 
 /**
+ * Sends a test reminder to the signed-in employee's own devices. With delaySeconds the tester has time to minimise or
+ * close the app first.
+ */
+export const sendTestPush = async (req, res) => {
+  try {
+    const delaySeconds = Math.min(120, Math.max(0, Math.round(Number(req.body?.delaySeconds) || 0)));
+    const emp = await Employee.findById(req.employee._id).select('+fcmTokens');
+    if (!emp?.fcmTokens?.length) return fail(res, 409, 'No device is registered yet. Turn on reminders on this device first.', { code: 'NO_DEVICE' });
+    const title = 'Test selfie reminder';
+    const body = 'If you can see and hear this, reminders reach this device.';
+    const send = () => sendNotificationToEmployee(
+      emp._id,
+      { title, body, data: { title, body, link: '/employee/selfie', type: 'push_test', notificationId: `test-${Date.now()}` }, dataOnly: true, ttlSeconds: 300 },
+      { retryDelaysMs: [] }
+    );
+    if (delaySeconds) {
+      setTimeout(send, delaySeconds * 1000);
+      return res.status(202).json({ success: true, scheduled: true, delaySeconds, message: `The test will be sent in ${delaySeconds} seconds.` });
+    }
+    const result = await send();
+    if (result?.status === 'ACCEPTED' || result?.status === 'PARTIAL') return res.json({ success: true, status: result.status, message: 'Test sent. It should appear on your device in a few seconds.' });
+    const why = result?.status === 'NOT_CONFIGURED' ? 'Push is not set up on the server. Please tell your administrator.' : 'The test could not be sent. Turn reminders on again and retry.';
+    return fail(res, 502, why, { code: result?.status || 'FAILED' });
+  } catch (err) {
+    return handle(res, err);
+  }
+};
+
+/**
  * Optional server-side gate (SELFIE_ENFORCE_API=true): until today's login selfie exists, the employee API answers 428
  * for everything except the selfie, notification, profile and logout endpoints. Off by default so existing clients keep working.
  */
-const GATE_ALLOW = ['/selfie', '/me', '/logout', '/notifications', '/push-token', '/attendance/check-out'];
+const GATE_ALLOW = ['/selfie', '/me', '/logout', '/notifications', '/push-token', '/push-test', '/attendance/check-out'];
 export const selfieGate = async (req, res, next) => {
   try {
     if (process.env.SELFIE_ENFORCE_API !== 'true') return next();

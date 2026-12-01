@@ -1,4 +1,5 @@
 import bcrypt from 'bcryptjs';
+import { clearEmployeePushTokens } from '../utils/pushNotificationHelper.js';
 import mongoose from 'mongoose';
 import Employee from '../models/Employee.model.js';
 import Attendance from '../models/Attendance.model.js';
@@ -224,6 +225,7 @@ export const resetEmployeePassword = async (req, res) => {
     emp.password = await bcrypt.hash(pw, 10);
     emp.tokenVersion = (emp.tokenVersion || 0) + 1;
     await emp.save();
+    await clearEmployeePushTokens(emp._id); // every device is signed out
     await logActivity({ action: 'password_reset_by_admin', actor: actorFromReq(req), employee: emp, entity: 'Employee', entityId: emp._id });
     return res.json({ success: true, message: 'Password updated. The employee has been signed out everywhere.' });
   } catch (err) {

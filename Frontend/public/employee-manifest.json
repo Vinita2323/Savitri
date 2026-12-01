@@ -1,0 +1,17 @@
+{
+  "id": "/employee/",
+  "name": "Natural Agro Employee",
+  "short_name": "Employee",
+  "description": "Attendance, selfie verification, tasks and leave for employees",
+  "start_url": "/employee/dashboard",
+  "scope": "/employee/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#ffffff",
+  "theme_color": "#79B433",
+  "icons": [
+    { "src": "/employee-icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/employee-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/employee-icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

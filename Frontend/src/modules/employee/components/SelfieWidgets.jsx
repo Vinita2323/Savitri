@@ -1,12 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { AlertTriangle, Bell, Camera, Clock, Loader2 } from 'lucide-react';
+import { AlertTriangle, Camera, Clock } from 'lucide-react';
 import { useSelfie } from '../context/SelfieContext';
 import { useEmployeeAuth } from '../context/EmployeeAuthContext';
 import SelfieCapture from './SelfieCapture';
 import { Badge, Card, Notice, Spinner, btnGhost, btnPrimary, fmtDate, fmtTime } from './ui';
-import { getFCMToken, requestNotificationPermission } from '../../../services/pushNotificationService';
-import employeePortalService from '../../../services/employeePortalService';
+import { EnableNotifications } from './PushWidgets';
 
 export const STATUS_META = {
   COMPLETED: { label: 'Completed', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
@@ -49,34 +48,6 @@ export const CaptureModal = ({ type, onClose }) => (
   </div>
 );
 
-/** Turn on background reminders (push). Needs the browser's notification permission. */
-export const EnableNotifications = () => {
-  const [perm, setPerm] = useState(typeof Notification === 'undefined' ? 'unsupported' : Notification.permission);
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState('');
-  useEffect(() => {
-    // already allowed: quietly make sure this device is registered
-    if (perm === 'granted') getFCMToken().then((t) => t && employeePortalService.registerPush(t)).catch(() => {});
-  }, [perm]);
-  if (perm === 'unsupported' || perm === 'granted') return perm === 'granted' ? <p data-testid="push-on" className="m-0 text-xs text-emerald-700 font-semibold flex items-center gap-1.5"><Bell className="w-3.5 h-3.5" /> Reminders are on for this device</p> : null;
-  const enable = async () => {
-    setBusy(true); setMsg('');
-    try {
-      const ok = await requestNotificationPermission();
-      setPerm(typeof Notification === 'undefined' ? 'unsupported' : Notification.permission);
-      if (!ok) { setMsg('Notifications are blocked. Allow them in your browser settings to get reminders when the app is closed.'); return; }
-      const token = await getFCMToken();
-      if (token) await employeePortalService.registerPush(token);
-    } finally { setBusy(false); }
-  };
-  return (
-    <div>
-      <button type="button" data-testid="push-enable" onClick={enable} disabled={busy} className="text-xs font-bold text-emerald-700 hover:underline bg-transparent border-0 p-0 cursor-pointer inline-flex items-center gap-1.5">{busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Bell className="w-3.5 h-3.5" />} Turn on reminders for this device</button>
-      {msg && <p className="m-0 mt-1 text-xs text-amber-700">{msg}</p>}
-    </div>
-  );
-};
-
 const Row = ({ label, value, testId }) => (
   <div className="bg-slate-50 rounded-xl px-3 py-2">
     <p className="text-[10px] font-semibold text-slate-500 m-0 uppercase tracking-wide">{label}</p>
@@ -118,7 +89,7 @@ export const SelfieSummaryCard = ({ showHistoryLink = true, onCapture }) => {
       </button>
       {blockedHint && <p data-testid="selfie-hint" className="text-[11px] text-slate-500 mt-2 mb-0 text-center">{blockedHint}</p>}
       <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
-        <EnableNotifications />
+        <EnableNotifications onlyWhenOn />
         {showHistoryLink && <Link to="/employee/selfie" data-testid="selfie-history-link" className="text-xs font-bold text-emerald-700 no-underline hover:underline">View my selfie history →</Link>}
       </div>
       {modal && <CaptureModal type={modal} onClose={() => setModal(null)} />}
@@ -160,6 +131,7 @@ export const SelfieGate = ({ onLogout }) => {
           <h1 className="text-xl font-extrabold text-slate-900 text-center m-0">Hi {employee?.fullName?.split(' ')[0]}, start your day</h1>
           <p className="text-sm text-slate-500 text-center mt-1.5 mb-5">Take a live login selfie to open your dashboard. {status?.currentStatus === 'MISSED' ? 'It is now late, but you can still submit it.' : ''}</p>
           <SelfieCapture type="LOGIN" onDone={() => refresh()} />
+          <div className="mt-4 flex justify-center"><EnableNotifications /></div>
           <p className="text-center mt-5 mb-0"><button type="button" onClick={onLogout} className="text-xs font-semibold text-slate-500 underline bg-transparent border-0 cursor-pointer">Log out</button></p>
         </div>
       </div>

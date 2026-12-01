@@ -1,5 +1,4 @@
-import { messaging, getToken, onMessage } from '../firebase';
-import { isSupported } from 'firebase/messaging';
+import { messagingReady, getToken, onMessage } from '../firebase';
 import { getBaseApiUrl } from './api';
 
 const VAPID_KEY = import.meta.env.VITE_FIREBASE_VAPID_KEY || 'BHuEE0Ix49FxOXd4U9GC_n4UAwk6_B3giHUnp0jQ7AkX5xLZkdO_eSjgSjdpupyeY2H3cTQlfJrbjsN2okzwWFg';
@@ -53,8 +52,8 @@ export async function requestNotificationPermission() {
  */
 export async function getFCMToken() {
   try {
-    const supported = await isSupported().catch(() => false);
-    if (!supported || !messaging) {
+    const messaging = await messagingReady;
+    if (!messaging) {
       console.log('ℹ️ [FCM Info] Messaging not supported or running with placeholder credentials');
       return null;
     }
@@ -63,6 +62,8 @@ export async function getFCMToken() {
     if (!registration) return null;
 
     await registration.update().catch(() => {});
+    // on the very first visit the worker is still installing, and a token cannot be issued until it is active
+    await navigator.serviceWorker.ready;
 
     const token = await getToken(messaging, {
       vapidKey: VAPID_KEY,
@@ -178,10 +179,29 @@ export async function removeFCMToken(role = 'user') {
 }
 
 /**
+ * Employee notifications while the app is open. Android Chrome refuses `new Notification()`, so the service worker shows
+ * it. Same options as the background handler in firebase-messaging-sw.js: keep the two alike.
+ */
+function showEmployeeNotification(title, body, icon, data = {}) {
+  // every open tab receives the message: only a visible one shows it
+  if (!('serviceWorker' in navigator) || document.visibilityState !== 'visible') return;
+  const options = { body, icon, badge: icon, data };
+  if (/^(selfie_(due|overdue|login_required|missed)|push_test)$/.test(String(data.type || ''))) {
+    Object.assign(options, { tag: 'selfie-reminder', renotify: true, requireInteraction: true, vibrate: [400, 200, 400, 200, 800] });
+  } else {
+    options.vibrate = [200, 100, 200];
+    if (data.notificationId) options.tag = data.notificationId;
+  }
+  navigator.serviceWorker.ready
+    .then((registration) => registration.showNotification(title, options))
+    .catch((err) => console.warn('[FCM] Could not show the notification:', err.message));
+}
+
+/**
  * Setup foreground notification handler (SOP Step 5)
  */
 export function setupForegroundNotificationHandler(customHandler) {
-  try {
+  messagingReady.then((messaging) => {
     if (!messaging) return;
 
     onMessage(messaging, (payload) => {
@@ -193,22 +213,26 @@ export function setupForegroundNotificationHandler(customHandler) {
 
       // If browser permission is granted, display rich desktop notification
       if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
-        try {
-          new Notification(title, {
-            body,
-            icon,
-            data: payload.data,
-          });
-        } catch (e) {}
+        if (String(payload.data?.link || '').startsWith('/employee/')) {
+          showEmployeeNotification(title, body, icon, payload.data);
+        } else {
+          try {
+            new Notification(title, {
+              body,
+              icon,
+              data: payload.data,
+            });
+          } catch (e) {}
+        }
       }
 
       if (typeof customHandler === 'function') {
         customHandler(payload);
       }
     });
-  } catch (err) {
+  }).catch((err) => {
     console.warn('[FCM Foreground Handler Warning]:', err.message);
-  }
+  });
 }
 
 /**

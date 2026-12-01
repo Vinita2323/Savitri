@@ -33,6 +33,21 @@ const Thumb = ({ s, onOpen, size = 'w-12 h-12' }) =>
     <div className={`${size} rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-300 shrink-0`}><ImageOff className="w-4 h-4" /></div>
   );
 
+const SEND_STATUS = { ACCEPTED: 'Sent', PARTIAL: 'Sent to some devices', FAILED: 'Failed', NO_DEVICE: 'No device registered', NOT_CONFIGURED: 'Push not set up on server' };
+
+/** Whether this employee can receive reminders, and what happened to the latest ones. */
+const ReminderDelivery = ({ devices = 0, log }) => (
+  <div data-testid="sm-delivery" className="rounded-xl border border-slate-200 p-4">
+    <p className="m-0 text-sm font-extrabold text-slate-800">Reminder delivery</p>
+    <p className={`m-0 mt-0.5 text-xs ${devices ? 'text-slate-500' : 'font-semibold text-rose-700'}`}>{devices ? `${devices} device${devices === 1 ? '' : 's'} registered for reminders. "Sent" means the push service accepted it; the phone may still delay or block it.` : 'No device is registered: this employee gets no reminders while the app is closed.'}</p>
+    {log.length > 0 && (
+      <ul className="m-0 mt-2 p-0 list-none divide-y divide-slate-100 max-h-52 overflow-y-auto">
+        {log.map((x, i) => <li key={`${x.createdAt}-${i}`} data-testid="sm-send" className="py-1.5 text-xs flex justify-between gap-3"><span className="min-w-0 truncate text-slate-700">{fmtDateTime(x.createdAt)} · {x.title}</span><span className={`shrink-0 font-semibold ${x.status === 'ACCEPTED' ? 'text-emerald-700' : 'text-rose-700'}`}>{SEND_STATUS[x.status] || x.status}</span></li>)}
+      </ul>
+    )}
+  </div>
+);
+
 /** One employee's selfies: login selfie, the day's checks in order, missed history, any date range */
 const DetailDrawer = ({ employeeId, initialDate, onClose }) => {
   const [range, setRange] = useState({ from: initialDate, to: initialDate });
@@ -71,6 +86,7 @@ const DetailDrawer = ({ employeeId, initialDate, onClose }) => {
           </div>
           {error && <Notice type="error">{error}</Notice>}
           {!data && !error && <Spinner />}
+          {data && <ReminderDelivery devices={data.pushDevices} log={data.pushLog || []} />}
           {data && data.days.length === 0 && <Empty>No selfie records for these dates.</Empty>}
           {data && data.days.map((d) => (
             <div key={d.workDate} data-testid="sm-day" className="rounded-xl border border-slate-200 p-4">
@@ -280,7 +296,7 @@ export const EmployeeSelfieMonitoringPage = ({ onNavigate }) => {
                         <td className="px-3 py-3 text-slate-700 whitespace-nowrap">{r.nextDueAt ? fmtTime(r.nextDueAt) : '—'}</td>
                         <td className="px-3 py-3 font-semibold" data-testid="sm-total">{r.totalSelfies}</td>
                         <td className="px-3 py-3" data-testid="sm-missed-count">{r.missed > 0 ? <span className="inline-flex items-center gap-1 text-rose-700 font-bold"><AlertTriangle className="w-3.5 h-3.5" />{r.missed}</span> : 0}</td>
-                        <td className="px-3 py-3"><Chip status={r.currentStatus} />{!r.required && r.notRequiredReason && <p className="m-0 text-[11px] text-slate-400 mt-0.5">{r.notRequiredReason.replace(/_/g, ' ').toLowerCase()}</p>}</td>
+                        <td className="px-3 py-3"><Chip status={r.currentStatus} />{r.pushDevices === 0 && <p data-testid="sm-no-device" className="m-0 text-[11px] font-semibold text-rose-600 mt-0.5 whitespace-nowrap">No reminder device</p>}{!r.required && r.notRequiredReason && <p className="m-0 text-[11px] text-slate-400 mt-0.5">{r.notRequiredReason.replace(/_/g, ' ').toLowerCase()}</p>}</td>
                         <td className="px-3 py-3 text-right"><button type="button" data-testid="sm-view" className={btnGhost} onClick={() => setDetail(r.employee.id)}>View selfies</button></td>
                       </tr>
                     ))}

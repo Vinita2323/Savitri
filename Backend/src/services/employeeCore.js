@@ -3,6 +3,7 @@ import Employee from '../models/Employee.model.js';
 import Attendance from '../models/Attendance.model.js';
 import EmployeeSettings from '../models/EmployeeSettings.model.js';
 import EmployeeNotification from '../models/EmployeeNotification.model.js';
+import { sendNotificationToEmployee } from '../utils/pushNotificationHelper.js';
 import EmployeeActivityLog from '../models/EmployeeActivityLog.model.js';
 import Holiday from '../models/Holiday.model.js';
 import LeaveRequest from '../models/LeaveRequest.model.js';
@@ -117,10 +118,11 @@ export const logActivity = async ({ action, actor, employee, brandId, entity = '
   }
 };
 
-export const notifyEmployee = async (employee, { type = 'general', title, message = '', link = '', meta = null }) => {
+/** Saves the in-app notification and pushes it to the employee's registered devices. */
+export const notifyEmployee = async (employee, { type = 'general', title, message = '', link = '', meta = null, push = {} }) => {
   try {
     if (!employee?._id) return null;
-    return await EmployeeNotification.create({
+    const notification = await EmployeeNotification.create({
       employee: employee._id,
       brandId: employee.brandId || '',
       type,
@@ -129,6 +131,17 @@ export const notifyEmployee = async (employee, { type = 'general', title, messag
       link,
       meta,
     });
+    // Normally not awaited (push.wait asks for it): a slow push service must not delay the action, and the helper logs
+    // its own errors. Data only, so the app's service worker shows exactly one notification and handles the tap.
+    const sending = sendNotificationToEmployee(employee._id, {
+      title,
+      body: message,
+      data: { title, body: message, link: link || '/employee/notifications', type, notificationId: String(notification._id) },
+      dataOnly: true,
+      ttlSeconds: push.ttlSeconds,
+    }, push.wait ? { retryDelaysMs: [] } : undefined);
+    if (push.wait) await sending;
+    return notification;
   } catch (err) {
     console.warn('[EmployeeNotify] failed:', err.message);
     return null;
