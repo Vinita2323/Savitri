@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Camera, FileText, Plus, UserPlus, X } from 'lucide-react';
+import { Camera, Eye, EyeOff, FileText, Plus, UserPlus, X } from 'lucide-react';
 import employeePortalService from '../../../services/employeePortalService';
 import { Field, Notice, btnPrimary, inputCls, todayIST } from '../components/ui';
 
@@ -16,6 +16,19 @@ const MAX_EXTRA_DOCS = 5;
 const MAX_BYTES = 5 * 1024 * 1024;
 const kb = (n) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 let docSeq = 0;
+
+/** Password box with an eye button to show or hide what is typed. */
+const PasswordInput = ({ name, ...props }) => {
+  const [show, setShow] = useState(false);
+  return (
+    <div className="relative">
+      <input className={`${inputCls} pr-11`} type={show ? 'text' : 'password'} {...props} />
+      <button type="button" data-testid={`reg-eye-${name}`} onClick={() => setShow((s) => !s)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer bg-transparent border-0" aria-label={show ? 'Hide password' : 'Show password'}>
+        {show ? <EyeOff className="w-4.5 h-4.5" /> : <Eye className="w-4.5 h-4.5" />}
+      </button>
+    </div>
+  );
+};
 
 export default function EmployeeRegister() {
   const navigate = useNavigate();
@@ -300,8 +313,8 @@ export default function EmployeeRegister() {
           </div>
 
           <div className="grid sm:grid-cols-2 gap-4 pt-5 border-t border-slate-100">
-            <Field label="Password *" error={errors.password}><input className={inputCls} type="password" value={form.password} onChange={set('password')} autoComplete="new-password" /></Field>
-            <Field label="Confirm password *" error={errors.confirm}><input className={inputCls} type="password" value={form.confirm} onChange={set('confirm')} autoComplete="new-password" /></Field>
+            <Field label="Password *" error={errors.password}><PasswordInput name="password" value={form.password} onChange={set('password')} autoComplete="new-password" /></Field>
+            <Field label="Confirm password *" error={errors.confirm}><PasswordInput name="confirm" value={form.confirm} onChange={set('confirm')} autoComplete="new-password" /></Field>
           </div>
 
           <button type="submit" className={`${btnPrimary} w-full`} disabled={busy || photo.uploading || idDoc.uploading || extraDocs.some((d) => d.uploading)}>
