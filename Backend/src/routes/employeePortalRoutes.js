@@ -6,6 +6,7 @@ import crypto from 'crypto';
 import { protectEmployee } from '../middleware/employeeAuth.js';
 import { mySalaryH, myPayrollsH, myPayrollH, mySlipH, myPaymentsH } from '../controllers/payrollController.js';
 import { simpleRateLimit } from '../middleware/simpleRateLimit.js';
+import { logPushRegistrationFailures } from '../middleware/logPushRegistration.js';
 import {
   getPublicBrands,
   getPublicDepartments,
@@ -39,7 +40,7 @@ import {
   markNotificationRead,
   markAllNotificationsRead,
 } from '../controllers/employeePortalController.js';
-import { myTodayStatus, myHistory, submitMySelfie, registerPushToken, removePushToken, sendTestPush, selfieGate } from '../controllers/employeeSelfieController.js';
+import { myTodayStatus, myHistory, submitMySelfie, registerPushToken, removePushToken, reportPushFailure, sendTestPush, selfieGate } from '../controllers/employeeSelfieController.js';
 import { MAX_IMAGE_BYTES } from '../services/employeeSelfieService.js';
 
 const router = express.Router();
@@ -82,6 +83,9 @@ router.post('/login', simpleRateLimit({ windowMs: 60_000, max: 20 }), loginEmplo
 // Forgot password (no login): a code by SMS, then a new password. Both limited per address as well as per account.
 router.post('/forgot-password', simpleRateLimit({ windowMs: 60_000, max: 5 }), forgotPasswordSendCode);
 router.post('/reset-password', simpleRateLimit({ windowMs: 60_000, max: 10 }), resetPasswordWithCode);
+
+// first, so that a refused sign-in or a rate limit on device registration is logged too
+router.use('/push-token', logPushRegistrationFailures);
 
 // ── authenticated employee only: everything below is scoped to req.employee, never to an id in the request ──
 router.use(protectEmployee);
@@ -130,6 +134,7 @@ router.post('/selfie/login', simpleRateLimit({ windowMs: 60_000, max: 20 }), upl
 router.post('/selfie/submit', simpleRateLimit({ windowMs: 60_000, max: 20 }), uploadSelfiePhoto, submitMySelfie('PERIODIC'));
 router.post('/push-token', simpleRateLimit({ windowMs: 60_000, max: 30 }), registerPushToken);
 router.delete('/push-token', removePushToken);
+router.post('/push-token/failure', simpleRateLimit({ windowMs: 60_000, max: 30 }), reportPushFailure);
 router.post('/push-test', simpleRateLimit({ windowMs: 60_000, max: 6 }), sendTestPush);
 
 // Salary: an employee only ever reads their own data (the controller never takes an employee id from the request)

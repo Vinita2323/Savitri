@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import { sendNotificationToEmployee } from '../utils/pushNotificationHelper.js';
+import { redact } from '../utils/redact.js';
 import Employee from '../models/Employee.model.js';
 import EmployeeSettings from '../models/EmployeeSettings.model.js';
 import Brand from '../models/Brand.model.js';
@@ -63,8 +64,26 @@ export const registerPushToken = async (req, res) => {
     await Employee.updateOne({ _id: req.employee._id }, { $push: { fcmTokens: { $each: [token], $slice: -10 } } });
     return res.json({ success: true });
   } catch (err) {
-    return handle(res, err);
+    // the error's text only: the full object can carry the device token
+    console.error(`[PushRegistration] could not save the device: employee=${req.employee?.employeeId} error=${redact(err?.name)} code=${redact(err?.code)} message="${redact(err?.message)}"`);
+    return fail(res, 500, 'The server could not save this device. Please try again.', { code: 'PUSH_SAVE_FAILED' });
   }
+};
+
+const DEVICE_STAGES = ['browser', 'worker', 'token', 'server'];
+
+/**
+ * The app reports a registration that failed on the phone (no token, unsupported browser, server unreachable), which
+ * the server would otherwise never hear about. Logged only, nothing is stored.
+ */
+export const reportPushFailure = (req, res) => {
+  const b = req.body || {};
+  const stage = DEVICE_STAGES.includes(b.stage) ? b.stage : 'unknown';
+  const status = Number.isInteger(b.status) && b.status >= 100 && b.status < 600 ? b.status : '-';
+  console.warn(
+    `[PushRegistration] failed on device: employee=${req.employee.employeeId} step=${stage} code="${redact(b.code, 80)}" status=${status} message="${redact(b.message)}" browser="${redact(req.headers['user-agent'], 160)}"`
+  );
+  return res.json({ success: true });
 };
 
 export const removePushToken = async (req, res) => {

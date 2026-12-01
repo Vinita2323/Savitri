@@ -1,14 +1,16 @@
 import React, { useEffect, useState } from 'react';
-import { Bell, BellOff, Loader2, Send } from 'lucide-react';
+import { Bell, BellOff, Loader2, RefreshCw, Send } from 'lucide-react';
 import employeePortalService from '../../../services/employeePortalService';
 import { requestNotificationPermission } from '../../../services/pushNotificationService';
-import { PUSH_EVENT, pushStatus, registerEmployeePush } from '../utils/employeePush';
+import { PUSH_EVENT, pushError, pushStatus, registerEmployeePush } from '../utils/employeePush';
+import { STAGE_LABELS } from '../utils/pushErrors';
 import { btnGhost } from './ui';
 
 const usePushStatus = () => {
   const [status, setStatus] = useState(pushStatus);
+  const [, setVersion] = useState(0); // re-render when only the reason changed
   useEffect(() => {
-    const sync = () => setStatus(pushStatus());
+    const sync = () => { setStatus(pushStatus()); setVersion((v) => v + 1); };
     window.addEventListener(PUSH_EVENT, sync);
     document.addEventListener('visibilitychange', sync); // the permission may have been changed in the browser settings
     sync();
@@ -22,10 +24,21 @@ const usePushStatus = () => {
 const HELP = {
   default: 'Turn on notifications so selfie reminders reach you when the app is closed.',
   denied: 'Notifications are blocked, so you will miss selfie reminders. Allow notifications for this app in your phone or browser settings.',
-  failed: 'Reminders could not be turned on for this device. Check your internet connection and try again.',
-  unsupported: 'This browser cannot receive reminders. On Android, open the portal in Chrome and install the app.',
+  failed: 'Reminders could not be turned on for this device.',
+  unsupported: 'This browser cannot receive reminders when the app is closed.',
 };
-const NEEDS_BUTTON = ['default', 'failed'];
+const BUTTON = { default: ['push-enable', 'Turn on reminders for this device', Bell], failed: ['push-retry', 'Try again', RefreshCw], denied: ['push-retry', 'Check again', RefreshCw] };
+
+/** Exactly what went wrong: which step, the error, the server's HTTP status, and what to do. No secrets. */
+const ErrorDetails = ({ error }) => (
+  <div data-testid="push-error" data-stage={error.stage} className="mt-1.5 rounded-xl border border-amber-200 bg-white/70 px-3 py-2 text-xs text-slate-700 break-words">
+    <p className="m-0"><b>Failed step:</b> <span data-testid="push-error-stage">{STAGE_LABELS[error.stage] || error.stage}</span></p>
+    <p className="m-0"><b>Error:</b> <span data-testid="push-error-code" className="font-mono">{error.code}</span></p>
+    {error.stage === 'server' && <p className="m-0"><b>HTTP status:</b> <span data-testid="push-error-status">{error.status || 'no response'}</span></p>}
+    <p data-testid="push-error-message" className="m-0"><b>Details:</b> {error.message}</p>
+    <p data-testid="push-error-hint" className="m-0 mt-1 font-semibold text-amber-800">{error.hint}</p>
+  </div>
+);
 
 /** Turn on background reminders (push). Needs the browser's notification permission, asked from a tap. */
 export const EnableNotifications = ({ onlyWhenOn = false }) => {
@@ -39,14 +52,17 @@ export const EnableNotifications = ({ onlyWhenOn = false }) => {
     try {
       if (await requestNotificationPermission()) await registerEmployeePush();
       else window.dispatchEvent(new Event(PUSH_EVENT));
-    } catch { /* the 'failed' message is shown */ } finally { setBusy(false); }
+    } finally { setBusy(false); }
   };
+  const error = status === 'failed' || status === 'unsupported' ? pushError() : null;
+  const [testId, label, Icon] = BUTTON[status] || [];
   return (
-    <div data-testid="push-off" data-status={status} className="text-left">
+    <div data-testid="push-off" data-status={status} className="text-left min-w-0">
       <p className="m-0 text-xs font-medium text-amber-800">{HELP[status]}</p>
-      {NEEDS_BUTTON.includes(status) && (
-        <button type="button" data-testid="push-enable" onClick={enable} disabled={busy} className="mt-1.5 text-xs font-bold text-emerald-700 hover:underline bg-transparent border-0 p-0 cursor-pointer inline-flex items-center gap-1.5">
-          {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Bell className="w-3.5 h-3.5" />} Turn on reminders for this device
+      {error && <ErrorDetails error={error} />}
+      {label && (
+        <button type="button" data-testid={testId} onClick={enable} disabled={busy} className="mt-1.5 text-xs font-bold text-emerald-700 hover:underline bg-transparent border-0 p-0 cursor-pointer inline-flex items-center gap-1.5">
+          {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Icon className="w-3.5 h-3.5" />} {busy ? 'Trying…' : label}
         </button>
       )}
     </div>

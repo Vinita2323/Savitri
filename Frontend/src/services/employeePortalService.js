@@ -5,6 +5,8 @@ const unwrap = (promise, fallbackMessage) =>
     const e = new Error(err.response?.data?.message || fallbackMessage || err.message || 'Request failed');
     e.status = err.response?.status;
     e.code = err.response?.data?.code;
+    e.serverMessage = err.response?.data?.message;
+    if (!err.response) { e.transport = err.code; e.transportMessage = err.message; } // the server never answered
     throw e;
   });
 
@@ -117,6 +119,7 @@ export const employeePortalService = {
   },
   registerPush: (token) => unwrap(API.post(`${P}/push-token`, { token }), 'Could not turn on reminders'),
   removePush: (token) => unwrap(API.delete(`${P}/push-token`, { data: { token }, timeout: 8000 })),
+  reportPushFailure: ({ stage, code, status, message }) => unwrap(API.post(`${P}/push-token/failure`, { stage, code, status, message }, { timeout: 8000 })),
   testPush: (delaySeconds = 0) => unwrap(API.post(`${P}/push-test`, { delaySeconds }), 'Could not send the test'),
 
   /** ID proof (image or PDF) at registration, through the same public upload used by seller/captain registration. */

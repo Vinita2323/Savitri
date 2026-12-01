@@ -47,38 +47,75 @@ export async function requestNotificationPermission() {
   return false;
 }
 
+/** A failed step of push setup. stage: 'browser' | 'worker' | 'token' */
+export class PushSetupError extends Error {
+  constructor(stage, code, message) {
+    super(message);
+    this.name = 'PushSetupError';
+    this.stage = stage;
+    this.code = code;
+  }
+}
+
+const asSetupError = (stage) => (err) => {
+  if (err instanceof PushSetupError) throw err;
+  throw new PushSetupError(stage, err?.code || err?.name || 'unknown-error', err?.message || String(err));
+};
+
+// A first subscription can take well over half a minute in a new browser, so this limit is generous
+const TOKEN_LIMIT_SECONDS = 90;
+
+// without a limit a step that never answers would leave the app waiting for ever, with nothing to show
+const within = (promise, seconds, stage, what) =>
+  new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      const err = new PushSetupError(stage, 'timeout', `${what} did not finish within ${seconds} seconds.`);
+      err.late = promise; // the step may still succeed: the caller can pick it up then
+      reject(err);
+    }, seconds * 1000);
+    promise.then((v) => { clearTimeout(timer); resolve(v); }, (e) => { clearTimeout(timer); reject(e); });
+  });
+
+/** The browser features push needs that this browser does not offer. */
+export function missingPushFeatures() {
+  if (typeof window === 'undefined') return ['a browser'];
+  return [
+    !window.isSecureContext && 'a secure (https) connection',
+    !('serviceWorker' in navigator) && 'service workers',
+    !('PushManager' in window) && 'push messaging',
+    !('Notification' in window) && 'notifications',
+    !window.indexedDB && 'browser storage (IndexedDB)',
+  ].filter(Boolean);
+}
+
 /**
- * Get FCM Token using VAPID key and Service Worker registration
+ * Get FCM Token using VAPID key and Service Worker registration. Throws a PushSetupError saying which step failed.
+ */
+export async function getFCMTokenOrThrow() {
+  const missing = missingPushFeatures();
+  if (missing.length) throw new PushSetupError('browser', 'unsupported-browser', `This browser is missing: ${missing.join(', ')}.`);
+  const messaging = await messagingReady;
+  if (!messaging) throw new PushSetupError('browser', 'messaging/unsupported-browser', 'Firebase Messaging cannot run in this browser (private tab, blocked cookies or storage, or an in-app browser).');
+
+  const registration = await within(navigator.serviceWorker.register('/firebase-messaging-sw.js', { scope: '/' }), 20, 'worker', 'Registering the service worker').catch(asSetupError('worker'));
+  await within(registration.update(), 10, 'worker', 'Checking for a newer service worker').catch(() => {});
+  // on the very first visit the worker is still installing, and a token cannot be issued until it is active
+  await within(navigator.serviceWorker.ready, 20, 'worker', 'Starting the service worker').catch(asSetupError('worker'));
+
+  const token = await within(getToken(messaging, { vapidKey: VAPID_KEY, serviceWorkerRegistration: registration }), TOKEN_LIMIT_SECONDS, 'token', 'Getting the push token').catch(asSetupError('token'));
+  if (!token) throw new PushSetupError('token', 'empty-token', 'Firebase returned no token.');
+  console.log('✅ [FCM] Token obtained successfully');
+  return token;
+}
+
+/**
+ * Same, but answers null when a token cannot be obtained (the reason goes to the console)
  */
 export async function getFCMToken() {
   try {
-    const messaging = await messagingReady;
-    if (!messaging) {
-      console.log('ℹ️ [FCM Info] Messaging not supported or running with placeholder credentials');
-      return null;
-    }
-
-    const registration = await registerServiceWorker();
-    if (!registration) return null;
-
-    await registration.update().catch(() => {});
-    // on the very first visit the worker is still installing, and a token cannot be issued until it is active
-    await navigator.serviceWorker.ready;
-
-    const token = await getToken(messaging, {
-      vapidKey: VAPID_KEY,
-      serviceWorkerRegistration: registration,
-    });
-
-    if (token) {
-      console.log('✅ [FCM] Token obtained successfully:', token.slice(0, 16) + '...');
-      return token;
-    } else {
-      console.log('❌ [FCM] No token returned');
-      return null;
-    }
+    return await getFCMTokenOrThrow();
   } catch (error) {
-    console.warn('ℹ️ [FCM Token Info - Ready for live Firebase Project credentials]:', error.message);
+    console.warn('ℹ️ [FCM Token Info]:', error.code, error.message);
     return null;
   }
 }
