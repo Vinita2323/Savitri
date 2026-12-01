@@ -18,12 +18,13 @@ const employeeSelfieSchema = new mongoose.Schema(
     designation: { type: String, default: '' },
 
     workDate: { type: String, required: true }, // YYYY-MM-DD, Asia/Kolkata
-    verificationType: { type: String, enum: ['LOGIN', 'PERIODIC'], required: true },
+    verificationType: { type: String, enum: ['LOGIN', 'PERIODIC', 'OVERTIME'], required: true },
     sequence: { type: Number, required: true, min: 0 },
 
     status: { type: String, enum: ['PENDING', 'COMPLETED', 'MISSED', 'CANCELLED'], default: 'PENDING', index: true },
     scheduledAt: { type: Date, required: true }, // when this verification is due
     graceUntil: { type: Date, required: true }, // after this it is marked MISSED
+    overtimeUntil: { type: Date, default: null }, // set on the selfies of late work: reminders go on until then
     graceExtendedForOutage: { type: Boolean, default: false },
 
     // Completion. serverTimestamp is authoritative; clientCapturedAt is only what the device claimed (audit).

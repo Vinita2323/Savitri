@@ -695,6 +695,8 @@ export const correctAttendance = async (req, res) => {
         att.sessions = [{ sessionId: 'manual', loginAt: att.checkIn, logoutAt: att.checkOut, source: 'Admin', ip: '' }];
         att.totalDurationMinutes = Math.round((att.checkOut - att.checkIn) / 60000);
         att.isMissingCheckout = false;
+        att.verifiedOvertimeMinutes = 0; // the sessions it was measured from are gone
+        att.autoCheckedOut = false;
       }
     }
     if (status) {

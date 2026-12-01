@@ -21,7 +21,7 @@ export const StatusChip = ({ status, testId = 'selfie-chip' }) => {
   return <span data-testid={testId} data-status={status} className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold border ${m.cls}`}>{m.label}</span>;
 };
 
-const REASONS = { WEEKLY_OFF: 'Weekly off', HOLIDAY: 'Holiday', LEAVE: 'On approved leave', DISABLED: 'Selfie verification is off for your brand' };
+const REASONS = { AFTER_HOURS: 'Working hours are over', WEEKLY_OFF: 'Weekly off', HOLIDAY: 'Holiday', LEAVE: 'On approved leave', DISABLED: 'Selfie verification is off for your brand' };
 
 /** "in 12 min" / "5 min ago" relative to the server clock */
 export const relative = (iso, nowMs) => {

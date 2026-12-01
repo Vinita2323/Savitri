@@ -8,6 +8,7 @@ import EmployeeActivityLog from '../models/EmployeeActivityLog.model.js';
 import Holiday from '../models/Holiday.model.js';
 import LeaveRequest from '../models/LeaveRequest.model.js';
 import { nextSequence } from '../models/Counter.model.js';
+import { capSessions } from './workTime.js';
 
 /** All attendance logic runs in the business timezone, never in the server's local time. */
 export const BUSINESS_TZ = 'Asia/Kolkata';
@@ -264,6 +265,18 @@ export const recomputeAttendance = (att, rules, now = new Date()) => {
     att.status = base.status;
     if (!open && att.totalDurationMinutes < (Number(rules.halfDayMinutes) || 0)) att.status = 'Half Day';
   }
+  // Verified late work is kept apart: it is paid as overtime and must not turn a half day or an absence into a full day.
+  const late = att.sessions.filter((s) => s.kind === 'OVERTIME');
+  att.verifiedOvertimeMinutes = late.length ? workedMinutes(late, now) : 0;
+  if (late.length && !att.statusLocked) {
+    const regular = att.sessions.filter((s) => s.kind !== 'OVERTIME');
+    if (att.offDay) { att.status = 'Present'; att.lateMinutes = 0; }
+    else if (!regular.length) { att.status = 'Absent'; att.lateMinutes = 0; }
+    else {
+      att.status = lateInfo(att.checkIn, rules).status;
+      if (workedMinutes(regular, now) < (Number(rules.halfDayMinutes) || 0)) att.status = 'Half Day';
+    }
+  }
 };
 
 /**
@@ -336,7 +349,8 @@ export const closeSessions = async (emp, { sessionId = null, all = false } = {})
     // eslint-disable-next-line no-await-in-loop
     const att = await Attendance.findOne({ employee: emp._id, dateString: ds });
     if (!att) continue;
-    let changed = false;
+    // a session that is past its limit ended there, not now (the minute job may not have run yet)
+    let changed = capSessions(att, rules, now).length > 0;
     for (const s of att.sessions) {
       if (s.logoutAt) continue;
       if (all || (sessionId && s.sessionId === sessionId)) {
@@ -346,7 +360,9 @@ export const closeSessions = async (emp, { sessionId = null, all = false } = {})
     }
     if (changed) {
       att.lastActivityAt = now;
-      att.checkOutSource = 'Web';
+      const latest = att.sessions.filter((s) => s.logoutAt).sort((x, y) => new Date(y.logoutAt) - new Date(x.logoutAt))[0];
+      att.checkOutSource = latest?.autoClosed ? 'Auto' : 'Web';
+      att.autoCheckedOut = Boolean(latest?.autoClosed);
       recomputeAttendance(att, rules, now);
       // eslint-disable-next-line no-await-in-loop
       await att.save();

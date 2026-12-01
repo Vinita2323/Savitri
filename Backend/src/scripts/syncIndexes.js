@@ -16,6 +16,7 @@ import EmployeeTask from '../models/EmployeeTask.model.js';
 import LeaveRequest from '../models/LeaveRequest.model.js';
 import EmployeeDepartment from '../models/EmployeeDepartment.model.js';
 import EmployeeNotification from '../models/EmployeeNotification.model.js';
+import OvertimePermission from '../models/OvertimePermission.model.js';
 import EmployeePushLog from '../models/EmployeePushLog.model.js';
 import EmployeeActivityLog from '../models/EmployeeActivityLog.model.js';
 import EmployeeSettings from '../models/EmployeeSettings.model.js';
@@ -81,6 +82,7 @@ const models = [
   { name: 'LeaveRequest', model: LeaveRequest },
   { name: 'EmployeeDepartment', model: EmployeeDepartment },
   { name: 'EmployeeNotification', model: EmployeeNotification },
+  { name: 'OvertimePermission', model: OvertimePermission },
   { name: 'EmployeePushLog', model: EmployeePushLog },
   { name: 'EmployeeActivityLog', model: EmployeeActivityLog },
   { name: 'EmployeeSettings', model: EmployeeSettings },

@@ -22,6 +22,9 @@ import {
   notifyEmployee,
   parseHHmm,
 } from '../services/employeeCore.js';
+import { getWorkState } from '../services/workState.js';
+import { capSessions, closingAt, ruleActive } from '../services/workTime.js';
+import { recomputeAttendance } from '../services/employeeCore.js';
 import { correctAttendance, decideLeave } from './employeeAdminController.js';
 
 // Brand check for by-id access (IDOR protection). Consolidated scope (isAll) sees every brand;
@@ -402,6 +405,10 @@ export const checkIn = async (req, res) => {
     const todayStr = toDateString();
     const now = new Date();
 
+    // After closing time and on days off, work starts only with the employee's own selfie and location
+    const work = await getWorkState(emp, now);
+    if (work.blocked) return res.status(409).json({ success: false, code: 'OVERTIME_REQUIRED', message: 'Working hours are over. The employee must start late work with a selfie and location. Use an attendance correction to record past work.' });
+
     // Check if duplicate check-in exists for today
     let attendance = await Attendance.findOne({
       employee: emp._id,
@@ -508,11 +515,24 @@ export const checkOut = async (req, res) => {
       });
     }
 
+    // Where automatic check-out applies, the day ends at closing time at the latest, and the employee's sessions end with it
+    const outRules = await getRules(emp.brandId);
+    if (ruleActive(outRules, todayStr) && attendance.sessions.length) {
+      capSessions(attendance, outRules, now);
+      attendance.sessions.forEach((s) => { if (!s.logoutAt) s.logoutAt = now; });
+      recomputeAttendance(attendance, outRules, now);
+      attendance.checkOutSource = source;
+      attendance.checkOutLocation = location;
+      await attendance.save();
+      return res.status(200).json({ success: true, message: 'Checked out successfully.', record: attendance });
+    }
+    const outAt = ruleActive(outRules, todayStr) ? new Date(Math.max(new Date(attendance.checkIn).getTime(), Math.min(now.getTime(), closingAt(outRules, todayStr).getTime()))) : now;
+
     // Calculate duration
-    const workedMinutes = Math.round((now.getTime() - new Date(attendance.checkIn).getTime()) / 60000);
+    const workedMinutes = Math.round((outAt.getTime() - new Date(attendance.checkIn).getTime()) / 60000);
     const halfDayThreshold = emp.shift?.halfDayMinutes || 240; // 4 hours
 
-    attendance.checkOut = now;
+    attendance.checkOut = outAt;
     attendance.checkOutSource = source;
     attendance.checkOutLocation = location;
     attendance.totalDurationMinutes = workedMinutes;

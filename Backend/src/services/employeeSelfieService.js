@@ -10,6 +10,7 @@ import Holiday from '../models/Holiday.model.js';
 import LeaveRequest from '../models/LeaveRequest.model.js';
 import Attendance from '../models/Attendance.model.js';
 import { getRules, istDateString, istMidnight, parseHHmm, weekdayOfDateString, notifyEmployee, escapeRegex } from './employeeCore.js';
+import { getWorkState, overtimeRunning } from './workState.js';
 import { getJwtSecret } from '../utils/jwtConfig.js';
 import { emitToRoom } from '../socket/socket.js';
 
@@ -56,7 +57,7 @@ const shiftWindow = (workDate, rules) => {
 };
 
 // ───────────────────────── private image storage + signed links ─────────────────────────
-const sniffImage = (buf) => {
+export const sniffImage = (buf) => {
   if (!Buffer.isBuffer(buf) || buf.length < 12) return null;
   if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return { mime: 'image/jpeg', ext: 'jpg' };
   if (buf.slice(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return { mime: 'image/png', ext: 'png' };
@@ -205,13 +206,14 @@ const scheduleNext = async (emp, prev, cfg, now, { afterMissed = false } = {}) =
   let due = afterMissed
     ? new Date(Math.max(prev.scheduledAt.getTime() + cfg.intervalMinutes * MIN, now.getTime() + MIN))
     : new Date(now.getTime() + cfg.intervalMinutes * MIN);
-  if (due > shift.end) return null; // nothing is requested after the working day ends
+  // nothing is requested after the working day ends; during late work, after that ends
+  if (due > (prev.overtimeUntil ? new Date(prev.overtimeUntil) : shift.end)) return null;
   const sequence = prev.sequence + 1;
   await EmployeeSelfie.updateOne(
     { employee: emp._id, workDate: prev.workDate, sequence },
     {
       $setOnInsert: {
-        ...slotBase(emp, prev.workDate), verificationType: 'PERIODIC', sequence, status: 'PENDING', scheduledAt: due,
+        ...slotBase(emp, prev.workDate), verificationType: 'PERIODIC', sequence, status: 'PENDING', scheduledAt: due, overtimeUntil: prev.overtimeUntil || null,
         graceUntil: new Date(due.getTime() + cfg.graceMinutes * MIN), history: [{ at: now, action: 'SCHEDULED', note: afterMissed ? 'after a missed verification' : 'after a successful selfie' }],
       },
     },
@@ -236,9 +238,8 @@ const ensureNextSlot = async (emp, cfg, workDate, now) => {
 };
 
 // ───────────────────────── status (employee side) ─────────────────────────
-const computeCurrentStatus = (rows, cfg, now, required) => {
+const computeCurrentStatus = (rows, cfg, now, required, login = rows.find((r) => r.sequence === 0)) => {
   if (!required) return 'NOT_REQUIRED';
-  const login = rows.find((r) => r.sequence === 0);
   if (!login) return 'PENDING';
   if (login.status !== 'COMPLETED') return login.status === 'MISSED' ? 'MISSED' : 'PENDING';
   const pending = rows.filter((r) => r.status === 'PENDING' && r.sequence > 0).sort((a, b) => a.sequence - b.sequence)[0];
@@ -276,20 +277,26 @@ export const getTodayStatus = async (emp, now = new Date()) => {
   const workDate = istDateString(now);
   if (!cfg.enabled) return { enabled: false, required: false, reason: 'DISABLED', workDate, currentStatus: 'NOT_REQUIRED', loginRequired: false, canCapture: false, config: { intervalMinutes: cfg.intervalMinutes, graceMinutes: cfg.graceMinutes } };
   const ctx = await loadDayContext(emp.brandId, workDate);
-  const req = dayRequirement(emp, workDate, cfg, ctx);
+  const overtime = await overtimeRunning(emp._id, workDate);
+  let req = dayRequirement(emp, workDate, cfg, ctx);
+  // Late work has its own selfie. Outside it, nothing is asked once the day is over (opening the app is not work).
+  if (overtime) req = { required: true, reason: null };
+  else if (req.required && (await getWorkState(emp, now)).blocked) req = { required: false, reason: 'AFTER_HOURS' };
   const base = { enabled: true, workDate, now, config: { intervalMinutes: cfg.intervalMinutes, graceMinutes: cfg.graceMinutes, earlyMinutes: EARLY_MINUTES } };
   if (!req.required) {
     return { ...base, required: false, reason: req.reason, currentStatus: 'NOT_REQUIRED', loginRequired: false, canCapture: false, loginSelfie: null, lastSelfie: null, lastSubmissionAt: null, nextDueAt: null, totalToday: 0, missedToday: 0 };
   }
-  await ensureLoginSlot(emp, cfg, now, 'login');
+  if (!overtime) await ensureLoginSlot(emp, cfg, now, 'login');
   await ensureNextSlot(emp, cfg, workDate, now);
-  const rows = await EmployeeSelfie.find({ employee: emp._id, workDate }).sort({ sequence: 1 });
-  const login = rows.find((r) => r.sequence === 0);
-  const loginDone = login?.status === 'COMPLETED';
+  const all = await EmployeeSelfie.find({ employee: emp._id, workDate }).sort({ sequence: 1 });
+  // during late work only its own selfies count; the one that started it stands in for the login selfie
+  const rows = overtime ? all.filter((r) => r.overtimeUntil) : all;
+  const login = overtime ? rows.find((r) => r.verificationType === 'OVERTIME') : rows.find((r) => r.sequence === 0);
+  const loginDone = overtime || login?.status === 'COMPLETED';
   const done = rows.filter((r) => r.status === 'COMPLETED');
   const pending = rows.filter((r) => r.status === 'PENDING' && r.sequence > 0).sort((a, b) => a.sequence - b.sequence)[0] || null;
   const last = [...done].sort((a, b) => (b.serverTimestamp || 0) - (a.serverTimestamp || 0))[0] || null;
-  const currentStatus = computeCurrentStatus(rows, cfg, now, true);
+  const currentStatus = computeCurrentStatus(rows, cfg, now, true, login);
   const canCapturePeriodic = Boolean(pending && now.getTime() >= pending.scheduledAt.getTime() - EARLY_MINUTES * MIN);
   return {
     ...base,
@@ -325,8 +332,9 @@ export const submitSelfie = async (emp, { type, buffer, claimedAt, deviceInfo = 
   if (!cfg.enabled) throw new SelfieError(400, 'Selfie verification is turned off for your brand.', 'DISABLED');
   const workDate = istDateString(now);
   const ctx = await loadDayContext(emp.brandId, workDate);
+  const overtime = await overtimeRunning(emp._id, workDate);
   const req = dayRequirement(emp, workDate, cfg, ctx);
-  if (!req.required) throw new SelfieError(409, 'No selfie is needed today.', 'NOT_REQUIRED', { reason: req.reason });
+  if (!req.required && !overtime) throw new SelfieError(409, 'No selfie is needed today.', 'NOT_REQUIRED', { reason: req.reason });
 
   if (!Buffer.isBuffer(buffer) || buffer.length === 0) throw new SelfieError(400, 'No photo was received. Please capture a live selfie with the camera.', 'NO_IMAGE');
   if (buffer.length > MAX_IMAGE_BYTES) throw new SelfieError(413, 'The photo is too large. Please try again.', 'TOO_LARGE');
@@ -340,7 +348,7 @@ export const submitSelfie = async (emp, { type, buffer, claimedAt, deviceInfo = 
     if (slot.status === 'COMPLETED') throw new SelfieError(409, 'Your login selfie for today is already submitted.', 'ALREADY_DONE');
   } else {
     const login = await EmployeeSelfie.findOne({ employee: emp._id, workDate, sequence: 0 });
-    if (!login || login.status !== 'COMPLETED') throw new SelfieError(409, 'Submit your login selfie first.', 'LOGIN_FIRST');
+    if (!overtime && (!login || login.status !== 'COMPLETED')) throw new SelfieError(409, 'Submit your login selfie first.', 'LOGIN_FIRST');
     await ensureNextSlot(emp, cfg, workDate, now);
     slot = await EmployeeSelfie.findOne({ employee: emp._id, workDate, status: 'PENDING', sequence: { $gt: 0 } }).sort({ sequence: 1 });
     if (!slot) throw new SelfieError(409, 'No verification is due right now.', 'NOTHING_DUE');
@@ -383,6 +391,38 @@ export const submitSelfie = async (emp, { type, buffer, claimedAt, deviceInfo = 
   return { selfie: shapeSelfie(done), nextDueAt: next ? next.scheduledAt : null };
 };
 
+/** The selfie that starts late work: stored like every other selfie, completed at once, followed by the usual reminders. */
+export const recordOvertimeSelfie = async (emp, { workDate, buffer, until, claimedAt, deviceInfo = {}, ip = '' }, now = new Date()) => {
+  if (buffer.length > MAX_IMAGE_BYTES) throw new SelfieError(413, 'The photo is too large. Please try again.', 'TOO_LARGE');
+  const img = sniffImage(buffer);
+  const last = await EmployeeSelfie.findOne({ employee: emp._id, workDate }).sort({ sequence: -1 }).select('sequence').lean();
+  const sequence = Math.max(1, (last?.sequence ?? 0) + 1);
+  const key = await saveImage(buffer, img.ext, { brandId: emp.brandId, workDate, code: emp.employeeId, sequence });
+  const claimed = claimedAt ? new Date(claimedAt) : null;
+  const clientCapturedAt = claimed && !Number.isNaN(claimed.getTime()) ? claimed : null;
+  const cut = (v, n) => String(v || '').slice(0, n);
+  try {
+    const row = await EmployeeSelfie.create({
+      ...slotBase(emp, workDate), verificationType: 'OVERTIME', sequence, status: 'COMPLETED', scheduledAt: now, graceUntil: now, overtimeUntil: until,
+      capturedAt: now, serverTimestamp: now, clientCapturedAt, clockSkewSeconds: clientCapturedAt ? Math.round((clientCapturedAt - now) / 1000) : null,
+      dueNotifiedAt: now, overdueNotifiedAt: now, imageKey: key, imageMime: img.mime, imageSize: buffer.length, imageHash: crypto.createHash('sha256').update(buffer).digest('hex'),
+      deviceInfo: { userAgent: cut(deviceInfo.userAgent, 300), platform: cut(deviceInfo.platform, 60), language: cut(deviceInfo.language, 20), screen: cut(deviceInfo.screen, 30), cameraLabel: cut(deviceInfo.cameraLabel, 120), captureMethod: cut(deviceInfo.captureMethod, 30), ip: cut(ip, 64) },
+      history: [{ at: now, action: 'COMPLETED', note: 'late work started' }],
+    });
+    pingAdmins();
+    return row;
+  } catch (err) {
+    await deleteImage(key);
+    if (err?.code === 11000) throw new SelfieError(409, 'Late work was just started. Please refresh.', 'ALREADY_DONE');
+    throw err;
+  }
+};
+
+export const discardOvertimeSelfie = async (row) => {
+  await EmployeeSelfie.deleteOne({ _id: row._id });
+  await deleteImage(row.imageKey);
+};
+
 /** Explicit check-out: the day's remaining requests are cancelled (the history stays). */
 export const cancelPendingOnCheckout = async (emp, now = new Date()) => {
   const workDate = istDateString(now);
@@ -407,12 +447,14 @@ const eligibilityChecker = () => {
   const employees = new Map();
   const configs = new Map();
   const days = new Map();
+  const running = new Map();
   const once = (map, key, load) => { if (!map.has(key)) map.set(key, load()); return map.get(key); };
   return async (row) => {
     const emp = await once(employees, String(row.employee), () => Employee.findById(row.employee).select('_id brandId registrationStatus employmentStatus').lean());
     if (!emp || ['Pending', 'Rejected'].includes(emp.registrationStatus) || emp.employmentStatus !== 'Active') return false;
     const brandId = emp.brandId || '';
     const cfg = await once(configs, brandId, () => getSelfieConfig(brandId));
+    if (row.overtimeUntil) return cfg.enabled && once(running, `${row.employee}|${row.workDate}`, () => overtimeRunning(row.employee, row.workDate));
     const ctx = await once(days, `${brandId}|${row.workDate}`, () => loadDayContext(brandId, row.workDate));
     return dayRequirement(emp, row.workDate, cfg, ctx).required;
   };

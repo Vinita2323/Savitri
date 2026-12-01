@@ -64,7 +64,7 @@ const attendanceSchema = new mongoose.Schema(
     },
     checkOutSource: {
       type: String,
-      enum: ['Web', 'Mobile', 'Kiosk', 'Admin', ''],
+      enum: ['Web', 'Mobile', 'Kiosk', 'Admin', 'Auto', ''],
       default: '',
     },
     checkOutLocation: {
@@ -140,8 +140,21 @@ const attendanceSchema = new mongoose.Schema(
         logoutAt: { type: Date, default: null },
         source: { type: String, default: 'Web' },
         ip: { type: String, default: '' },
+        // late work, started with a selfie and location (services/overtimeService.js); other sessions have none of these
+        kind: { type: String, enum: ['REGULAR', 'OVERTIME'], default: 'REGULAR' },
+        limitAt: { type: Date, default: null },
+        selfie: { type: mongoose.Schema.Types.ObjectId, ref: 'EmployeeSelfie', default: null },
+        location: {
+          type: { _id: false, latitude: Number, longitude: Number, accuracy: Number, office: String, distanceMeters: Number, inside: Boolean, waived: Boolean },
+          default: undefined,
+        },
+        autoClosed: { type: Boolean, default: false },
+        endReminderAt: { type: Date, default: null },
       },
     ],
+    autoCheckedOut: { type: Boolean, default: false },
+    offDay: { type: Boolean, default: false }, // verified work on a weekly off or holiday
+    verifiedOvertimeMinutes: { type: Number, default: 0 },
     lastActivityAt: { type: Date, default: null },
     loginCount: { type: Number, default: 0 },
     // true when status was set by leave approval / manual correction and must not be recomputed

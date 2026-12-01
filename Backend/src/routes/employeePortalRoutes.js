@@ -41,6 +41,7 @@ import {
   markAllNotificationsRead,
 } from '../controllers/employeePortalController.js';
 import { myTodayStatus, myHistory, submitMySelfie, registerPushToken, removePushToken, pushTokenStatus, reportPushFailure, sendTestPush, selfieGate } from '../controllers/employeeSelfieController.js';
+import { startMyOvertime } from '../controllers/overtimeController.js';
 import { MAX_IMAGE_BYTES } from '../services/employeeSelfieService.js';
 
 const router = express.Router();
@@ -94,6 +95,7 @@ router.use(selfieGate);
 router.post('/logout', logoutEmployee);
 router.post('/attendance/check-in', checkInEmployee);
 router.post('/attendance/check-out', checkOutEmployee);
+router.post('/overtime/start', simpleRateLimit({ windowMs: 60_000, max: 20 }), uploadSelfiePhoto, startMyOvertime);
 router.get('/me', getMe);
 router.put('/me', updateMe);
 router.put('/me/password', changeMyPassword);

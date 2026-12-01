@@ -8,7 +8,7 @@ import { Card, Empty, Notice, Spinner, btnGhost, fmtTime, inputCls } from '../co
 import { fileHref } from '../../../utils/fileUrl';
 import { FilePreview } from '../../admin/employees/components/FilePreview';
 
-const typeLabel = (s) => (s.verificationType === 'LOGIN' ? 'Login selfie' : `2-hour check #${s.sequence}`);
+const typeLabel = (s) => (s.verificationType === 'LOGIN' ? 'Login selfie' : s.verificationType === 'OVERTIME' ? 'Late work started' : `2-hour check #${s.sequence}`);
 
 export default function PortalSelfie() {
   const { status, loaded, refresh } = useSelfie();

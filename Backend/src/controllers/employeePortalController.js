@@ -11,6 +11,7 @@ import LeaveRequest from '../models/LeaveRequest.model.js';
 import EmployeeDepartment from '../models/EmployeeDepartment.model.js';
 import EmployeeNotification from '../models/EmployeeNotification.model.js';
 import { parseTaskDate } from '../utils/taskDates.js';
+import { getWorkState, publicWorkState } from '../services/workState.js';
 import { cancelPendingOnCheckout } from '../services/employeeSelfieService.js';
 import { clearEmployeePushTokens } from '../utils/pushNotificationHelper.js';
 import Brand from '../models/Brand.model.js';
@@ -380,7 +381,11 @@ export const loginEmployee = async (req, res) => {
     }
 
     // Attendance is recorded by the server, after authentication has succeeded.
-    const { attendance, sessionId } = await recordLogin(emp, { ip: clientIp(req), source: 'Web' });
+    // After closing time, on days off and in the middle of the night, signing in does not start work (see workState.js).
+    const work = await getWorkState(emp);
+    const { attendance, sessionId } = work.blocked
+      ? { attendance: await Attendance.findOne({ employee: emp._id, dateString: istDateString() }), sessionId: crypto.randomBytes(8).toString('hex') }
+      : await recordLogin(emp, { ip: clientIp(req), source: 'Web' });
     emp.lastLoginAt = new Date();
     await emp.save();
     await logActivity({
@@ -388,8 +393,8 @@ export const loginEmployee = async (req, res) => {
       actor: { type: 'employee', id: emp._id, name: emp.fullName, email: emp.email },
       employee: emp,
       entity: 'Attendance',
-      entityId: attendance._id,
-      details: { dateString: attendance.dateString, status: attendance.status, loginCount: attendance.loginCount },
+      entityId: attendance?._id,
+      details: work.blocked ? { workNotStarted: work.blocked } : { dateString: attendance.dateString, status: attendance.status, loginCount: attendance.loginCount },
       ip: clientIp(req),
     });
 
@@ -416,6 +421,8 @@ const shapeAttendance = (a) =>
     lastActivityAt: a.lastActivityAt,
     loginCount: a.loginCount || 0,
     isCheckedIn: (a.sessions || []).some((s) => !s.logoutAt),
+    autoCheckedOut: Boolean(a.autoCheckedOut),
+    overtimeMinutes: a.verifiedOvertimeMinutes || 0,
     workedMinutes: workedMinutes(a.sessions || []),
     lateMinutes: a.lateMinutes || 0,
   };
@@ -447,7 +454,11 @@ export const checkOutEmployee = async (req, res) => {
 export const checkInEmployee = async (req, res) => {
   try {
     const today = await Attendance.findOne({ employee: req.employee._id, dateString: istDateString() });
-    if (today?.sessions?.some((s) => !s.logoutAt)) return res.json({ success: true, message: 'Already checked in.', attendance: shapeAttendance(today) });
+    const work = await getWorkState(req.employee);
+    const running = today?.sessions?.some((s) => !s.logoutAt) && (!work.blocked || work.overtime);
+    if (running) return res.json({ success: true, message: 'Already checked in.', attendance: shapeAttendance(today) });
+    if (work.blocked === 'TOO_EARLY') return fail(res, 409, 'It is too early to check in.', { code: 'TOO_EARLY' });
+    if (work.blocked) return fail(res, 409, 'Working hours are over. Start late work with a selfie and your location.', { code: 'OVERTIME_REQUIRED' });
     const { attendance } = await recordLogin(req.employee, { ip: clientIp(req), source: 'Web' });
     await logActivity({ action: 'check_in', actor: req.user, employee: req.employee, entity: 'Attendance', entityId: attendance._id, ip: clientIp(req) });
     return res.json({ success: true, message: 'Checked in.', attendance: shapeAttendance(attendance) });
@@ -528,7 +539,8 @@ export const getDashboard = async (req, res) => {
       success: true,
       employee: sanitizeEmployee(emp),
       today: shapeAttendance(att) || { dateString: todayStr, status: 'Not marked', firstLogin: null, lastLogout: null, isCheckedIn: false, workedMinutes: 0, loginCount: 0 },
-      rules: await getRules(emp.brandId),
+      rules: await getRules(emp.brandId).then(({ officeLocations, ...r }) => r), // where the office is stays on the server
+      work: publicWorkState(await getWorkState(emp)),
       tasks: stats,
       pendingLeaves,
       unreadNotifications: unread,

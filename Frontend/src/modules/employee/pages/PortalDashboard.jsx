@@ -4,6 +4,7 @@ import { Bell, CalendarCheck, CalendarDays, CheckSquare, LogIn, LogOut } from 'l
 import employeePortalService from '../../../services/employeePortalService';
 import { useEmployeeAuth } from '../context/EmployeeAuthContext';
 import { SelfieSummaryCard } from '../components/SelfieWidgets';
+import OvertimeModal from '../components/OvertimeModal';
 import { Badge, Card, Empty, Notice, Spinner, fmtClock, fmtDate, fmtDateTime, fmtDuration, fmtShort, fmtTime } from '../components/ui';
 
 const Tile = ({ label, value, tone, to }) => {
@@ -21,6 +22,7 @@ export default function PortalDashboard() {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [starting, setStarting] = useState(null); // what "start late work" was opened with
 
   const load = useCallback(() => employeePortalService.dashboard().then(setData).catch((e) => setError(e.message)), []);
   useEffect(() => {
@@ -33,6 +35,7 @@ export default function PortalDashboard() {
   if (!data) return <Spinner />;
 
   const { today, tasks, rules } = data;
+  const work = data.work || {};
   const act = async (fn) => {
     setBusy(true);
     setError('');
@@ -78,7 +81,7 @@ export default function PortalDashboard() {
         </div>
 
         <p className="text-xs text-slate-500 mt-2 mb-0 leading-snug">
-          {today.isCheckedIn ? <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700"><span className="w-2 h-2 rounded-full bg-emerald-500" /> You are checked in</span> : today.lastLogout ? `Checked out at ${fmtTime(today.lastLogout)}` : 'You have not checked in yet'}
+          {today.isCheckedIn ? <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700"><span className="w-2 h-2 rounded-full bg-emerald-500" /> You are checked in</span> : today.lastLogout ? `Checked out at ${fmtTime(today.lastLogout)}${today.autoCheckedOut ? ' (automatic)' : ''}` : 'You have not checked in yet'}
         </p>
         {today.lateMinutes > 0 && (
           <p className="text-xs text-amber-800 bg-amber-50 border border-amber-100 rounded-lg px-2.5 py-1.5 mt-2 mb-0 leading-snug">
@@ -86,9 +89,21 @@ export default function PortalDashboard() {
           </p>
         )}
 
+        {work.active && today.isCheckedIn && (
+          <p data-testid="work-until" className="text-xs text-slate-500 mt-1 mb-0">Automatic check-out at {fmtTime(work.overtime ? work.overtime.limitAt : work.closingAt)}</p>
+        )}
+
         {today.isCheckedIn ? (
           <button type="button" disabled={busy} onClick={() => act(() => employeePortalService.checkOut())} className="mt-2.5 w-full h-10 inline-flex items-center justify-center gap-2 text-sm font-bold text-slate-800 bg-white border-2 border-slate-300 rounded-xl active:bg-slate-50 disabled:opacity-60 cursor-pointer">
             <LogOut className="w-4 h-4" /> Check out
+          </button>
+        ) : work.blocked === 'TOO_EARLY' ? (
+          <p data-testid="work-early" className="mt-2.5 mb-0 text-sm font-semibold text-slate-600 text-center">You can check in from {fmtTime(work.earliestAt)}.</p>
+        ) : work.blocked && !work.overtimeUntil ? (
+          <p data-testid="work-limit" className="mt-2.5 mb-0 text-sm font-semibold text-slate-600 text-center">The late-work limit for today has been reached.</p>
+        ) : work.blocked ? (
+          <button type="button" data-testid="ot-start" onClick={() => setStarting(work)} className="mt-2.5 w-full h-10 inline-flex items-center justify-center gap-2 text-sm font-bold text-white bg-amber-600 active:bg-amber-700 rounded-xl cursor-pointer border-0">
+            <LogIn className="w-4 h-4" /> {work.blocked === 'OFF_DAY' ? 'Start work on a day off' : 'Start late work'}
           </button>
         ) : (
           <button type="button" disabled={busy} onClick={() => act(() => employeePortalService.checkIn())} className="mt-2.5 w-full h-10 inline-flex items-center justify-center gap-2 text-sm font-bold text-white bg-emerald-600 active:bg-emerald-700 rounded-xl disabled:opacity-60 cursor-pointer border-0">
@@ -98,6 +113,8 @@ export default function PortalDashboard() {
 
         <p className="text-[11px] text-slate-400 mt-2 mb-0 text-center">Office opens {fmtClock(rules.officeStartTime)} · on time until {fmtClock(rules.officeStartTime, Number(rules.graceMinutes) || 0)}</p>
       </section>
+
+      {starting && <OvertimeModal work={starting} onClose={() => setStarting(null)} onStarted={() => { setStarting(null); load(); }} />}
 
       {/* Quick actions */}
       <div className="grid grid-cols-2 gap-2">

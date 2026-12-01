@@ -1,6 +1,7 @@
 import EmployeeTask from '../models/EmployeeTask.model.js';
 import Employee from '../models/Employee.model.js';
 import { notifyEmployee } from './employeeCore.js';
+import { runAutoCheckout } from './overtimeService.js';
 import { runSelfieSweep } from './employeeSelfieService.js';
 
 const CLOSED = ['Completed', 'Rejected'];
@@ -48,6 +49,7 @@ export const startEmployeeScheduler = () => {
   const selfieRun = async () => {
     if (selfieRunning) return; // never overlap two passes of the same process
     selfieRunning = true;
+    try { await runAutoCheckout(); } catch (e) { console.error('[AutoCheckout] pass failed:', e.message); }
     try { await runSelfieSweep(); } catch (e) { console.error('[SelfieScheduler] sweep failed:', e.message); } finally { selfieRunning = false; }
   };
   setTimeout(selfieRun, 10_000).unref?.();

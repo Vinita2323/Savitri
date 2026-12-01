@@ -15,6 +15,11 @@ const employeeSettingsSchema = new mongoose.Schema(
     selfieEnabled: { type: Boolean, default: true },
     selfieIntervalMinutes: { type: Number, default: 120, min: 30, max: 480 },
     selfieGraceMinutes: { type: Number, default: 15, min: 1, max: 120 },
+    // Automatic check-out at closing time; work after that needs a selfie and the office location (brand rows only)
+    autoCheckoutEnabled: { type: Boolean, default: false },
+    autoCheckoutFrom: { type: String, default: '' }, // YYYY-MM-DD; earlier days are never touched
+    overtimeMaxMinutes: { type: Number, default: 240, min: 30, max: 480 },
+    officeLocations: { type: [{ _id: false, name: String, latitude: Number, longitude: Number, radiusMeters: Number }], default: [] },
     updatedBy: { name: { type: String, default: '' }, role: { type: String, default: '' } },
   },
   { timestamps: true }

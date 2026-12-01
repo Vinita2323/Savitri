@@ -21,7 +21,7 @@ const Chip = ({ status, id }) => {
   const [label, cls] = STATUS[status] || STATUS.PENDING;
   return <span data-testid={id || 'sm-chip'} data-status={status} className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold border whitespace-nowrap ${cls}`}>{label}</span>;
 };
-const typeLabel = (s) => (s.verificationType === 'LOGIN' ? 'Login selfie' : `2-hour check #${s.sequence}`);
+const typeLabel = (s) => (s.verificationType === 'LOGIN' ? 'Login selfie' : s.verificationType === 'OVERTIME' ? 'Late work started' : `2-hour check #${s.sequence}`);
 const GROUPS = [['ALL', 'All'], ['COMPLETED', 'Completed'], ['PENDING', 'Pending'], ['MISSED', 'Missed']];
 
 const Thumb = ({ s, onOpen, size = 'w-12 h-12' }) =>

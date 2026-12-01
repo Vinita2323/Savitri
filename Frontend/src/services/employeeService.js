@@ -71,6 +71,12 @@ export const employeeManagementService = {
   rejectRegistration: (id, reason) => unwrap(API.post(`/employee-management/registrations/${id}/reject`, { reason }), 'Could not reject'),
   resetPassword: (id, password) => unwrap(API.post(`/employee-management/employees/${id}/reset-password`, { password }), 'Could not reset password'),
 
+  automation: (params = {}) => unwrap(API.get('/employee-management/attendance-automation', { params }), 'Could not load the automatic check-out settings'),
+  saveAutomation: (body) => unwrap(API.put('/employee-management/attendance-automation', body), 'Could not save the automatic check-out settings'),
+  overtimeRecords: (params = {}) => unwrap(API.get('/employee-management/overtime/records', { params }), 'Could not load late work'),
+  overtimePermissions: () => unwrap(API.get('/employee-management/overtime/permissions'), 'Could not load permissions'),
+  grantOvertime: (body) => unwrap(API.post('/employee-management/overtime/permissions', body), 'Could not save the permission'),
+  revokeOvertime: (id) => unwrap(API.delete(`/employee-management/overtime/permissions/${id}`), 'Could not remove the permission'),
   getRules: (params = {}) => unwrap(API.get('/employee-management/attendance-rules', { params }), 'Could not load rules'),
   saveRules: (body) => unwrap(API.put('/employee-management/attendance-rules', body), 'Could not save rules'),
 

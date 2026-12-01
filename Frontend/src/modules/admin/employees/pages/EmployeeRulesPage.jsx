@@ -4,6 +4,7 @@ import { Clock, Coffee, Moon, ShieldCheck, Timer } from 'lucide-react';
 import { useEmployee } from '../context/EmployeeContext';
 import { EmployeeHeader } from '../components/EmployeeHeader';
 import { employeeManagementService } from '../../../../services/employeeService';
+import LateWorkSection from '../components/LateWorkSection';
 import { Spinner } from '../../../employee/components/ui';
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -167,6 +168,8 @@ export const EmployeeRulesPage = ({ onNavigate }) => {
             </div>
           </>
         )}
+
+        {form && <LateWorkSection brandId={scope === 'GLOBAL' ? '' : scope} />}
 
         {isSuper && (
           <section className="bg-white border border-slate-200 rounded-2xl p-6">

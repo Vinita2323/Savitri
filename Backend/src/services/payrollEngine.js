@@ -81,6 +81,11 @@ export const calculateAttendancePay = ({
     const worked = rec ? Math.max(0, rec.totalDurationMinutes || 0) : 0;
     const hasWork = Boolean(rec && rec.checkIn && ['Present', 'Late', 'Half Day', 'Incomplete'].includes(rec.status));
     counts.eligibleDays += 1;
+    // Late work started with selfie + location is overtime as a whole (paid once approved), never part of the day's normal
+    // hours. Only when this salary pays overtime; every other record is calculated exactly as before.
+    const verifiedOt = rec && s.overtimeEnabled ? Math.min(Math.max(0, rec.verifiedOvertimeMinutes || 0), worked) : 0;
+    const regular = worked - verifiedOt;
+    g.ot += verifiedOt;
 
     const day = { date: ds, cls: '', payableCenti: 0, workedMinutes: worked, lateMinutes: 0, note: '' };
 
@@ -93,12 +98,15 @@ export const calculateAttendancePay = ({
         const paid = isHol ? s.paidHolidays : s.paidWeeklyOffs;
         let credit = paid ? 100 : 0;
         let mins = paid ? whm : 0;
-        if (hasWork) {
+        if (hasWork && verifiedOt && !regular) {
+          counts.workedOnOffDay += 1;
+          day.note = 'Overtime on a ' + (isHol ? 'holiday' : 'weekly off');
+        } else if (hasWork) {
           counts.workedOnOffDay += 1;
           day.note = 'Worked on a ' + (isHol ? 'holiday' : 'weekly off');
           credit = rec.status === 'Half Day' ? Math.max(credit, 50) : 100;
-          mins = Math.max(mins, Math.min(worked, whm));
-          if (s.overtimeEnabled && worked > whm) g.ot += worked - whm;
+          mins = Math.max(mins, Math.min(regular, whm));
+          if (s.overtimeEnabled && regular > whm) g.ot += regular - whm;
         }
         g.payableCenti += credit;
         g.payableMinutes += mins;
@@ -107,7 +115,8 @@ export const calculateAttendancePay = ({
       if (hasWork && (T === 'MONTHLY' || (T === 'WEEKLY' && s.weeklyMode === 'FIXED_WEEKLY'))) {
         counts.workedOnOffDay += 1;
         day.note = 'Worked on a ' + (isHol ? 'holiday' : 'weekly off') + ' (no extra pay in a fixed salary; grant a bonus or compensatory off)';
-        warn(`off-${ds}`, `${ds}: worked on a ${isHol ? 'holiday' : 'weekly off'}. A fixed salary pays nothing extra; add a bonus if it should be paid.`);
+        if (verifiedOt) day.note = 'Overtime on a ' + (isHol ? 'holiday' : 'weekly off');
+        else warn(`off-${ds}`, `${ds}: worked on a ${isHol ? 'holiday' : 'weekly off'}. A fixed salary pays nothing extra; add a bonus if it should be paid.`);
       }
       days.push(day);
       continue;
@@ -135,7 +144,7 @@ export const calculateAttendancePay = ({
       day.note = `${leave.leaveType} (half day)`;
       const wk = hasWork ? 50 : 0;
       credit = wk + (paid ? 50 : 0);
-      mins = (hasWork ? Math.min(worked, Math.floor(whm / 2)) : 0) + (paid ? Math.floor(whm / 2) : 0);
+      mins = (hasWork ? Math.min(regular, Math.floor(whm / 2)) : 0) + (paid ? Math.floor(whm / 2) : 0);
       if (!paid) { counts.unpaidLeave += 0.5; if (s.unpaidLeaveDeductionEnabled) shortfall('UNPAID_LEAVE', 50); else credit += 50; }
       else counts.paidLeave += 0.5;
       if (!hasWork) { counts.absent += 0.5; if (s.absentDeductionEnabled) shortfall('ABSENT', 50); else credit += 50; }
@@ -146,13 +155,13 @@ export const calculateAttendancePay = ({
         case 'Late':
         case 'Incomplete':
           day.cls = rec.status === 'Late' ? 'LATE' : 'PRESENT';
-          credit = 100; mins = Math.min(worked, whm); counts.present += 1;
+          credit = 100; mins = Math.min(regular, whm); counts.present += 1;
           if (rec.status === 'Incomplete') { day.note = 'No check-out recorded'; warn(`inc-${ds}`, `${ds}: no check-out recorded; hours may need an adjustment.`); }
           if (rec.status === 'Late') { counts.late += 1; g.lates += 1; day.lateMinutes = rec.lateMinutes || 0; lateMinutesTotal += rec.lateMinutes || 0; }
-          if (s.overtimeEnabled && worked > whm) g.ot += worked - whm;
+          if (s.overtimeEnabled && regular > whm) g.ot += regular - whm;
           break;
         case 'Half Day':
-          day.cls = 'HALF_DAY'; counts.halfDay += 1; mins = Math.min(worked, whm);
+          day.cls = 'HALF_DAY'; counts.halfDay += 1; mins = Math.min(regular, whm);
           if (s.halfDayDeductionEnabled) { credit = 50; shortfall('HALF_DAY', 50); } else credit = 100;
           break;
         case 'On Leave':

@@ -34,6 +34,7 @@ import {
   listAdminAccess,
   updateAdminAccess,
 } from '../controllers/employeeAdminController.js';
+import { getAutomation, saveAutomation, overtimeRecords, listPermissions, grantPermission, revokePermission } from '../controllers/overtimeController.js';
 import { adminOverview, adminEmployeeDetail, adminAlerts, adminAlertsRead, getSelfieSettings, saveSelfieSettings } from '../controllers/employeeSelfieController.js';
 
 const router = express.Router();
@@ -79,6 +80,13 @@ router.delete('/departments/:id', deleteDepartment);
 
 router.get('/attendance-rules', getAttendanceRules);
 router.put('/attendance-rules', saveAttendanceRules);
+
+router.get('/attendance-automation', getAutomation);
+router.put('/attendance-automation', saveAutomation);
+router.get('/overtime/records', overtimeRecords);
+router.get('/overtime/permissions', listPermissions);
+router.post('/overtime/permissions', grantPermission);
+router.delete('/overtime/permissions/:id', revokePermission);
 
 router.get('/attendance/daily', getDailyAttendance);
 router.get('/attendance/monthly', getMonthlyAll);

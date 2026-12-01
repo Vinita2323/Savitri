@@ -25,6 +25,8 @@ const employeeNotificationSchema = new mongoose.Schema(
         'selfie_overdue',
         'selfie_missed',
         'password_changed',
+        'auto_check_out',
+        'check_out_reminder',
         'general',
       ],
       default: 'general',

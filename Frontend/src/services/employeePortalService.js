@@ -117,6 +117,14 @@ export const employeePortalService = {
       'Could not submit your selfie'
     );
   },
+  startOvertime: (blob, position, meta = {}) => {
+    const fd = new FormData();
+    fd.append('selfie', blob, 'selfie.jpg');
+    if (position) ['latitude', 'longitude', 'accuracy'].forEach((k) => fd.append(k, String(position[k])));
+    if (meta.capturedAt) fd.append('capturedAt', meta.capturedAt);
+    fd.append('deviceInfo', JSON.stringify(meta.deviceInfo || {}));
+    return unwrap(API.post(`${P}/overtime/start`, fd, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 90000 }), 'Could not start late work');
+  },
   registerPush: (token, platform = 'web') => unwrap(API.post(`${P}/push-token`, { token, platform }), 'Could not turn on reminders'),
   removePush: (token) => unwrap(API.delete(`${P}/push-token`, { data: { token }, timeout: 8000 })),
   removePushSession: () => unwrap(API.delete(`${P}/push-token`, { data: { session: true }, timeout: 8000 })),
