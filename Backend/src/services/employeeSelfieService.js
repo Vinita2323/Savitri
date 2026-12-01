@@ -612,7 +612,7 @@ const STATUS_GROUPS = { COMPLETED: ['COMPLETED'], PENDING: ['PENDING', 'DUE_SOON
 export const getAdminOverview = async ({ scope, date, search, department, status, page = 1, limit = 20 }, now = new Date()) => {
   const today = istDateString(now);
   const workDate = /^\d{4}-\d{2}-\d{2}$/.test(String(date || '')) ? date : today;
-  const emps = await Employee.find(scopedEmployeeFilter(scope, { search, department })).select('_id employeeId fullName brandId department designation avatar +fcmTokens').sort({ fullName: 1 }).limit(3000).lean();
+  const emps = await Employee.find(scopedEmployeeFilter(scope, { search, department })).select('_id employeeId fullName brandId department designation avatar +fcmTokens +fcmTokenMobile').sort({ fullName: 1 }).limit(3000).lean();
   const ids = emps.map((e) => e._id);
   const rows = await EmployeeSelfie.find({ employee: { $in: ids }, workDate }).sort({ sequence: 1 });
   const byEmp = new Map();
@@ -644,7 +644,7 @@ export const getAdminOverview = async ({ scope, date, search, department, status
       totalSelfies: done.length,
       missed: mine.filter((r) => r.missedAt).length,
       currentStatus: current,
-      pushDevices: e.fcmTokens?.length || 0,
+      pushDevices: (e.fcmTokens?.length || 0) + (e.fcmTokenMobile?.length || 0),
       required: req.required,
       notRequiredReason: req.required ? null : req.reason,
     });
@@ -667,7 +667,7 @@ export const getAdminOverview = async ({ scope, date, search, department, status
 };
 
 export const getAdminEmployeeDetail = async ({ scope, employeeObjectId, from, to }, now = new Date()) => {
-  const emp = await Employee.findById(employeeObjectId).select('_id employeeId fullName email phone brandId brandName department designation avatar employmentStatus joiningDate shift registrationStatus +fcmTokens').lean();
+  const emp = await Employee.findById(employeeObjectId).select('_id employeeId fullName email phone brandId brandName department designation avatar employmentStatus joiningDate shift registrationStatus +fcmTokens +fcmTokenMobile').lean();
   if (!emp || (scope && !scope.isAll && emp.brandId !== scope.brandId)) return null;
   const today = istDateString(now);
   const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ''));
@@ -691,7 +691,7 @@ export const getAdminEmployeeDetail = async ({ scope, employeeObjectId, from, to
   const missedTotal = await EmployeeSelfie.countDocuments({ employee: emp._id, missedAt: { $ne: null } });
   const pushLog = await EmployeePushLog.find({ employee: emp._id }).sort({ createdAt: -1 }).limit(20).select('-_id type title status devices accepted failed removed attempts errorCodes createdAt').lean();
   return {
-    pushDevices: emp.fcmTokens?.length || 0, pushLog,
+    pushDevices: (emp.fcmTokens?.length || 0) + (emp.fcmTokenMobile?.length || 0), pushLog,
     employee: { id: String(emp._id), employeeId: emp.employeeId, name: emp.fullName, email: emp.email, phone: emp.phone, brandId: emp.brandId, brandName: emp.brandName, department: emp.department, designation: emp.designation, avatar: emp.avatar || '', employmentStatus: emp.employmentStatus, joiningDate: emp.joiningDate },
     from: dFrom, to: dTo, today, days: dayList,
     missedHistory: allMissed.map((r) => shapeSelfie(r, { image: false })), missedTotal,

@@ -117,8 +117,42 @@ const TRANSIENT = new Set(['messaging/internal-error', 'messaging/server-unavail
 const RETRY_DELAYS_MS = [5000, 30000];
 const pause = (ms) => new Promise((r) => { setTimeout(r, ms).unref?.(); });
 
+// Channels the Android app creates (docs/ANDROID_APP_PUSH.md). Until it does, Android uses the app's default channel.
+const SELFIE_PUSH = /^(selfie_(due|overdue|login_required|missed)|push_test)$/;
+
+/** The same notification for the Android app: Android itself shows it, so it works with the app closed. */
+const forAndroidApp = (payload) => {
+  const selfie = SELFIE_PUSH.test(payload.data?.type || '');
+  const tag = selfie ? 'selfie-reminder' : payload.data?.notificationId;
+  return {
+    title: payload.title,
+    body: payload.body,
+    data: payload.data,
+    android: {
+      priority: 'high',
+      ...(Number.isFinite(payload.ttlSeconds) ? { ttl: Math.max(0, Math.round(payload.ttlSeconds)) * 1000 } : {}),
+      notification: { channelId: selfie ? 'selfie_reminders' : 'employee_updates', sound: 'default', ...(tag ? { tag } : {}) },
+    },
+  };
+};
+
+/** One send to web devices and one to the Android app, answered as a single list in the order of `devices`. */
+const sendToDevices = async (devices, payload) => {
+  const responses = new Array(devices.length);
+  let mock = false;
+  for (const mobile of [false, true]) {
+    const index = devices.map((d, i) => (d.mobile === mobile ? i : -1)).filter((i) => i >= 0);
+    if (!index.length) continue;
+    // eslint-disable-next-line no-await-in-loop
+    const res = await sendPushNotification(index.map((i) => devices[i].token), mobile ? forAndroidApp(payload) : payload);
+    if (res.mock) mock = true;
+    index.forEach((i, n) => { responses[i] = res.responses?.[n]; });
+  }
+  return { mock, responses };
+};
+
 /**
- * Send a push notification to an Employee's registered devices (web FCM), so it reaches them while the app is in the
+ * Send a push notification to an Employee's registered devices (web FCM and the Android app), so it reaches them while the app is in the
  * background or closed. Temporary failures are retried, dead device registrations are removed, and each send is
  * recorded in EmployeePushLog. "ACCEPTED" means FCM took the message; the phone can still delay or block it.
  * Never throws. Returns the log entry, or null when nothing was attempted.
@@ -126,9 +160,10 @@ const pause = (ms) => new Promise((r) => { setTimeout(r, ms).unref?.(); });
 export async function sendNotificationToEmployee(employeeId, payload, { retryDelaysMs = RETRY_DELAYS_MS } = {}) {
   try {
     if (!employeeId) return null;
-    const emp = await Employee.findById(employeeId).select('+fcmTokens employmentStatus');
+    const emp = await Employee.findById(employeeId).select('+fcmTokens +fcmTokenMobile employmentStatus');
     if (!emp || ['Inactive', 'Terminated'].includes(emp.employmentStatus)) return null;
-    let pending = [...new Set((emp.fcmTokens || []).filter(Boolean))];
+    const devices = (list, mobile) => [...new Set((list || []).filter(Boolean))].map((token) => ({ token, mobile }));
+    let pending = [...devices(emp.fcmTokens, false), ...devices(emp.fcmTokenMobile, true)];
     const entry = { employee: emp._id, type: payload.data?.type || '', title: payload.title || '', devices: pending.length, accepted: 0, failed: 0, removed: 0, attempts: 0, errorCodes: [] };
     const errors = new Set();
     const dead = [];
@@ -137,16 +172,16 @@ export async function sendNotificationToEmployee(employeeId, payload, { retryDel
     while (pending.length) {
       entry.attempts += 1;
       // eslint-disable-next-line no-await-in-loop
-      const res = await sendPushNotification(pending, payload);
+      const res = await sendToDevices(pending, payload);
       if (res.mock) { notConfigured = true; entry.failed = pending.length; break; }
       const retry = [];
-      pending.forEach((token, i) => {
-        const r = res.responses?.[i];
+      pending.forEach((device, i) => {
+        const r = res.responses[i];
         if (r?.success) { entry.accepted += 1; return; }
         const code = r?.error?.code || 'send-failed';
         errors.add(code);
-        if (DEAD_TOKEN.has(code)) dead.push(token);
-        else if (TRANSIENT.has(code)) retry.push(token);
+        if (DEAD_TOKEN.has(code)) dead.push(device.token);
+        else if (TRANSIENT.has(code)) retry.push(device);
         else entry.failed += 1;
       });
       pending = retry;
@@ -157,7 +192,7 @@ export async function sendNotificationToEmployee(employeeId, payload, { retryDel
     }
 
     if (dead.length) {
-      await Employee.updateOne({ _id: emp._id }, { $pull: { fcmTokens: { $in: dead } } });
+      await Employee.updateOne({ _id: emp._id }, { $pull: { fcmTokens: { $in: dead }, fcmTokenMobile: { $in: dead } } });
       entry.removed = dead.length;
     }
     entry.errorCodes = [...errors];
@@ -177,7 +212,7 @@ export async function sendNotificationToEmployee(employeeId, payload, { retryDel
 }
 
 /** Signs every device of an employee out of push (password change or reset). */
-export const clearEmployeePushTokens = (employeeId) => Employee.updateOne({ _id: employeeId }, { $set: { fcmTokens: [] } });
+export const clearEmployeePushTokens = (employeeId) => Employee.updateOne({ _id: employeeId }, { $set: { fcmTokens: [], fcmTokenMobile: [] } });
 
 export default {
   sendNotificationToUser,

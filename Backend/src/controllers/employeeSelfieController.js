@@ -57,11 +57,14 @@ export const registerPushToken = async (req, res) => {
   try {
     const token = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
     if (token.length < 20 || token.length > 4096) return fail(res, 400, 'A valid push token is required.');
+    const platform = req.body?.platform ?? 'web';
+    if (!['web', 'mobile'].includes(platform)) return fail(res, 400, 'The device type must be "web" or "mobile".');
+    const field = platform === 'mobile' ? 'fcmTokenMobile' : 'fcmTokens';
     // a device belongs to whoever registered it last (shared phones, expired sessions)
-    await Employee.updateMany({ _id: { $ne: req.employee._id }, fcmTokens: token }, { $pull: { fcmTokens: token } });
+    await Employee.updateMany({ _id: { $ne: req.employee._id }, $or: [{ fcmTokens: token }, { fcmTokenMobile: token }] }, { $pull: { fcmTokens: token, fcmTokenMobile: token } });
     // keep the 10 newest devices
-    await Employee.updateOne({ _id: req.employee._id }, { $pull: { fcmTokens: token } });
-    await Employee.updateOne({ _id: req.employee._id }, { $push: { fcmTokens: { $each: [token], $slice: -10 } } });
+    await Employee.updateOne({ _id: req.employee._id }, { $pull: { fcmTokens: token, fcmTokenMobile: token } });
+    await Employee.updateOne({ _id: req.employee._id }, { $push: { [field]: { $each: [token], $slice: -10 } } });
     return res.json({ success: true });
   } catch (err) {
     // the error's text only: the full object can carry the device token
@@ -70,7 +73,7 @@ export const registerPushToken = async (req, res) => {
   }
 };
 
-const DEVICE_STAGES = ['browser', 'worker', 'token', 'server'];
+const DEVICE_STAGES = ['browser', 'worker', 'app', 'token', 'server'];
 
 /**
  * The app reports a registration that failed on the phone (no token, unsupported browser, server unreachable), which
@@ -89,7 +92,7 @@ export const reportPushFailure = (req, res) => {
 export const removePushToken = async (req, res) => {
   try {
     const token = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
-    if (token) await Employee.updateOne({ _id: req.employee._id }, { $pull: { fcmTokens: token } });
+    if (token) await Employee.updateOne({ _id: req.employee._id }, { $pull: { fcmTokens: token, fcmTokenMobile: token } });
     return res.json({ success: true });
   } catch (err) {
     return handle(res, err);
@@ -103,8 +106,8 @@ export const removePushToken = async (req, res) => {
 export const sendTestPush = async (req, res) => {
   try {
     const delaySeconds = Math.min(120, Math.max(0, Math.round(Number(req.body?.delaySeconds) || 0)));
-    const emp = await Employee.findById(req.employee._id).select('+fcmTokens');
-    if (!emp?.fcmTokens?.length) return fail(res, 409, 'No device is registered yet. Turn on reminders on this device first.', { code: 'NO_DEVICE' });
+    const emp = await Employee.findById(req.employee._id).select('+fcmTokens +fcmTokenMobile');
+    if (!emp?.fcmTokens?.length && !emp?.fcmTokenMobile?.length) return fail(res, 409, 'No device is registered yet. Turn on reminders on this device first.', { code: 'NO_DEVICE' });
     const title = 'Test selfie reminder';
     const body = 'If you can see and hear this, reminders reach this device.';
     const send = () => sendNotificationToEmployee(

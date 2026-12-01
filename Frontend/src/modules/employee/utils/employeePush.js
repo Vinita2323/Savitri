@@ -1,5 +1,7 @@
-import employeePortalService from '../../../services/employeePortalService';
-import { getFCMTokenOrThrow, missingPushFeatures } from '../../../services/pushNotificationService';
+import employeePortalService, { employeeSession } from '../../../services/employeePortalService';
+import { browserEnvironment } from '../../../utils/pushSupport';
+import { nativeToken, onNativeToken, requestNativeToken } from './nativeApp';
+import { getFCMTokenOrThrow, unsupportedError } from '../../../services/pushNotificationService';
 import { describeDeviceError, describeServerError } from './pushErrors';
 
 const KEY = 'savitri_employee_push_token';
@@ -19,16 +21,20 @@ const finish = (result) => { lastResult = result; window.dispatchEvent(new Event
 
 const permission = () => (typeof Notification === 'undefined' || !('serviceWorker' in navigator) ? 'unsupported' : Notification.permission);
 
+// Inside the Android app the browser's own push and permission do not matter: the app supplies the token
+export const runsInApp = () => Boolean(nativeToken()) || browserEnvironment().webview;
+
 /** 'unsupported' | 'default' (not asked) | 'denied' | 'checking' | 'on' | 'failed' */
 export const pushStatus = () => {
+  if (runsInApp()) return lastResult || 'checking';
   const p = permission();
   return p === 'granted' ? lastResult || 'checking' : p;
 };
 
 /** The reason shown to the employee: the failed registration, or why this browser cannot do push at all. */
 export const pushError = () => {
-  if (permission() === 'unsupported') {
-    return describeDeviceError({ stage: 'browser', code: 'unsupported-browser', message: `This browser is missing: ${missingPushFeatures().join(', ') || 'push notifications'}.` });
+  if (!runsInApp() && permission() === 'unsupported') {
+    return describeDeviceError(unsupportedError());
   }
   return lastError;
 };
@@ -52,8 +58,10 @@ const fail = (info) => {
 /** Resolves with the token, or null after recording the reason (see pushError). */
 const register = async () => {
   let token;
+  const mobile = runsInApp();
   try {
-    token = await getFCMTokenOrThrow();
+    token = mobile ? await requestNativeToken() : await getFCMTokenOrThrow();
+    if (!token) throw Object.assign(new Error(`Running in ${browserEnvironment().name}. The app did not give the portal a notification token.`), { stage: 'app', code: 'app-token-missing' });
   } catch (e) {
     const session = signedOut;
     // too slow is not the same as refused: if the token still arrives, finish the registration by itself
@@ -61,7 +69,7 @@ const register = async () => {
     return fail(describeDeviceError(e));
   }
   try {
-    await employeePortalService.registerPush(token);
+    await employeePortalService.registerPush(token, mobile ? 'mobile' : 'web');
   } catch (e) {
     return fail(describeServerError(e));
   }
@@ -77,11 +85,17 @@ const register = async () => {
 
 /** Registers this device for the signed-in employee's push reminders, if the browser permission is already granted. */
 export const registerEmployeePush = () => {
-  if (permission() === 'unsupported') report(pushError());
-  if (permission() !== 'granted') return Promise.resolve(null);
+  if (!runsInApp() && permission() === 'unsupported') report(pushError());
+  if (!runsInApp() && permission() !== 'granted') return Promise.resolve(null);
   if (!inFlight) inFlight = register().finally(() => { inFlight = null; });
   return inFlight;
 };
+
+// The app may hand its token over late, or a new one later: register it as soon as somebody is signed in
+onNativeToken(() => {
+  if (!employeeSession.getToken()) return;
+  Promise.resolve(inFlight).then(() => (read() === nativeToken() && lastResult === 'on' ? null : registerEmployeePush())).catch(() => {});
+});
 
 /** Tokens can change while the app stays installed: check again when it is reopened after some hours. */
 export const refreshEmployeePush = () => (Date.now() - registeredAt > REFRESH_MS ? registerEmployeePush() : Promise.resolve(null));

@@ -104,6 +104,7 @@ export async function sendPushNotification(tokens, payload) {
         body: payload.body || '',
       };
       if (payload.icon) message.notification.imageUrl = payload.icon;
+      if (payload.android) message.android = payload.android;
     }
 
     const response = await messagingInstance.sendEachForMulticast(message);

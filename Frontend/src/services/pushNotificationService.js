@@ -1,4 +1,5 @@
-import { messagingReady, getToken, onMessage } from '../firebase';
+import { getMessagingIfSupported, onMessagingReady, getToken, onMessage } from '../firebase';
+import { browserEnvironment, missingPushFeatures, storageProblem } from '../utils/pushSupport';
 import { getBaseApiUrl } from './api';
 
 const VAPID_KEY = import.meta.env.VITE_FIREBASE_VAPID_KEY || 'BHuEE0Ix49FxOXd4U9GC_n4UAwk6_B3giHUnp0jQ7AkX5xLZkdO_eSjgSjdpupyeY2H3cTQlfJrbjsN2okzwWFg';
@@ -76,26 +77,24 @@ const within = (promise, seconds, stage, what) =>
     promise.then((v) => { clearTimeout(timer); resolve(v); }, (e) => { clearTimeout(timer); reject(e); });
   });
 
-/** The browser features push needs that this browser does not offer. */
-export function missingPushFeatures() {
-  if (typeof window === 'undefined') return ['a browser'];
-  return [
-    !window.isSecureContext && 'a secure (https) connection',
-    !('serviceWorker' in navigator) && 'service workers',
-    !('PushManager' in window) && 'push messaging',
-    !('Notification' in window) && 'notifications',
-    !window.indexedDB && 'browser storage (IndexedDB)',
-  ].filter(Boolean);
+/** Explains why push cannot work in this browser: what is missing, and whether it is an app's built-in browser. */
+export function unsupportedError(missing = missingPushFeatures()) {
+  const env = browserEnvironment();
+  const what = missing.length ? `Missing: ${missing.join(', ')}.` : 'Firebase reports that this browser is not supported.';
+  return new PushSetupError('browser', env.webview ? 'android-webview' : 'messaging/unsupported-browser', `Running in ${env.name}. ${what}`);
 }
 
 /**
  * Get FCM Token using VAPID key and Service Worker registration. Throws a PushSetupError saying which step failed.
  */
 export async function getFCMTokenOrThrow() {
-  const missing = missingPushFeatures();
-  if (missing.length) throw new PushSetupError('browser', 'unsupported-browser', `This browser is missing: ${missing.join(', ')}.`);
-  const messaging = await messagingReady;
-  if (!messaging) throw new PushSetupError('browser', 'messaging/unsupported-browser', 'Firebase Messaging cannot run in this browser (private tab, blocked cookies or storage, or an in-app browser).');
+  const messaging = await within(getMessagingIfSupported(), 15, 'browser', 'Checking this browser');
+  if (!messaging) {
+    const missing = missingPushFeatures();
+    const storage = window.indexedDB ? await storageProblem() : '';
+    if (storage) missing.push(`working browser storage (IndexedDB: ${storage})`);
+    throw unsupportedError(missing);
+  }
 
   const registration = await within(navigator.serviceWorker.register('/firebase-messaging-sw.js', { scope: '/' }), 20, 'worker', 'Registering the service worker').catch(asSetupError('worker'));
   await within(registration.update(), 10, 'worker', 'Checking for a newer service worker').catch(() => {});
@@ -238,9 +237,7 @@ function showEmployeeNotification(title, body, icon, data = {}) {
  * Setup foreground notification handler (SOP Step 5)
  */
 export function setupForegroundNotificationHandler(customHandler) {
-  messagingReady.then((messaging) => {
-    if (!messaging) return;
-
+  onMessagingReady((messaging) => {
     onMessage(messaging, (payload) => {
       console.log('📬 [FCM] Foreground message received:', payload);
 
@@ -267,8 +264,6 @@ export function setupForegroundNotificationHandler(customHandler) {
         customHandler(payload);
       }
     });
-  }).catch((err) => {
-    console.warn('[FCM Foreground Handler Warning]:', err.message);
   });
 }
 

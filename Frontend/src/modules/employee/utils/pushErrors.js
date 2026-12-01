@@ -3,6 +3,7 @@
 export const STAGE_LABELS = {
   browser: 'Checking this browser',
   worker: 'Starting the notification service (service worker)',
+  app: 'Getting the notification token from the app',
   token: 'Getting a push token from Google (FCM)',
   server: 'Saving this device on the server',
 };
@@ -35,6 +36,7 @@ const hintFor = ({ stage, code, status, message }) => {
     if (status >= 500) return `The server had a problem. ${RETRY_THEN_TELL}`;
     return RETRY_THEN_TELL;
   }
+  if (stage === 'app') return 'This version of the app cannot receive reminders yet. Update the app if a newer version is available. Until then, open the portal in Google Chrome and turn reminders on there.';
   if (stage === 'browser') return 'Use an up-to-date Google Chrome (not a private tab). On Android, install the app from Chrome.';
   if (stage === 'worker') return 'Close the app and open it again. If it still fails, clear this site\'s data in the browser settings and sign in again.';
   if (code === 'timeout') return 'Google\'s push service is not answering. Check the internet connection and turn off any VPN or ad blocker. If it answers late, setup finishes by itself.';

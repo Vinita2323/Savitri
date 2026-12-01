@@ -139,6 +139,8 @@ const employeeSchema = new mongoose.Schema(
     ],
     // Web push (FCM) device tokens, used for reminders when the app is in the background
     fcmTokens: { type: [String], default: [], select: false },
+    // FCM tokens of the Android app (APK), which shows the portal in a WebView and cannot use web push
+    fcmTokenMobile: { type: [String], default: [], select: false },
     registrationSource: { type: String, enum: ['self', 'admin'], default: 'admin' },
     // "Forgot password": the one-time code sent by SMS, stored only as a hash. Never returned by any API.
     passwordReset: {

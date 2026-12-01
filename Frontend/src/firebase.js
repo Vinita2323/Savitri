@@ -13,8 +13,33 @@ const firebaseConfig = {
 
 let app = null;
 let messaging = null;
-// Resolves with the messaging instance (or null) once the browser support check, which is asynchronous, has finished
-let messagingReady = Promise.resolve(null);
+const waiting = new Set(); // callbacks for when messaging becomes available
+
+/**
+ * The messaging instance, or null when this browser does not support it. The answer "no" is not remembered: it can be
+ * temporary (storage busy, cookies just allowed), so every call checks again.
+ */
+const getMessagingIfSupported = async () => {
+  if (messaging) return messaging;
+  if (!app || typeof window === 'undefined' || !('serviceWorker' in navigator)) return null;
+  try {
+    if (!(await isSupported())) return null;
+    if (!messaging) {
+      messaging = getMessaging(app);
+      waiting.forEach((cb) => cb(messaging));
+      waiting.clear();
+    }
+    return messaging;
+  } catch {
+    return null;
+  }
+};
+
+/** Calls back once with the messaging instance: now, or as soon as a later check succeeds. */
+const onMessagingReady = (cb) => {
+  if (messaging) cb(messaging);
+  else waiting.add(cb);
+};
 
 try {
   if (getApps().length === 0) {
@@ -24,17 +49,10 @@ try {
   }
 
   // Check if browser environment supports FCM service workers
-  if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
-    messagingReady = isSupported().then((supported) => {
-      if (supported) {
-        messaging = getMessaging(app);
-      }
-      return messaging;
-    }).catch(() => null);
-  }
+  getMessagingIfSupported();
 } catch (err) {
   console.warn('[Firebase Init Warning]:', err.message);
 }
 
-export { app, messaging, messagingReady, getToken, onMessage };
+export { app, messaging, getMessagingIfSupported, onMessagingReady, getToken, onMessage };
 export default app;

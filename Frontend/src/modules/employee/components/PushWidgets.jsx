@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Bell, BellOff, Loader2, RefreshCw, Send } from 'lucide-react';
+import { Bell, BellOff, Copy, ExternalLink, Loader2, RefreshCw, Send } from 'lucide-react';
 import employeePortalService from '../../../services/employeePortalService';
 import { requestNotificationPermission } from '../../../services/pushNotificationService';
-import { PUSH_EVENT, pushError, pushStatus, registerEmployeePush } from '../utils/employeePush';
+import { PUSH_EVENT, pushError, pushStatus, registerEmployeePush, runsInApp } from '../utils/employeePush';
 import { STAGE_LABELS } from '../utils/pushErrors';
 import { btnGhost } from './ui';
 
@@ -29,6 +29,25 @@ const HELP = {
 };
 const BUTTON = { default: ['push-enable', 'Turn on reminders for this device', Bell], failed: ['push-retry', 'Try again', RefreshCw], denied: ['push-retry', 'Check again', RefreshCw] };
 
+/** Way out of an app's built-in browser. Not every app lets the Chrome link through, so the address can be copied too. */
+const OpenInChrome = () => {
+  const [copied, setCopied] = useState(false);
+  const { protocol, host, origin } = window.location;
+  const address = `${origin}/employee/notifications`;
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(address); setCopied(true); } catch { setCopied(false); }
+  };
+  return (
+    <div className="mt-2 text-xs">
+      <div className="flex flex-wrap gap-x-4 gap-y-2">
+        <a data-testid="push-open-chrome" href={`intent://${host}/employee/notifications#Intent;scheme=${protocol.replace(':', '')};package=com.android.chrome;end`} className="font-bold text-emerald-700 inline-flex items-center gap-1.5"><ExternalLink className="w-3.5 h-3.5" /> Open in Chrome</a>
+        <button type="button" data-testid="push-copy-link" onClick={copy} className="font-bold text-emerald-700 bg-transparent border-0 p-0 cursor-pointer inline-flex items-center gap-1.5"><Copy className="w-3.5 h-3.5" /> {copied ? 'Copied' : 'Copy link'}</button>
+      </div>
+      <p className="m-0 mt-1.5 text-slate-600 break-all">Or type this in Chrome: <span className="select-all">{address}</span></p>
+    </div>
+  );
+};
+
 /** Exactly what went wrong: which step, the error, the server's HTTP status, and what to do. No secrets. */
 const ErrorDetails = ({ error }) => (
   <div data-testid="push-error" data-stage={error.stage} className="mt-1.5 rounded-xl border border-amber-200 bg-white/70 px-3 py-2 text-xs text-slate-700 break-words">
@@ -50,7 +69,7 @@ export const EnableNotifications = ({ onlyWhenOn = false }) => {
   const enable = async () => {
     setBusy(true);
     try {
-      if (await requestNotificationPermission()) await registerEmployeePush();
+      if (runsInApp() || (await requestNotificationPermission())) await registerEmployeePush();
       else window.dispatchEvent(new Event(PUSH_EVENT));
     } finally { setBusy(false); }
   };
@@ -60,6 +79,7 @@ export const EnableNotifications = ({ onlyWhenOn = false }) => {
     <div data-testid="push-off" data-status={status} className="text-left min-w-0">
       <p className="m-0 text-xs font-medium text-amber-800">{HELP[status]}</p>
       {error && <ErrorDetails error={error} />}
+      {error?.stage === 'app' && <OpenInChrome />}
       {label && (
         <button type="button" data-testid={testId} onClick={enable} disabled={busy} className="mt-1.5 text-xs font-bold text-emerald-700 hover:underline bg-transparent border-0 p-0 cursor-pointer inline-flex items-center gap-1.5">
           {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Icon className="w-3.5 h-3.5" />} {busy ? 'Trying…' : label}
