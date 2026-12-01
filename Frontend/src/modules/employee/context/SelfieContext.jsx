@@ -20,6 +20,7 @@ export const SelfieProvider = ({ children }) => {
   const [, setTick] = useState(0);
   const offset = useRef(0); // server clock minus this device's clock
   const rung = useRef(readRung());
+  const ringing = useRef(false); // true after a selfie reminder started the ring
 
   const refresh = useCallback(async () => {
     try {
@@ -39,11 +40,16 @@ export const SelfieProvider = ({ children }) => {
   useEffect(() => {
     if (!status) return;
     const actionable = Boolean(status.required && status.canCapture && !status.loginRequired && ['DUE_SOON', 'OVERDUE', 'MISSED'].includes(status.currentStatus));
-    if (!actionable) { stopRing(); return; }
+    if (!actionable) {
+      // stop only a ring this reminder started, so a ring for another notification is not cut off
+      if (ringing.current) { ringing.current = false; stopRing(); }
+      return;
+    }
     const key = `${status.currentStatus}|${status.nextDueAt || ''}`;
     if (key === rung.current) return;
     rung.current = key;
     saveRung(key);
+    ringing.current = true;
     playRing();
   }, [status]);
 

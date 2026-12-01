@@ -12,6 +12,7 @@ import EmployeeDepartment from '../models/EmployeeDepartment.model.js';
 import EmployeeNotification from '../models/EmployeeNotification.model.js';
 import { parseTaskDate } from '../utils/taskDates.js';
 import { cancelPendingOnCheckout } from '../services/employeeSelfieService.js';
+import { clearEmployeePushTokens } from '../utils/pushNotificationHelper.js';
 import Brand from '../models/Brand.model.js';
 import Holiday from '../models/Holiday.model.js';
 import Admin from '../models/Admin.model.js';
@@ -194,7 +195,8 @@ export const resetPasswordWithCode = async (req, res) => {
     await emp.save();
     failures.delete(identifier.toLowerCase());
     await logActivity({ action: 'password_reset_by_code', actor: { name: emp.fullName, role: 'employee' }, employee: emp, ip: clientIp(req) });
-    await notifyEmployee(emp, { type: 'password_changed', title: 'Password changed', message: 'Your password was reset using a code sent to your mobile number. If this was not you, contact your administrator at once.' }).catch(() => {});
+    await notifyEmployee(emp, { type: 'password_changed', title: 'Password changed', message: 'Your password was reset using a code sent to your mobile number. If this was not you, contact your administrator at once.', push: { wait: true } }).catch(() => {});
+    await clearEmployeePushTokens(emp._id).catch(() => {}); // signed-out devices get no more pushes
     return res.json({ success: true, message: 'Your password has been changed. Please sign in with your new password.' });
   } catch (err) {
     return serverError(res, err);
@@ -488,6 +490,7 @@ export const changeMyPassword = async (req, res) => {
     emp.password = await bcrypt.hash(newPassword, 10);
     emp.tokenVersion = (emp.tokenVersion || 0) + 1;
     await emp.save();
+    await clearEmployeePushTokens(emp._id); // every device is signed out
     await logActivity({ action: 'password_changed', actor: req.user, employee: emp, ip: clientIp(req) });
     return res.json({ success: true, message: 'Password changed. Please log in again.' });
   } catch (err) {

@@ -55,6 +55,10 @@ const employeeSelfieSchema = new mongoose.Schema(
     missedAt: { type: Date, default: null },
     missedNotifiedAt: { type: Date, default: null },
     submittedNotifiedAt: { type: Date, default: null },
+    // A missed LOGIN selfie keeps being reminded: how many repeats have gone out, and whether the employee checked out
+    repeatReminderCount: { type: Number, default: 0 },
+    repeatRemindedAt: { type: Date, default: null },
+    checkedOutAt: { type: Date, default: null },
     history: [{ at: { type: Date, default: Date.now }, action: { type: String }, note: { type: String, default: '' }, _id: false }],
   },
   { timestamps: true }

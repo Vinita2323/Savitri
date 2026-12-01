@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Bell, CheckCheck } from 'lucide-react';
 import employeePortalService from '../../../services/employeePortalService';
 import { Card, Empty, Notice, Spinner, btnGhost, fmtDateTime } from '../components/ui';
+import { EnableNotifications, PushTest } from '../components/PushWidgets';
 
 const changed = () => window.dispatchEvent(new Event('employee-notifications-changed'));
 
@@ -13,6 +14,10 @@ export default function PortalNotifications() {
 
   const load = useCallback(() => employeePortalService.notifications({ limit: 50 }).then(setData).catch((e) => setError(e.message)), []);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    window.addEventListener('employee-notifications-arrived', load);
+    return () => window.removeEventListener('employee-notifications-arrived', load);
+  }, [load]);
 
   const open = async (n) => {
     if (!n.isRead) {
@@ -30,7 +35,9 @@ export default function PortalNotifications() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-[22px] sm:text-2xl font-extrabold text-slate-900 m-0 leading-tight">Notifications</h1>
-          <p className="text-sm text-slate-500 mt-1 mb-0">Account, task, leave and attendance updates.</p>
+          <p className="text-sm text-slate-500 mt-1 mb-2">Account, task, leave and attendance updates.</p>
+          <EnableNotifications />
+          <PushTest />
         </div>
         {data?.unread > 0 && <button type="button" className={btnGhost} onClick={readAll}><CheckCheck className="w-4 h-4" /> Mark all read</button>}
       </div>

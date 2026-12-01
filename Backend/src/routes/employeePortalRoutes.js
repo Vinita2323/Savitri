@@ -39,7 +39,7 @@ import {
   markNotificationRead,
   markAllNotificationsRead,
 } from '../controllers/employeePortalController.js';
-import { myTodayStatus, myHistory, submitMySelfie, registerPushToken, removePushToken, selfieGate } from '../controllers/employeeSelfieController.js';
+import { myTodayStatus, myHistory, submitMySelfie, registerPushToken, removePushToken, sendTestPush, selfieGate } from '../controllers/employeeSelfieController.js';
 import { MAX_IMAGE_BYTES } from '../services/employeeSelfieService.js';
 
 const router = express.Router();
@@ -130,6 +130,7 @@ router.post('/selfie/login', simpleRateLimit({ windowMs: 60_000, max: 20 }), upl
 router.post('/selfie/submit', simpleRateLimit({ windowMs: 60_000, max: 20 }), uploadSelfiePhoto, submitMySelfie('PERIODIC'));
 router.post('/push-token', simpleRateLimit({ windowMs: 60_000, max: 30 }), registerPushToken);
 router.delete('/push-token', removePushToken);
+router.post('/push-test', simpleRateLimit({ windowMs: 60_000, max: 6 }), sendTestPush);
 
 // Salary: an employee only ever reads their own data (the controller never takes an employee id from the request)
 router.get('/salary', mySalaryH);

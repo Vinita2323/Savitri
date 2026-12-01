@@ -5,13 +5,13 @@ import Employee from '../models/Employee.model.js';
 import EmployeeSelfie from '../models/EmployeeSelfie.model.js';
 import EmployeeSelfieAlert from '../models/EmployeeSelfieAlert.model.js';
 import SchedulerState from '../models/SchedulerState.model.js';
+import EmployeePushLog from '../models/EmployeePushLog.model.js';
 import Holiday from '../models/Holiday.model.js';
 import LeaveRequest from '../models/LeaveRequest.model.js';
 import Attendance from '../models/Attendance.model.js';
 import { getRules, istDateString, istMidnight, parseHHmm, weekdayOfDateString, notifyEmployee, escapeRegex } from './employeeCore.js';
 import { getJwtSecret } from '../utils/jwtConfig.js';
 import { emitToRoom } from '../socket/socket.js';
-import { sendNotificationToEmployee } from '../utils/pushNotificationHelper.js';
 
 // ───────────────────────── configuration ─────────────────────────
 const MIN = 60 * 1000;
@@ -132,16 +132,26 @@ const MESSAGES = {
   SUBMITTED: (cfg, next) => ({ type: 'selfie_submitted', title: 'Selfie submitted', message: next ? `Thank you. Your next verification is due at ${fmtClock(next)}.` : 'Thank you. Your selfie has been recorded.', link: '/employee/selfie' }),
   OVERDUE: (cfg) => ({ type: 'selfie_overdue', title: 'Selfie verification overdue', message: 'Your selfie verification is overdue. Please upload your live selfie now.', link: CAPTURE_LINK }),
   MISSED: (cfg) => ({ type: 'selfie_missed', title: 'Selfie verification missed', message: 'You missed a selfie verification. It has been recorded and your admin has been notified.', link: CAPTURE_LINK }),
+  LOGIN_REMINDER: () => ({ type: 'selfie_login_required', title: 'Login selfie still pending', message: 'Your login selfie for today has not been submitted. Please take your live selfie now.', link: CAPTURE_LINK }),
 };
 
 const fmtClock = (d) => new Date(d).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' });
 
-/** In-app notification + push (FCM) so the reminder works with the app in the background. */
-const notifySelfie = async (empLike, kind, cfg, extra) => {
-  const m = MESSAGES[kind](cfg, extra);
+/**
+ * How long the push service may keep trying an unreachable phone. A reminder must not arrive after it stopped being
+ * true: "due" and "overdue" expire when the grace period ends.
+ */
+const pushTtlSeconds = (kind, row, now) => {
+  if (kind === 'SUBMITTED') return 10 * 60;
+  if (kind === 'MISSED' || kind === 'LOGIN_REMINDER') return 30 * 60;
+  return Math.max(60, Math.round((new Date(row.graceUntil).getTime() - now.getTime()) / 1000));
+};
+
+/** In-app notification + push (both from notifyEmployee) so the reminder works with the app in the background. */
+const notifySelfie = async (empLike, kind, cfg, { next, now = new Date() } = {}) => {
+  const m = MESSAGES[kind](cfg, next);
   const emp = { _id: empLike.employee || empLike._id, brandId: empLike.brandId };
-  await notifyEmployee(emp, { type: m.type, title: m.title, message: m.message, link: m.link, meta: { kind } });
-  await sendNotificationToEmployee(emp._id, { title: m.title, body: m.message, data: { link: m.link, type: m.type } }).catch(() => {});
+  await notifyEmployee(emp, { type: m.type, title: m.title, message: m.message, link: m.link, meta: { kind }, push: { ttlSeconds: pushTtlSeconds(kind, empLike, now) } });
 };
 
 const createAlert = async ({ type, row, message, dedupeKey }) => {
@@ -368,7 +378,7 @@ export const submitSelfie = async (emp, { type, buffer, claimedAt, deviceInfo = 
   }
 
   const next = await scheduleNext(emp, done, cfg, now);
-  notifySelfie({ employee: emp._id, brandId: emp.brandId }, 'SUBMITTED', cfg, next?.scheduledAt).catch(() => {});
+  notifySelfie({ employee: emp._id, brandId: emp.brandId }, 'SUBMITTED', cfg, { next: next?.scheduledAt, now }).catch(() => {});
   pingAdmins();
   return { selfie: shapeSelfie(done), nextDueAt: next ? next.scheduledAt : null };
 };
@@ -380,6 +390,8 @@ export const cancelPendingOnCheckout = async (emp, now = new Date()) => {
     { employee: emp._id, workDate, status: 'PENDING', sequence: { $gt: 0 } },
     { $set: { status: 'CANCELLED' }, $push: { history: { at: now, action: 'CANCELLED', note: 'employee checked out' } } }
   );
+  // a login selfie that is still missing is not reminded again while the employee stays checked out
+  await EmployeeSelfie.updateOne({ employee: emp._id, workDate, sequence: 0, status: { $ne: 'COMPLETED' } }, { $set: { checkedOutAt: now } });
   if (res.modifiedCount) pingAdmins();
   return res.modifiedCount;
 };
@@ -388,12 +400,66 @@ export const cancelPendingOnCheckout = async (emp, now = new Date()) => {
 const ENOUGH = 500;
 
 /**
+ * Re-checked at the moment of sending, because things change after a slot is created: the employee may have been
+ * deactivated, given leave, or the day declared a holiday. One instance per pass (it caches what it loads).
+ */
+const eligibilityChecker = () => {
+  const employees = new Map();
+  const configs = new Map();
+  const days = new Map();
+  const once = (map, key, load) => { if (!map.has(key)) map.set(key, load()); return map.get(key); };
+  return async (row) => {
+    const emp = await once(employees, String(row.employee), () => Employee.findById(row.employee).select('_id brandId registrationStatus employmentStatus').lean());
+    if (!emp || ['Pending', 'Rejected'].includes(emp.registrationStatus) || emp.employmentStatus !== 'Active') return false;
+    const brandId = emp.brandId || '';
+    const cfg = await once(configs, brandId, () => getSelfieConfig(brandId));
+    const ctx = await once(days, `${brandId}|${row.workDate}`, () => loadDayContext(brandId, row.workDate));
+    return dayRequirement(emp, row.workDate, cfg, ctx).required;
+  };
+};
+
+/**
+ * A missed LOGIN selfie: no periodic verification can start without it, so it is reminded again every interval until
+ * it is sent or the working day ends. These are reminders only: no extra "missed" record and no extra admin alert.
+ */
+const remindMissedLogins = async (workDate, now, isEligible) => {
+  let sent = 0;
+  const rows = await EmployeeSelfie.find({ workDate, sequence: 0, status: 'MISSED', missedAt: { $ne: null } });
+  for (const r of rows) {
+    // eslint-disable-next-line no-await-in-loop
+    const cfg = await getSelfieConfig(r.brandId);
+    // counted from the miss, so the times never drift
+    const count = Math.floor((now.getTime() - r.missedAt.getTime()) / (cfg.intervalMinutes * MIN));
+    if (count < 1 || count <= (r.repeatReminderCount || 0)) continue;
+    if (now > shiftWindow(workDate, cfg.rules).end) continue;
+    // eslint-disable-next-line no-await-in-loop
+    if (!(await isEligible(r))) continue;
+    if (r.checkedOutAt) {
+      // eslint-disable-next-line no-await-in-loop
+      const att = await Attendance.findOne({ employee: r.employee, dateString: workDate }).select('sessions').lean();
+      if (!att?.sessions?.some((x) => !x.logoutAt)) continue;
+    }
+    // atomic claim: one reminder per interval, also with overlapping passes or several server instances
+    // eslint-disable-next-line no-await-in-loop
+    const claimed = await EmployeeSelfie.findOneAndUpdate(
+      { _id: r._id, status: 'MISSED', repeatReminderCount: { $not: { $gte: count } } },
+      { $set: { repeatReminderCount: count, repeatRemindedAt: now }, $push: { history: { at: now, action: 'REMINDED', note: `login selfie reminder ${count}` } } }
+    );
+    if (!claimed) continue;
+    // eslint-disable-next-line no-await-in-loop
+    await notifySelfie(r, 'LOGIN_REMINDER', cfg, { now });
+    sent += 1;
+  }
+  return sent;
+};
+
+/**
  * One pass of the background job (runs every minute inside the server; safe to run on several instances).
  * Every state change is an atomic "claim", so reminders / misses / alerts happen exactly once even if two
  * passes overlap or the server restarts mid-way. All state is in MongoDB, nothing lives in memory.
  */
 export const runSelfieSweep = async ({ now = new Date() } = {}) => {
-  const out = { loginSlots: 0, due: 0, overdue: 0, missed: 0, alerts: 0, outageExtended: 0, purged: 0 };
+  const out = { loginSlots: 0, due: 0, overdue: 0, missed: 0, reminders: 0, alerts: 0, outageExtended: 0, purged: 0 };
 
   // 0) heartbeat: if the server was down, deadlines that fell inside the outage are extended instead of counted against employees
   const state = await SchedulerState.findOneAndUpdate({ key: 'selfie' }, { $set: { lastRunAt: now } }, { upsert: true, returnDocument: 'before' });
@@ -431,36 +497,46 @@ export const runSelfieSweep = async ({ now = new Date() } = {}) => {
     }
   }
 
-  // 2) "due" reminders (the LOGIN one is the "login selfie required" notification)
-  const dueRows = await EmployeeSelfie.find({ status: 'PENDING', scheduledAt: { $lte: now }, dueNotifiedAt: null }).limit(ENOUGH);
+  const isEligible = eligibilityChecker();
+
+  // 2) "due" reminders (the LOGIN one is the "login selfie required" notification). One whose grace is already over is
+  //    left to step 4, so the employee gets "missed" only, not three messages at once.
+  const dueRows = await EmployeeSelfie.find({ status: 'PENDING', workDate, scheduledAt: { $lte: now }, graceUntil: { $gt: now }, dueNotifiedAt: null }).sort({ scheduledAt: -1 }).limit(ENOUGH);
   for (const r of dueRows) {
+    // eslint-disable-next-line no-await-in-loop
+    if (!(await isEligible(r))) continue;
     // eslint-disable-next-line no-await-in-loop
     const claimed = await EmployeeSelfie.findOneAndUpdate({ _id: r._id, status: 'PENDING', dueNotifiedAt: null }, { $set: { dueNotifiedAt: now } });
     if (!claimed) continue;
     // eslint-disable-next-line no-await-in-loop
     const cfg = await getSelfieConfig(r.brandId);
     // eslint-disable-next-line no-await-in-loop
-    await notifySelfie(r, r.verificationType === 'LOGIN' ? 'LOGIN_REQUIRED' : 'DUE', cfg);
+    await notifySelfie(r, r.verificationType === 'LOGIN' ? 'LOGIN_REQUIRED' : 'DUE', cfg, { now });
     out.due += 1;
   }
 
   // 3) "overdue" reminder, halfway through the grace period
   const overdueRows = await EmployeeSelfie.find({
-    status: 'PENDING', overdueNotifiedAt: null, dueNotifiedAt: { $ne: null },
+    status: 'PENDING', workDate, graceUntil: { $gt: now }, overdueNotifiedAt: null, dueNotifiedAt: { $ne: null },
     $expr: { $lte: [{ $add: ['$scheduledAt', { $divide: [{ $subtract: ['$graceUntil', '$scheduledAt'] }, 2] }] }, now] },
   }).limit(ENOUGH);
   for (const r of overdueRows) {
     // eslint-disable-next-line no-await-in-loop
+    if (!(await isEligible(r))) continue;
+    // eslint-disable-next-line no-await-in-loop
     const claimed = await EmployeeSelfie.findOneAndUpdate({ _id: r._id, status: 'PENDING', overdueNotifiedAt: null }, { $set: { overdueNotifiedAt: now } });
     if (!claimed) continue;
     // eslint-disable-next-line no-await-in-loop
-    await notifySelfie(r, 'OVERDUE', await getSelfieConfig(r.brandId));
+    await notifySelfie(r, 'OVERDUE', await getSelfieConfig(r.brandId), { now });
     out.overdue += 1;
   }
 
   // 4) missed: the grace period is over
   const lateRows = await EmployeeSelfie.find({ status: 'PENDING', graceUntil: { $lte: now } }).limit(ENOUGH);
   for (const r of lateRows) {
+    // someone no longer required to verify is not marked missed; the slot is closed when the day ends
+    // eslint-disable-next-line no-await-in-loop
+    if (!(await isEligible(r))) continue;
     // eslint-disable-next-line no-await-in-loop
     const claimed = await EmployeeSelfie.findOneAndUpdate(
       { _id: r._id, status: 'PENDING', graceUntil: { $lte: now } },
@@ -472,7 +548,7 @@ export const runSelfieSweep = async ({ now = new Date() } = {}) => {
     // eslint-disable-next-line no-await-in-loop
     const cfg = await getSelfieConfig(claimed.brandId);
     // eslint-disable-next-line no-await-in-loop
-    await notifySelfie(claimed, 'MISSED', cfg);
+    await notifySelfie(claimed, 'MISSED', cfg, { now });
     const isLogin = claimed.verificationType === 'LOGIN';
     // eslint-disable-next-line no-await-in-loop
     const raised = await createAlert({
@@ -493,6 +569,9 @@ export const runSelfieSweep = async ({ now = new Date() } = {}) => {
     }
   }
   if (out.missed) pingAdmins();
+
+  // 4b) login selfie still missing: remind again every interval
+  out.reminders = await remindMissedLogins(workDate, now, isEligible);
 
   // 5) end of a day: requests that were never answered or closed
   await EmployeeSelfie.updateMany(
@@ -533,7 +612,7 @@ const STATUS_GROUPS = { COMPLETED: ['COMPLETED'], PENDING: ['PENDING', 'DUE_SOON
 export const getAdminOverview = async ({ scope, date, search, department, status, page = 1, limit = 20 }, now = new Date()) => {
   const today = istDateString(now);
   const workDate = /^\d{4}-\d{2}-\d{2}$/.test(String(date || '')) ? date : today;
-  const emps = await Employee.find(scopedEmployeeFilter(scope, { search, department })).select('_id employeeId fullName brandId department designation avatar').sort({ fullName: 1 }).limit(3000).lean();
+  const emps = await Employee.find(scopedEmployeeFilter(scope, { search, department })).select('_id employeeId fullName brandId department designation avatar +fcmTokens').sort({ fullName: 1 }).limit(3000).lean();
   const ids = emps.map((e) => e._id);
   const rows = await EmployeeSelfie.find({ employee: { $in: ids }, workDate }).sort({ sequence: 1 });
   const byEmp = new Map();
@@ -565,6 +644,7 @@ export const getAdminOverview = async ({ scope, date, search, department, status
       totalSelfies: done.length,
       missed: mine.filter((r) => r.missedAt).length,
       currentStatus: current,
+      pushDevices: e.fcmTokens?.length || 0,
       required: req.required,
       notRequiredReason: req.required ? null : req.reason,
     });
@@ -587,7 +667,7 @@ export const getAdminOverview = async ({ scope, date, search, department, status
 };
 
 export const getAdminEmployeeDetail = async ({ scope, employeeObjectId, from, to }, now = new Date()) => {
-  const emp = await Employee.findById(employeeObjectId).select('_id employeeId fullName email phone brandId brandName department designation avatar employmentStatus joiningDate shift registrationStatus').lean();
+  const emp = await Employee.findById(employeeObjectId).select('_id employeeId fullName email phone brandId brandName department designation avatar employmentStatus joiningDate shift registrationStatus +fcmTokens').lean();
   if (!emp || (scope && !scope.isAll && emp.brandId !== scope.brandId)) return null;
   const today = istDateString(now);
   const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ''));
@@ -609,7 +689,9 @@ export const getAdminEmployeeDetail = async ({ scope, employeeObjectId, from, to
   }));
   const allMissed = await EmployeeSelfie.find({ employee: emp._id, missedAt: { $ne: null } }).sort({ workDate: -1, sequence: -1 }).limit(100);
   const missedTotal = await EmployeeSelfie.countDocuments({ employee: emp._id, missedAt: { $ne: null } });
+  const pushLog = await EmployeePushLog.find({ employee: emp._id }).sort({ createdAt: -1 }).limit(20).select('-_id type title status devices accepted failed removed attempts errorCodes createdAt').lean();
   return {
+    pushDevices: emp.fcmTokens?.length || 0, pushLog,
     employee: { id: String(emp._id), employeeId: emp.employeeId, name: emp.fullName, email: emp.email, phone: emp.phone, brandId: emp.brandId, brandName: emp.brandName, department: emp.department, designation: emp.designation, avatar: emp.avatar || '', employmentStatus: emp.employmentStatus, joiningDate: emp.joiningDate },
     from: dFrom, to: dTo, today, days: dayList,
     missedHistory: allMissed.map((r) => shapeSelfie(r, { image: false })), missedTotal,

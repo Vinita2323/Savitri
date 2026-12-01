@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from 'react';
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import React from 'react';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Bell, CalendarCheck, CalendarDays, Camera, CheckSquare, Clock, LayoutDashboard, LogOut, User, Wallet } from 'lucide-react';
 import { useEmployeeAuth } from '../context/EmployeeAuthContext';
-import employeePortalService from '../../../services/employeePortalService';
+import useEmployeeNotifications from '../hooks/useEmployeeNotifications';
+import { PushPrompt } from '../components/PushWidgets';
 import { SelfieProvider, useSelfie } from '../context/SelfieContext';
 import { SelfieChecking, SelfieGate, SelfieReminderBanner } from '../components/SelfieWidgets';
 
@@ -38,29 +39,12 @@ export default function EmployeeLayout() {
 function EmployeeLayoutInner() {
   const { employee, logout } = useEmployeeAuth();
   const navigate = useNavigate();
-  const [unread, setUnread] = useState(0);
+  const { pathname } = useLocation();
+  const unread = useEmployeeNotifications(employee?._id || employee?.id || employee?.employeeId);
   const { status: selfieStatus, loaded: selfieLoaded, error: selfieError, refresh: refreshSelfie, needsAction } = useSelfie();
   // The app stays closed until today's login selfie exists (or the server says none is needed)
   const gateOpen = selfieLoaded && selfieStatus?.required && selfieStatus?.loginRequired;
   const checking = !selfieLoaded || (selfieError && !selfieStatus);
-
-  useEffect(() => {
-    let alive = true;
-    const load = () =>
-      employeePortalService
-        .notifications({ limit: 1 })
-        .then((d) => alive && setUnread(d.unread || 0))
-        .catch(() => {});
-    load();
-    const t = setInterval(load, 60000);
-    const onChange = () => load();
-    window.addEventListener('employee-notifications-changed', onChange);
-    return () => {
-      alive = false;
-      clearInterval(t);
-      window.removeEventListener('employee-notifications-changed', onChange);
-    };
-  }, []);
 
   const handleLogout = async () => {
     await logout();
@@ -139,6 +123,7 @@ function EmployeeLayoutInner() {
         <main className="flex-1 w-full max-w-6xl mx-auto px-4 pt-4 sm:p-6 pb-[calc(4.75rem+env(safe-area-inset-bottom,0px))] lg:pb-6">
           {!checking && !gateOpen && (
             <>
+              {pathname !== '/employee/notifications' && <PushPrompt />}
               <SelfieReminderBanner />
               <Outlet />
             </>

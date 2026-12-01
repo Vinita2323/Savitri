@@ -60,7 +60,7 @@ try {
 /**
  * Send push notification to multiple tokens (SOP Standard)
  * @param {string[]} tokens Array of FCM device tokens
- * @param {object} payload { title, body, data, icon }
+ * @param {object} payload { title, body, data, icon, dataOnly, ttlSeconds }
  */
 export async function sendPushNotification(tokens, payload) {
   try {
@@ -88,18 +88,22 @@ export async function sendPushNotification(tokens, payload) {
     }
 
     const message = {
-      notification: {
-        title: payload.title || 'Savitri Notification',
-        body: payload.body || '',
-      },
       data: payload.data ? Object.fromEntries(
         Object.entries(payload.data).map(([k, v]) => [k, String(v)])
       ) : {},
       tokens: validTokens,
     };
 
-    if (payload.icon) {
-      message.notification.imageUrl = payload.icon;
+    if (payload.dataOnly) {
+      // the receiving service worker builds the notification; ask for prompt delivery to sleeping phones
+      message.webpush = { headers: { Urgency: 'high' } };
+      if (Number.isFinite(payload.ttlSeconds)) message.webpush.headers.TTL = String(Math.max(0, Math.round(payload.ttlSeconds)));
+    } else {
+      message.notification = {
+        title: payload.title || 'Savitri Notification',
+        body: payload.body || '',
+      };
+      if (payload.icon) message.notification.imageUrl = payload.icon;
     }
 
     const response = await messagingInstance.sendEachForMulticast(message);

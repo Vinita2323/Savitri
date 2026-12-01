@@ -16,7 +16,14 @@ export default function EmployeeLogin() {
   const justRegistered = location.state?.registered;
   const passwordReset = location.state?.passwordReset;
 
-  if (!checking && isAuthenticated) return <Navigate to="/employee/dashboard" replace />;
+  // The page that sent the employee here (for example a tapped selfie reminder), else the dashboard. This redirect also
+  // runs right after signing in, so it must agree with the navigate() below; the protected routes clear the stored value.
+  const destination = () => {
+    const back = sessionStorage.getItem('savitri_employee_auth_expired_redirect');
+    return back && back.startsWith('/employee/') && !back.startsWith('/employee/login') ? back : '/employee/dashboard';
+  };
+
+  if (!checking && isAuthenticated) return <Navigate to={destination()} replace />;
 
   const submit = async (e) => {
     e.preventDefault();
@@ -28,9 +35,7 @@ export default function EmployeeLogin() {
     setBusy(true);
     try {
       await login(identifier.trim(), password);
-      const back = sessionStorage.getItem('savitri_employee_auth_expired_redirect');
-      sessionStorage.removeItem('savitri_employee_auth_expired_redirect');
-      navigate(back && back.startsWith('/employee/') ? back : '/employee/dashboard', { replace: true });
+      navigate(destination(), { replace: true });
     } catch (err) {
       setError(err.message);
     } finally {

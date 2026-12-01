@@ -116,6 +116,8 @@ export const employeePortalService = {
     );
   },
   registerPush: (token) => unwrap(API.post(`${P}/push-token`, { token }), 'Could not turn on reminders'),
+  removePush: (token) => unwrap(API.delete(`${P}/push-token`, { data: { token }, timeout: 8000 })),
+  testPush: (delaySeconds = 0) => unwrap(API.post(`${P}/push-test`, { delaySeconds }), 'Could not send the test'),
 
   /** ID proof (image or PDF) at registration, through the same public upload used by seller/captain registration. */
   uploadIdProof: async (file) => {
