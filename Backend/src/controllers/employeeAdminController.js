@@ -105,6 +105,10 @@ export const getOverview = async (req, res) => {
     const expected = await Employee.countDocuments(live);
     const accounted = att.length;
     const absentToday = working && pastGrace ? Math.max(0, expected - accounted) : 0;
+    // brand names come from the Brand record — the copy on employees can be stale after a rename
+    const brandNames = brandRows.length
+      ? new Map((await Brand.find({ brandId: { $in: brandRows.map((r) => r._id) } }).select('brandId name').lean()).map((b) => [b.brandId, b.name]))
+      : new Map();
     const t = Object.fromEntries(tasksByStatus.map((r) => [r._id, r.n]));
     const tasksTotal = Object.values(t).reduce((a, b) => a + b, 0);
 
@@ -125,7 +129,7 @@ export const getOverview = async (req, res) => {
         tasksPending: tasksTotal - (t.Completed || 0) - (t.Rejected || 0),
         tasksUnderReview: t['Submitted for Review'] || 0,
         tasksOverdue: overdue,
-        brandStats: brandRows.map((r) => ({ brandId: r._id, name: r.name || r._id, total: r.total, active: r.active })),
+        brandStats: brandRows.map((r) => ({ brandId: r._id, name: brandNames.get(r._id) || r.name || r._id, total: r.total, active: r.active })),
         isWorkingDay: working,
         date: today,
       },

@@ -7,6 +7,7 @@ import { ensureBaselineBrands, canAccessAllBrands, isBrandAuthorizedForUser } fr
 import { findEligibleBrands, countMisconfiguredBrands, listRegistrationCities, parseLatLng } from '../utils/brandEligibility.js';
 import { normalizeCity } from '../utils/cityNormalization.js';
 import { revokeBrandAccess } from '../services/adminBrandAccessService.js';
+import { syncBrandNameCopies } from '../services/brandNameSync.js';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE_REGEX = /^[6-9]\d{9}$/;
@@ -434,6 +435,11 @@ export const updateBrand = async (req, res, next) => {
     if (updated && String(updated.city || '') !== String(existing.city || '')) {
       const key = normalizeCity(updated.city) || String(updated.city || '').toLowerCase();
       await Admin.updateMany({ adminType: 'CITY_ADMIN', brandId: existing.brandId }, { $set: { city: updated.city || undefined, cityId: key || undefined } }).catch(() => {});
+    }
+
+    // employees and tasks keep a copy of the brand name for display; rename it with the brand (name only, nothing else changes)
+    if (updated && updated.name && updated.name !== existing.name) {
+      await syncBrandNameCopies(existing.brandId, updated.name).catch((e) => console.error('Brand name sync failed:', e?.message));
     }
 
     res.status(200).json({
