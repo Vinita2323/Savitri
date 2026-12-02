@@ -1,4 +1,5 @@
 import express from 'express';
+import { requireBrandForWrite } from '../utils/restrictedAdmin.js';
 import { protect } from '../middleware/authMiddleware.js';
 import {
   getEmployees,
@@ -62,8 +63,8 @@ router.post('/attendance/manual', correctAttendance);
 
 // 3. Task Management
 router.get('/tasks/all', getTasks);
-router.post('/tasks', createTask);
-router.post('/tasks/bulk', createTasksBulk);
+router.post('/tasks', requireBrandForWrite, createTask);
+router.post('/tasks/bulk', requireBrandForWrite, createTasksBulk);
 router.patch('/tasks/:id/status', updateTaskStatus);
 router.put('/tasks/:id', updateTask);
 router.post('/tasks/:id/comments', addTaskComment);
@@ -75,15 +76,15 @@ router.patch('/leaves/:id/review', reviewLeaveRequest);
 
 // 5. Shifts & Holidays
 router.get('/shifts', getShifts);
-router.post('/shifts', createShift);
+router.post('/shifts', requireBrandForWrite, createShift);
 router.get('/holidays', getHolidays);
-router.post('/holidays', createHoliday);
+router.post('/holidays', requireBrandForWrite, createHoliday);
 
 // 6. Employee CRUD
 router.get('/', getEmployees);
 router.get('/:id', getEmployeeById);
-router.post('/', createEmployee);
-router.put('/:id', updateEmployee);
+router.post('/', requireBrandForWrite, createEmployee);
+router.put('/:id', requireBrandForWrite, updateEmployee);
 router.patch('/:id/status', toggleEmployeeStatus);
 
 export default router;

@@ -16,3 +16,6 @@ export const setAdminBrand = (brandId) => {
 };
 
 export const ADMIN_BRAND_CHECK_EVENT = 'savitri-admin-brand-check';
+
+/** Fired when the server refuses a create/edit because "All Brands" (the combined view) is selected. */
+export const ADMIN_BRAND_REQUIRED_EVENT = 'savitri-admin-brand-required';

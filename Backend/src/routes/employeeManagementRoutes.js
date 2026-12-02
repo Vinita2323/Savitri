@@ -1,4 +1,5 @@
 import express from 'express';
+import { requireBrandForWrite } from '../utils/restrictedAdmin.js';
 import { protect } from '../middleware/authMiddleware.js';
 import { resolveBrandScope } from '../middleware/scopeMiddleware.js';
 import {
@@ -78,15 +79,15 @@ router.post('/employees/:id/brand-change', superOnly, changeBrandOfEmployee);
 router.put('/employees/:id/department', assignEmployeeDepartment);
 
 router.get('/departments', listDepartments);
-router.post('/departments', createDepartment);
-router.put('/departments/:id', updateDepartment);
+router.post('/departments', requireBrandForWrite, createDepartment);
+router.put('/departments/:id', requireBrandForWrite, updateDepartment);
 router.delete('/departments/:id', deleteDepartment);
 
 router.get('/attendance-rules', getAttendanceRules);
-router.put('/attendance-rules', saveAttendanceRules);
+router.put('/attendance-rules', requireBrandForWrite, saveAttendanceRules);
 
 router.get('/attendance-automation', getAutomation);
-router.put('/attendance-automation', saveAutomation);
+router.put('/attendance-automation', requireBrandForWrite, saveAutomation);
 router.get('/overtime/records', overtimeRecords);
 router.get('/overtime/permissions', listPermissions);
 router.post('/overtime/permissions', grantPermission);

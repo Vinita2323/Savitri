@@ -1,4 +1,5 @@
 import express from 'express';
+import { requireBrandForWrite } from '../utils/restrictedAdmin.js';
 import { protect } from '../middleware/authMiddleware.js';
 import { resolveBrandScope } from '../middleware/scopeMiddleware.js';
 import * as c from '../controllers/payrollController.js';
@@ -24,14 +25,14 @@ router.get('/next-period', c.suggestPeriodH);
 
 router.get('/salary', c.listSalaryH);
 router.get('/salary/:employeeId', c.getSalaryH);
-router.put('/salary/:employeeId', c.saveSalaryH);
+router.put('/salary/:employeeId', requireBrandForWrite, c.saveSalaryH);
 
 router.get('/adjustments', c.listAdjustmentsH);
-router.post('/adjustments', c.createAdjustmentH);
+router.post('/adjustments', requireBrandForWrite, c.createAdjustmentH);
 router.post('/adjustments/:id/cancel', c.cancelAdjustmentH);
 
 router.post('/payrolls/preview', c.previewH);
-router.post('/payrolls/generate', c.generateH);
+router.post('/payrolls/generate', requireBrandForWrite, c.generateH);
 router.get('/payrolls', c.listPayrollsH);
 router.get('/payrolls/:id', c.getPayrollH);
 router.post('/payrolls/:id/recalculate', c.recalcH);

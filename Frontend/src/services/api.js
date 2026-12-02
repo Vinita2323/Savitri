@@ -1,4 +1,4 @@
-import { getAdminBrand, ADMIN_BRAND_CHECK_EVENT } from '../utils/adminBrand';
+import { getAdminBrand, ADMIN_BRAND_CHECK_EVENT, ADMIN_BRAND_REQUIRED_EVENT } from '../utils/adminBrand';
 import axios from 'axios';
 
 export const getBaseApiUrl = () => {
@@ -166,6 +166,10 @@ API.interceptors.response.use(
     // the selected brand or a permission may have been taken away: let the Admin panel load what is still allowed
     if (error.response?.status === 403 && ['BRAND_FORBIDDEN', 'NO_BRANDS', 'PERMISSION_DENIED'].includes(error.response?.data?.code) && typeof window !== 'undefined' && window.location.pathname.startsWith('/admin')) {
       window.dispatchEvent(new CustomEvent(ADMIN_BRAND_CHECK_EVENT));
+    }
+    // "All Brands" is a combined, read-only view: tell the admin to pick a brand instead of leaving a bare error
+    if (error.response?.status === 400 && error.response?.data?.code === 'BRAND_SELECTION_REQUIRED' && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(ADMIN_BRAND_REQUIRED_EVENT, { detail: error.response.data.message }));
     }
     // A Super Admin page that was answered with a non-Super-Admin login (for example a City Admin login left in this browser
     // after the Super Admin session ended): send the person to the Super Admin login instead of showing a confusing error

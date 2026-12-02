@@ -1,4 +1,4 @@
-import { markRestrictedAdmin } from '../utils/restrictedAdmin.js';
+import { markRestrictedAdmin, requireBrandForWrite } from '../utils/restrictedAdmin.js';
 import { posBrandGuard } from '../middleware/posBrandGuard.js';
 import express from 'express';
 import { protect } from '../middleware/authMiddleware.js';
@@ -32,18 +32,18 @@ router.get('/products', getPosProducts);
 
 // Customer management
 router.get('/customers', searchPosCustomers);
-router.post('/customers', createPosCustomer);
+router.post('/customers', requireBrandForWrite, createPosCustomer);
 
 // Server-side calculation & validation
 router.post('/calculate', calculatePosBill);
 
 // Transactions
-router.post('/counter-sale', completeCounterSale);
-router.post('/delivery-order', createPosDeliveryOrder);
+router.post('/counter-sale', requireBrandForWrite, completeCounterSale);
+router.post('/delivery-order', requireBrandForWrite, createPosDeliveryOrder);
 
 // Held Bills & Drafts
 router.get('/hold', getHeldBills);
-router.post('/hold', saveHeldBill);
+router.post('/hold', requireBrandForWrite, saveHeldBill);
 router.delete('/hold/:id', deleteHeldBill);
 
 // Reports & Audit History

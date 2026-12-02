@@ -1,4 +1,4 @@
-import { markRestrictedAdmin } from '../utils/restrictedAdmin.js';
+import { markRestrictedAdmin, requireBrandForWrite } from '../utils/restrictedAdmin.js';
 import express from 'express';
 import { protect } from '../middleware/authMiddleware.js';
 import {
@@ -33,9 +33,9 @@ router.get('/products', getProductsHandler);
 
 // Core CRUD
 router.get('/', getProformaInvoices);
-router.post('/', createProformaInvoice);
+router.post('/', requireBrandForWrite, createProformaInvoice);
 router.get('/:id', getProformaInvoiceById);
-router.put('/:id', updateProformaInvoice);
+router.put('/:id', requireBrandForWrite, updateProformaInvoice);
 
 // Workflow Actions
 router.post('/:id/send-email', sendProformaEmailHandler);

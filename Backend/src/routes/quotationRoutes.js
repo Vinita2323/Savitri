@@ -4,6 +4,7 @@
  * ('/requests' and '/send-email' are declared before '/:ref' so they are not captured by it.)
  */
 import express from 'express';
+import { requireBrandForWrite } from '../utils/restrictedAdmin.js';
 import { protect } from '../middleware/authMiddleware.js';
 import { resolveBrandScope } from '../middleware/scopeMiddleware.js';
 import {
@@ -36,9 +37,9 @@ router.patch('/requests/:ref/status', setRequestStatus);
 router.post('/requests/:ref/reject', rejectRequest);
 
 router.get('/', listQuotations);
-router.post('/', createQuotation);
+router.post('/', requireBrandForWrite, createQuotation);
 router.get('/:ref', getQuotation);
-router.put('/:ref', updateQuotation);
+router.put('/:ref', requireBrandForWrite, updateQuotation);
 router.delete('/:ref', deleteQuotation);
 router.patch('/:ref/status', setQuotationStatus);
 router.post('/:ref/ready', markReady);

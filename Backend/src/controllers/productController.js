@@ -1,4 +1,6 @@
 import mongoose from 'mongoose';
+import { requestedBrand } from '../utils/restrictedAdmin.js';
+import { findBrandByParam } from '../middleware/scopeMiddleware.js';
 import Product from '../models/Product.model.js';
 import Seller from '../models/Seller.model.js';
 import Admin from '../models/Admin.model.js';
@@ -282,7 +284,14 @@ const limitedBrandIds = async (req) => {
   const me = await Admin.findById(req.user.id).select('authorizedBrands brandAccess adminType').lean();
   if (isStrictAdmin(me)) return assignedBrandIds(me); // strict: an empty list shows nothing
   const list = me?.authorizedBrands;
-  return Array.isArray(list) && list.length > 0 && !list.includes('*') ? list : null;
+  if (Array.isArray(list) && list.length > 0 && !list.includes('*')) return list;
+  // an all-brand admin who picked one brand in the header sees that brand only ("All Brands" = no limit)
+  const picked = requestedBrand(req);
+  if (picked && String(req.user?.role || '') === 'admin') {
+    const brand = await findBrandByParam(picked);
+    return brand ? [brand.brandId] : [];
+  }
+  return null;
 };
 
 // @desc    Get all products

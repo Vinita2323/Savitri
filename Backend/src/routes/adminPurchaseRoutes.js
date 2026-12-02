@@ -1,6 +1,6 @@
 import mongoose from 'mongoose';
 import AdminPurchase from '../models/AdminPurchase.model.js';
-import { markRestrictedAdmin } from '../utils/restrictedAdmin.js';
+import { markRestrictedAdmin, requireBrandForWrite } from '../utils/restrictedAdmin.js';
 import { isBrandAuthorizedForUser } from '../middleware/scopeMiddleware.js';
 import express from 'express';
 import { protect } from '../middleware/authMiddleware.js';
@@ -29,7 +29,7 @@ router.use(async (req, res, next) => { try { await c.ensurePurchaseIndexes(); ne
 // My store (the signed-in admin's own purchases)
 router.get('/dashboard', c.adminPurchaseDashboard);
 router.get('/products', c.listEligibleProducts);
-router.post('/products', simpleRateLimit({ windowMs: 60_000, max: 30 }), c.quickAddProduct);
+router.post('/products', requireBrandForWrite, simpleRateLimit({ windowMs: 60_000, max: 30 }), c.quickAddProduct);
 router.get('/stock-updates', c.listStockUpdates);
 router.get('/suppliers', c.listMySuppliers); // before '/:id'
 router.post('/invoice', simpleRateLimit({ windowMs: 60_000, max: 60 }), c.invoiceUploadMiddleware, c.uploadInvoice);
@@ -46,7 +46,7 @@ router.get('/all', c.superListAdminPurchases);
 router.get('/all/:id', c.superGetAdminPurchase);
 
 router.get('/', c.listMyAdminPurchases);
-router.post('/', simpleRateLimit({ windowMs: 60_000, max: 60 }), c.createAdminPurchase);
+router.post('/', requireBrandForWrite, simpleRateLimit({ windowMs: 60_000, max: 60 }), c.createAdminPurchase);
 router.get('/:id', ownBrandPurchase, c.getAdminPurchase);
 router.put('/:id/cancel', simpleRateLimit({ windowMs: 60_000, max: 60 }), ownBrandPurchase, c.cancelAdminPurchase);
 router.get('/:id/invoice', ownBrandPurchase, c.downloadInvoice);

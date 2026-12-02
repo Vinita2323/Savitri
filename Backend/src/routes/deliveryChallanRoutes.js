@@ -1,4 +1,4 @@
-import { markRestrictedAdmin } from '../utils/restrictedAdmin.js';
+import { markRestrictedAdmin, requireBrandForWrite } from '../utils/restrictedAdmin.js';
 import express from 'express';
 import { protect } from '../middleware/authMiddleware.js';
 import {
@@ -31,9 +31,9 @@ router.get('/orders/:orderId/dispatch-summary', getOrderDispatchSummary);
 
 // Primary CRUD & Listing endpoints
 router.get('/', getDeliveryChallans);
-router.post('/', createDeliveryChallan);
+router.post('/', requireBrandForWrite, createDeliveryChallan);
 router.get('/:id', getDeliveryChallanById);
-router.put('/:id', updateDeliveryChallan);
+router.put('/:id', requireBrandForWrite, updateDeliveryChallan);
 
 // State transitions & Workflow endpoints
 router.post('/:id/finalize', finalizeDeliveryChallan);

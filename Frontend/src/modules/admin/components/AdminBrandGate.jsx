@@ -4,10 +4,10 @@ import { Building2 } from 'lucide-react';
 import API from '../../../services/api';
 import { authService } from '../../../services/authService';
 import { useAuth } from '../../../context/AuthContext';
-import { getAdminBrand, setAdminBrand, ADMIN_BRAND_CHECK_EVENT } from '../../../utils/adminBrand';
+import { getAdminBrand, setAdminBrand, ADMIN_BRAND_CHECK_EVENT, ADMIN_BRAND_REQUIRED_EVENT } from '../../../utils/adminBrand';
 import { setAdminPermissions, resetAdminPermissions, hiddenControlsCss } from '../../../utils/adminPermissions';
 
-const AdminBrandContext = createContext({ restricted: false, brands: [], selected: '' });
+const AdminBrandContext = createContext({ restricted: false, canViewAll: false, brands: [], selected: '' });
 
 /**
  * Wraps the Admin panel. For an admin limited to some brands it makes sure one of THEIR brands is selected before any page
@@ -25,10 +25,23 @@ export const AdminBrandGate = ({ children }) => {
     busy.current = true;
     try {
       const { data } = await API.get('/admin/my-brands');
+      if (!data?.restricted && data?.canViewAll) {
+        // an admin who may see every brand: "All Brands (combined)" until one brand is picked in the header (kept per browser tab)
+        const brands = data.brands || [];
+        const stored = getAdminBrand();
+        const selected = brands.some((b) => b.brandId === stored) ? stored : '';
+        setAdminBrand(selected);
+        resetAdminPermissions();
+        const signature = JSON.stringify([selected, 'all']);
+        if (shown.current && shown.current !== signature) { window.location.reload(); return; }
+        shown.current = signature;
+        setState({ loading: false, restricted: false, canViewAll: true, brands, selected });
+        return;
+      }
       if (!data?.restricted) {
         setAdminBrand('');
         resetAdminPermissions();
-        setState({ loading: false, restricted: false, brands: [], selected: '' });
+        setState({ loading: false, restricted: false, canViewAll: false, brands: [], selected: '' });
         return;
       }
       const brands = data.brands || [];
@@ -61,6 +74,14 @@ export const AdminBrandGate = ({ children }) => {
     return () => { window.removeEventListener(ADMIN_BRAND_CHECK_EVENT, load); window.removeEventListener('focus', load); };
   }, [load]);
 
+  const [notice, setNotice] = useState('');
+  useEffect(() => {
+    let timer;
+    const onRequired = (e) => { setNotice(e.detail || 'Select a brand first.'); clearTimeout(timer); timer = setTimeout(() => setNotice(''), 7000); };
+    window.addEventListener(ADMIN_BRAND_REQUIRED_EVENT, onRequired);
+    return () => { window.removeEventListener(ADMIN_BRAND_REQUIRED_EVENT, onRequired); clearTimeout(timer); };
+  }, []);
+
   if (state.loading) return <div className="min-h-screen flex items-center justify-center text-sm text-slate-500" data-testid="admin-brand-loading">Loading your panel…</div>;
 
   if (state.restricted && state.brands.length === 0) {
@@ -83,14 +104,21 @@ export const AdminBrandGate = ({ children }) => {
     <AdminBrandContext.Provider value={state}>
       {state.css ? <style data-testid="admin-permission-css">{state.css}</style> : null}
       {children}
+      {notice ? (
+        <div role="alert" data-testid="admin-brand-required" className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[100] max-w-[92vw] w-[420px] flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900 shadow-lg">
+          <Building2 size={18} className="mt-0.5 shrink-0" />
+          <span className="flex-1">{notice}</span>
+          <button type="button" aria-label="Close" onClick={() => setNotice('')} className="border-0 bg-transparent text-amber-900 cursor-pointer font-bold">×</button>
+        </div>
+      ) : null}
     </AdminBrandContext.Provider>
   );
 };
 
 /** Header control: which of the admin's brands the panel is showing. Hidden for admins who are not limited to brands. */
 export const AdminBrandSwitcher = () => {
-  const { restricted, brands, selected } = useContext(AdminBrandContext);
-  if (!restricted) return null;
+  const { restricted, canViewAll, brands, selected } = useContext(AdminBrandContext);
+  if (!restricted && !canViewAll) return null;
   return (
     <label className="flex items-center gap-2 min-w-0 text-xs font-bold text-slate-600">
       <Building2 size={16} className="text-emerald-700 shrink-0" />
@@ -102,8 +130,10 @@ export const AdminBrandSwitcher = () => {
         onChange={(e) => { setAdminBrand(e.target.value); window.location.reload(); }}
         className="min-w-0 max-w-[150px] sm:max-w-[260px] px-3 py-2 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-800 cursor-pointer"
       >
+        {canViewAll ? <option value="">All Brands (combined)</option> : null}
         {brands.map((b) => <option key={b.brandId} value={b.brandId}>{b.name} ({b.city}){b.status !== 'Active' ? ` · ${b.status}` : ''}</option>)}
       </select>
+      {canViewAll && !selected ? <span className="hidden xl:inline whitespace-nowrap rounded-full bg-amber-50 border border-amber-200 px-2 py-1 text-[11px] font-bold text-amber-800">Combined view · pick a brand to add or edit</span> : null}
     </label>
   );
 };
