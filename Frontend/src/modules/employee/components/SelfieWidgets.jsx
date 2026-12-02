@@ -107,6 +107,16 @@ export const SelfieReminderBanner = () => {
   if (s !== 'MISSED' && !status.canCapture) return null;
   const overdue = s === 'OVERDUE' || s === 'MISSED';
   const next = status.nextDueAt;
+  // Due soon: a quiet notice only. The ring and the capture button start at the due time (an early upload is still
+  // possible from the Selfie Verification card).
+  if (s === 'DUE_SOON') {
+    return (
+      <div data-testid="selfie-banner" data-status={s} role="status" className="mb-4 flex items-center gap-2 rounded-2xl border border-amber-200 bg-amber-50/60 px-4 py-2.5 text-amber-900">
+        <Clock className="w-4 h-4 shrink-0" />
+        <p className="m-0 text-sm">Due soon: your next selfie verification is due {next ? relative(next, nowMs()) : 'soon'} ({fmtTime(next)}).</p>
+      </div>
+    );
+  }
   const text = s === 'OVERDUE' ? `Your selfie verification is overdue${status.nextGraceUntil ? ` — it will be marked missed at ${fmtTime(status.nextGraceUntil)}` : ''}.`
     : s === 'MISSED' ? (status.canCapture ? 'You missed a selfie verification. Please verify now.' : `You missed a selfie verification. Your next one is due ${next ? relative(next, nowMs()) : 'later today'} (${fmtTime(next)}).`)
     : `Your selfie verification is due ${next ? relative(next, nowMs()) : 'soon'} (${fmtTime(next)}).`;

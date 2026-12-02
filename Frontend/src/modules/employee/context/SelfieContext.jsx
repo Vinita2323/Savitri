@@ -35,11 +35,12 @@ export const SelfieProvider = ({ children }) => {
     }
   }, []);
 
-  // Ring (the captain's notification sound) when a periodic selfie becomes due, is overdue, or was missed and can still be
-  // taken; stop when done. Not for the login selfie: that screen already opens the camera full screen.
+  // Ring (the captain's notification sound) when a periodic selfie reaches its due time, or was missed and can still be
+  // taken; stop when done. Not in the 15 minutes before it is due ("Due soon" is a quiet notice only), and not for the
+  // login selfie: that screen already opens the camera full screen.
   useEffect(() => {
     if (!status) return;
-    const actionable = Boolean(status.required && status.canCapture && !status.loginRequired && ['DUE_SOON', 'OVERDUE', 'MISSED'].includes(status.currentStatus));
+    const actionable = Boolean(status.required && status.canCapture && !status.loginRequired && ['OVERDUE', 'MISSED'].includes(status.currentStatus));
     if (!actionable) {
       // stop only a ring this reminder started, so a ring for another notification is not cut off
       if (ringing.current) { ringing.current = false; stopRing(); }
@@ -77,7 +78,7 @@ export const SelfieProvider = ({ children }) => {
   }, [refresh]);
 
   const nowMs = useCallback(() => Date.now() + offset.current, []);
-  const needsAction = Boolean(status?.required && status?.canCapture && (status.loginRequired || ['OVERDUE', 'DUE_SOON'].includes(status.currentStatus)));
+  const needsAction = Boolean(status?.required && status?.canCapture && (status.loginRequired || status.currentStatus === 'OVERDUE'));
   const value = useMemo(() => ({ status, error, loaded, refresh, nowMs, needsAction }), [status, error, loaded, refresh, nowMs, needsAction]);
   return <SelfieContext.Provider value={value}>{children}</SelfieContext.Provider>;
 };

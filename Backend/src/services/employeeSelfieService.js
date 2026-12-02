@@ -200,12 +200,22 @@ const ensureLoginSlot = async (emp, cfg, now, createdBy) => {
   return EmployeeSelfie.findOne({ employee: emp._id, workDate, sequence: 0 });
 };
 
+/**
+ * When the selfie after `prev` is due. After a completed selfie it counts from that selfie's due time, so sending it
+ * early (allowed EARLY_MINUTES ahead) never pulls the schedule forward; sent late, it counts from the upload, so the
+ * next gap is never shorter. After a miss: unchanged. Any other restart (e.g. working again after a check-out) counts from now.
+ */
+export const nextDueTime = (prev, intervalMinutes, now, { afterMissed = false } = {}) => {
+  const scheduled = new Date(prev.scheduledAt).getTime();
+  if (afterMissed) return new Date(Math.max(scheduled + intervalMinutes * MIN, now.getTime() + MIN));
+  const anchor = prev.status === 'COMPLETED' ? Math.max(scheduled, now.getTime()) : now.getTime();
+  return new Date(anchor + intervalMinutes * MIN);
+};
+
 /** Creates the slot after `prev` (idempotent, never duplicates). Returns it, or null when the day's schedule is over. */
 const scheduleNext = async (emp, prev, cfg, now, { afterMissed = false } = {}) => {
   const shift = shiftWindow(prev.workDate, cfg.rules);
-  let due = afterMissed
-    ? new Date(Math.max(prev.scheduledAt.getTime() + cfg.intervalMinutes * MIN, now.getTime() + MIN))
-    : new Date(now.getTime() + cfg.intervalMinutes * MIN);
+  const due = nextDueTime(prev, cfg.intervalMinutes, now, { afterMissed });
   // nothing is requested after the working day ends; during late work, after that ends
   if (due > (prev.overtimeUntil ? new Date(prev.overtimeUntil) : shift.end)) return null;
   const sequence = prev.sequence + 1;
