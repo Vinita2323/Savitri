@@ -80,7 +80,7 @@ export const SuperAdminBrandSwitcher = ({ collapsed = false }) => {
           </div>
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-bold text-slate-900">All Regions (Consolidated)</p>
-            <p className="truncate text-xs font-normal text-slate-500">All MP Hubs · ALL-MP</p>
+            <p className="truncate text-xs font-normal text-slate-500">All India Hubs · ALL-IN</p>
           </div>
           <span
             className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2 ${

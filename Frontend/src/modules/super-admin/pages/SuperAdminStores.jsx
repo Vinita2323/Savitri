@@ -379,7 +379,7 @@ export const SuperAdminStores = () => {
                 >
                   <span>{activePortfolioStores} Active</span>
                   <span>•</span>
-                  <span>All MP Hubs</span>
+                  <span>All India Hubs</span>
                 </div>
               </div>
             </div>

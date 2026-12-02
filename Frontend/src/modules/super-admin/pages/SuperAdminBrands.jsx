@@ -230,7 +230,7 @@ export const SuperAdminBrands = () => {
               <MapPin className="h-4 w-4 text-blue-500" />
             </div>
             <p className="mt-2 text-2xl font-extrabold text-slate-900">{stats.citiesCount}</p>
-            <p className="mt-1 text-[11px] text-slate-400">Hubs across Madhya Pradesh</p>
+            <p className="mt-1 text-[11px] text-slate-400">Hubs across India</p>
           </div>
 
           <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -390,7 +390,7 @@ export const SuperAdminBrands = () => {
                       </span>
                       <span className="flex items-center gap-1 text-[11px] font-semibold text-slate-600">
                         <MapPin size={12} className="text-[#79B433]" />
-                        <span>{brand.city}, {brand.state || 'MP'}</span>
+                        <span>{brand.city}, {brand.state || 'India'}</span>
                       </span>
                     </div>
 

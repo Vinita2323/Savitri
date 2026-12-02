@@ -1333,7 +1333,7 @@ export const CreateBrandPage = () => {
         onClose={() => setIsMapModalOpen(false)}
         onSelect={handleLocationConfirmed}
         title="Select Brand Operating Hub Location"
-        placeholder="Search street, industrial area, landmark in Madhya Pradesh..."
+        placeholder="Search street, industrial area, landmark, city or state..."
         initialLocation={{
           address: formData.address,
           city: formData.city,
