@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useEmployee } from '../context/EmployeeContext';
 import { EmployeeHeader } from '../components/EmployeeHeader';
+import { TimeInput12h, isFutureIstTime } from '../components/TimeInput12h';
 import { fmtShort } from '../../../employee/components/ui';
 import {
   Clock,
@@ -137,6 +138,10 @@ export const EmployeeAttendancePage = ({ onNavigate }) => {
       return;
     }
     const targetDate = markDate || selectedDate;
+    if (markStatus !== 'Absent' && markStatus !== 'On Leave' && (isFutureIstTime(targetDate, markCheckIn) || isFutureIstTime(targetDate, markCheckOut))) {
+      alert("Check-in and check-out can't be later than the current time.");
+      return;
+    }
     await handleManualAttendance({
       employeeId: markEmpId,
       date: targetDate,
@@ -513,24 +518,13 @@ export const EmployeeAttendancePage = ({ onNavigate }) => {
                     <label className="font-bold text-slate-700 block mb-1 flex items-center gap-1">
                       <LogIn className="w-3.5 h-3.5 text-emerald-600" /> Check-In Time
                     </label>
-                    <input
-                      type="time"
-                      value={markCheckIn}
-                      onChange={(e) => setMarkCheckIn(e.target.value)}
-                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl font-mono text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                    />
+                    <TimeInput12h aria-label="Check-in time" value={markCheckIn} defaultPeriod="AM" onChange={setMarkCheckIn} />
                   </div>
                   <div>
                     <label className="font-bold text-slate-700 block mb-1 flex items-center gap-1">
                       <LogOut className="w-3.5 h-3.5 text-rose-600" /> Check-Out (Optional)
                     </label>
-                    <input
-                      type="time"
-                      value={markCheckOut}
-                      onChange={(e) => setMarkCheckOut(e.target.value)}
-                      placeholder="Optional"
-                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl font-mono text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                    />
+                    <TimeInput12h aria-label="Check-out time" value={markCheckOut} defaultPeriod="PM" onChange={setMarkCheckOut} />
                   </div>
                 </div>
               )}

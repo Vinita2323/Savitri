@@ -711,16 +711,33 @@ export const correctAttendance = async (req, res) => {
     // Attendance inside an approved payroll period is locked (payroll was calculated from it)
     try { await assertAttendanceUnlocked(emp._id, att.dateString); } catch (e) { if (e instanceof PayrollError) return fail(res, e.status, e.message, { code: 'PAYROLL_LOCKED' }); throw e; }
 
+    // Accepts 24-hour "HH:mm" (18:30), 12-hour "h:mm AM/PM" (6:30 PM), or a full ISO date-time.
     const parseTime = (v) => {
       if (!v) return null;
-      if (/^\d{1,2}:\d{2}$/.test(String(v))) return new Date(`${att.dateString}T${String(v).padStart(5, '0')}:00+05:30`);
-      const d = new Date(v);
+      const s = String(v).trim();
+      const at = (h, m) => (h > 23 || m > 59 ? undefined : new Date(`${att.dateString}T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00+05:30`));
+      let m = s.match(/^(\d{1,2}):(\d{2})$/);
+      if (m) return at(Number(m[1]), Number(m[2]));
+      m = s.match(/^(\d{1,2})(?::(\d{2}))?\s*([ap])\.?\s*m\.?$/i);
+      if (m) {
+        const h = Number(m[1]);
+        if (h < 1 || h > 12) return undefined;
+        return at((h % 12) + (m[3].toLowerCase() === 'p' ? 12 : 0), Number(m[2] || 0));
+      }
+      const d = new Date(s);
       return Number.isNaN(d.getTime()) ? undefined : d;
     };
+    const showTime = (d) => d.toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true }).toUpperCase();
     const inT = parseTime(b.checkInTime ?? b.checkIn);
     const outT = parseTime(b.checkOutTime ?? b.checkOut);
-    if (inT === undefined || outT === undefined) return fail(res, 400, 'Invalid check-in/check-out time.');
-    if (inT && outT && outT <= inT) return fail(res, 400, 'Check-out must be after check-in.');
+    if (inT === undefined || outT === undefined) return fail(res, 400, 'Invalid check-in/check-out time. Use 24-hour format like 18:30, or 12-hour format like 6:30 PM.');
+    // a time that hasn't happened yet can't be recorded (1 minute of slack for clock drift)
+    const latest = Date.now() + 60000;
+    if (inT && inT.getTime() > latest) return fail(res, 400, `Check-in (${showTime(inT)}) is in the future. It can't be later than the current time.`);
+    if (outT && outT.getTime() > latest) return fail(res, 400, `Check-out (${showTime(outT)}) is in the future. It can't be later than the current time.`);
+    if (inT && outT && outT <= inT) {
+      return fail(res, 400, `Check-out (${showTime(outT)}) must be after check-in (${showTime(inT)}). For evening times use PM, or 24-hour format such as 18:30.`);
+    }
 
     const snap = (a) => ({ status: a.status, checkIn: a.checkIn, checkOut: a.checkOut, totalDurationMinutes: a.totalDurationMinutes });
     const before = snap(att);

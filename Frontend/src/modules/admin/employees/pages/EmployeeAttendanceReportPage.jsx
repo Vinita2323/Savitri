@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Download, History, Pencil } from 'lucide-react';
 import { useEmployee } from '../context/EmployeeContext';
 import { EmployeeHeader } from '../components/EmployeeHeader';
+import { TimeInput12h, isFutureIstTime } from '../components/TimeInput12h';
 import { employeeManagementService } from '../../../../services/employeeService';
 import { Badge, Card, Empty, Field, Notice, Spinner, btnGhost, btnPrimary, fmtDate, fmtDateTime, fmtDuration, fmtShort, fmtTime, inputCls, todayIST } from '../../../employee/components/ui';
 
@@ -41,13 +42,36 @@ export const EmployeeAttendanceReportPage = ({ onNavigate }) => {
     try { setDetail(await employeeManagementService.employeeAttendance(emp._id, { month })); } catch (e) { setError(e.message); }
   };
 
-  const openFix = (row) => setFix({ employeeId: row.employee._id, name: row.employee.fullName, date: row.date, recordId: row.recordId, status: CORRECTABLE.includes(row.status) ? row.status : 'Present', checkInTime: '', checkOutTime: '', reason: '' });
+  // recorded time -> "HH:mm" in IST, to prefill the correction form
+  const toIstHHmm = (v) => {
+    if (!v) return '';
+    const d = new Date(v);
+    if (Number.isNaN(d.getTime())) return '';
+    return d.toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false });
+  };
+  const openFix = (row) => {
+    const checkInTime = toIstHHmm(row.checkIn);
+    const checkOutTime = toIstHHmm(row.checkOut);
+    setFix({ employeeId: row.employee._id, name: row.employee.fullName, date: row.date, recordId: row.recordId, status: CORRECTABLE.includes(row.status) ? row.status : 'Present', checkInTime, checkOutTime, origIn: checkInTime, origOut: checkOutTime, reason: '' });
+  };
 
   const saveFix = async (e) => {
     e.preventDefault();
+    if (isFutureIstTime(fix.date, fix.checkInTime) || isFutureIstTime(fix.date, fix.checkOutTime)) {
+      setFix((f) => ({ ...f, timeError: "Login and logout can't be later than the current time." }));
+      return;
+    }
     setBusy(true); setError(''); setMsg('');
     try {
-      await employeeManagementService.correctAttendance({ employeeId: fix.employeeId, date: fix.date, status: fix.status, checkInTime: fix.checkInTime || undefined, checkOutTime: fix.checkOutTime || undefined, reason: fix.reason });
+      // times go only when one was changed (then both, so the order is checked) — re-sending unchanged times would replace the recorded sessions
+      const inChanged = fix.checkInTime !== fix.origIn;
+      const outChanged = fix.checkOutTime !== fix.origOut;
+      await employeeManagementService.correctAttendance({
+        employeeId: fix.employeeId, date: fix.date, status: fix.status,
+        checkInTime: inChanged || outChanged ? fix.checkInTime || undefined : undefined,
+        checkOutTime: inChanged || outChanged ? fix.checkOutTime || undefined : undefined,
+        reason: fix.reason,
+      });
       setMsg('Attendance updated. The employee has been notified and the change is in the audit trail.');
       setFix(null);
       await load();
@@ -177,9 +201,10 @@ export const EmployeeAttendanceReportPage = ({ onNavigate }) => {
             <div><h2 className="text-lg font-extrabold text-slate-900 m-0">Correct attendance</h2><p className="text-sm text-slate-500 m-0 mt-1">{fix.name} · {fmtDate(fix.date)}</p></div>
             <Field label="Status"><select className={inputCls} value={fix.status} onChange={(e) => setFix((f) => ({ ...f, status: e.target.value }))}>{CORRECTABLE.map((s) => <option key={s} value={s}>{s === 'On Leave' ? 'Leave' : s}</option>)}</select></Field>
             <div className="grid grid-cols-2 gap-3">
-              <Field label="Login time (IST)"><input type="time" className={inputCls} value={fix.checkInTime} onChange={(e) => setFix((f) => ({ ...f, checkInTime: e.target.value }))} /></Field>
-              <Field label="Logout time (IST)"><input type="time" className={inputCls} value={fix.checkOutTime} onChange={(e) => setFix((f) => ({ ...f, checkOutTime: e.target.value }))} /></Field>
+              <Field label="Login time (IST)"><TimeInput12h aria-label="Login time" value={fix.checkInTime} defaultPeriod="AM" onChange={(v) => setFix((f) => ({ ...f, checkInTime: v, timeError: '' }))} /></Field>
+              <Field label="Logout time (IST)"><TimeInput12h aria-label="Logout time" value={fix.checkOutTime} defaultPeriod="PM" onChange={(v) => setFix((f) => ({ ...f, checkOutTime: v, timeError: '' }))} /></Field>
             </div>
+            {fix.timeError && <p className="m-0 text-sm font-medium text-rose-600">{fix.timeError}</p>}
             <Field label="Reason (required)" hint="Recorded in the audit trail and shown to the employee"><textarea className={inputCls} rows={2} value={fix.reason} onChange={(e) => setFix((f) => ({ ...f, reason: e.target.value }))} /></Field>
             <div className="flex justify-end gap-2"><button data-perm="attendance.edit" type="button" className={btnGhost} onClick={() => setFix(null)}>Cancel</button><button data-perm="attendance.edit" type="submit" className={btnPrimary} disabled={busy || !fix.reason.trim()}>Save correction</button></div>
           </form>
