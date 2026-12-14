@@ -94,6 +94,16 @@ const AddProduct = () => {
     return p;
   })();
 
+  // Stock as saved. When editing, stock can be kept or lowered here; it is added only through Stock Purchases.
+  const [savedStock, setSavedStock] = useState({ total: 0, hasVariants: false, variants: {} });
+  const [variantStock, setVariantStock] = useState({}); // quantities typed per variant
+  const variantKey = (v) => String(v._id || v.sku || v.title);
+  const stockOfVariant = (v) => {
+    const key = variantKey(v);
+    return variantStock[key] ?? String(savedStock.variants[key] ?? 0);
+  };
+  const variantTotal = () => (formData.variants || []).reduce((sum, v) => sum + (v.active === false ? 0 : Math.max(0, Number(stockOfVariant(v)) || 0)), 0);
+
   // Fetch product to edit if in Edit Mode
   useEffect(() => {
     if (!editId) return;
@@ -117,6 +127,13 @@ const AddProduct = () => {
         }
 
         if (prod && isMounted) {
+          const loadedVariants = Array.isArray(prod.variants) ? prod.variants : [];
+          setSavedStock({
+            total: Number(prod.stock) || 0,
+            hasVariants: Boolean(prod.hasVariants || loadedVariants.length > 0),
+            variants: Object.fromEntries(loadedVariants.map((v) => [variantKey(v), Number(v.stock) || 0])),
+          });
+          setVariantStock({});
           setFormData({
             name: prod.name || '',
             category: prod.category || 'Groceries & Grains',
@@ -375,6 +392,17 @@ const AddProduct = () => {
       return;
     }
 
+    // same rule as the server, checked here so the message appears before anything is sent
+    if (isEditMode) {
+      const usesVariants = formData.hasVariants && (formData.variants || []).length > 0;
+      const wanted = usesVariants ? variantTotal() : Number(formData.stock || 0);
+      const raised = usesVariants && formData.variants.some((v) => savedStock.variants[variantKey(v)] !== undefined && Number(stockOfVariant(v)) > savedStock.variants[variantKey(v)]);
+      if (raised || wanted > savedStock.total) {
+        showToast('Stock can only be increased from Stock Purchases.');
+        return;
+      }
+    }
+
     setIsSubmitting(true);
     try {
       let cleanMainImage = formData.mainImage;
@@ -402,7 +430,8 @@ const AddProduct = () => {
             ...v,
             price: finalSalePrice,
             originalPrice: finalMrp,
-            stock: finalStock,
+            // a new product starts with its opening stock; an edit keeps each variant's own quantity
+            stock: isEditMode ? Math.max(0, Number(stockOfVariant(v)) || 0) : finalStock,
             image: v.image || ''
           }))
         : [];
@@ -432,6 +461,9 @@ const AddProduct = () => {
       };
 
       if (isEditMode) {
+        if (syncedVariants.length > 0) payload.stock = variantTotal();
+        // untouched stock is not sent, so sales made while the form was open are not overwritten
+        else if (!savedStock.hasVariants && finalStock === savedStock.total) delete payload.stock;
         const res = await productService.updateProduct(editId, payload);
         console.log('Product updated in DB:', res);
 
@@ -1051,15 +1083,43 @@ const AddProduct = () => {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1.5">
-                Initial Stock Quantity *
+                {isEditMode ? 'Stock Quantity' : 'Initial Stock Quantity *'}
               </label>
-              <input 
-                type="number" 
-                placeholder="100"
-                value={formData.stock}
-                onChange={(e) => handleInputChange('stock', e.target.value)}
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-slate-900 focus:outline-none focus:border-[#F7941D]"
-              />
+              {isEditMode && formData.hasVariants && (formData.variants || []).length > 0 ? (
+                <div className="space-y-2">
+                  {formData.variants.map((v) => (
+                    <div key={variantKey(v)} className="flex items-center justify-between gap-2">
+                      <span className="text-xs text-slate-600">{v.title || v.sku}</span>
+                      <input
+                        type="number"
+                        min="0"
+                        value={stockOfVariant(v)}
+                        onChange={(e) => setVariantStock((all) => ({ ...all, [variantKey(v)]: e.target.value }))}
+                        className="w-24 bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-sm font-semibold text-slate-900 focus:outline-none focus:border-[#F7941D]"
+                      />
+                    </div>
+                  ))}
+                  <p className="m-0 text-[11px] text-slate-500">Total {variantTotal()} of {savedStock.total}</p>
+                </div>
+              ) : (
+                <input 
+                  type="number" 
+                  min="0"
+                  max={isEditMode ? savedStock.total : undefined}
+                  placeholder="100"
+                  value={formData.stock}
+                  onChange={(e) => handleInputChange('stock', e.target.value)}
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-slate-900 focus:outline-none focus:border-[#F7941D]"
+                />
+              )}
+              {isEditMode && (
+                <p className="mt-1.5 mb-0 text-[11px] text-slate-500">
+                  You can only lower it here.{' '}
+                  <button type="button" onClick={() => navigate(`/seller/purchases?product=${editId}`)} className="p-0 bg-transparent border-none cursor-pointer text-[11px] font-semibold text-[#F7941D] hover:underline">
+                    + Add stock (record purchase)
+                  </button>
+                </p>
+              )}
             </div>
 
             <div>

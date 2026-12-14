@@ -21,9 +21,7 @@ export const SuperAdminLogin = () => {
   useEffect(() => {
     let cancelled = false;
     const validate = async () => {
-      const storedToken =
-        localStorage.getItem('savitri_super_admin_token') ||
-        localStorage.getItem('savitri_admin_token');
+      const storedToken = localStorage.getItem('savitri_super_admin_token');
       const hasSession = localStorage.getItem('savitri_super_admin_session') === '1';
 
       if (!storedToken && !hasSession) {
@@ -119,7 +117,7 @@ export const SuperAdminLogin = () => {
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="space-y-4" autoComplete="on">
+          <form onSubmit={handleSubmit} className="space-y-4" autoComplete="off">
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
                 Super Admin Email
@@ -129,7 +127,8 @@ export const SuperAdminLogin = () => {
                 <input
                   type="email"
                   required
-                  autoComplete="username"
+                  name="super-admin-email"
+                  autoComplete="off"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="superadmin@savitri.com"
@@ -147,7 +146,8 @@ export const SuperAdminLogin = () => {
                 <input
                   type={showPassword ? 'text' : 'password'}
                   required
-                  autoComplete="current-password"
+                  name="super-admin-password"
+                  autoComplete="new-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Enter password"

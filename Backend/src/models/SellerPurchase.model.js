@@ -39,6 +39,11 @@ const sellerPurchaseSchema = new mongoose.Schema(
     proofPhotos: { type: [{ _id: false, url: String, name: String, mime: String, size: Number }], default: [] },
     purchaseDate: { type: Date, required: true, index: true },
 
+    // Set when this stock was given by an admin from the admin's own stock (only that admin can take it back)
+    fromAdminId: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin', default: null, index: true },
+    fromAdminProduct: { type: mongoose.Schema.Types.ObjectId, ref: 'Product', default: null },
+    fromAdminVariantSku: { type: String, default: '' },
+
     // Stock effect
     stockUpdated: { type: Boolean, default: false },
     previousStock: { type: Number, default: null },

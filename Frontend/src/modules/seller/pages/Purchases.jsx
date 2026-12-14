@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { AlertCircle, Boxes, Camera, CheckCircle2, ChevronLeft, ChevronRight, FileText, IndianRupee, Loader2, Paperclip, Plus, Search, ShoppingBag, Truck, X } from 'lucide-react';
 import { productService, authService } from '../../../services/authService';
 import { sellerPurchaseService } from '../../../services/sellerPurchaseService';
@@ -140,6 +141,17 @@ const Purchases = () => {
     setPickerText(p.name);
     setPickerOpen(false);
   };
+
+  // "Add stock" on another page opens this one with the product already selected
+  const [query, setQuery] = useSearchParams();
+  useEffect(() => {
+    const wanted = query.get('product');
+    if (!wanted) return;
+    const found = products.find((p) => String(p._id || p.id) === wanted);
+    if (!found) return;
+    choose(found);
+    setQuery({}, { replace: true });
+  }, [products, query]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // suppliers bought from before: choosing one fills in the saved phone number
   const [suppliers, setSuppliers] = useState([]);
@@ -478,7 +490,7 @@ const Purchases = () => {
                     </td>
                     <td className="px-3 py-3"><ProofPhotoThumbs photos={p.proofPhotos} size="h-9 w-9" className="w-[130px]" /></td>
                     <td className="px-3 py-3"><span className={`rounded-full border px-2.5 py-0.5 text-xs ${p.status === 'CANCELLED' ? 'border-rose-200 bg-rose-50 text-rose-700' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}>{p.status === 'CANCELLED' ? 'Cancelled' : 'Recorded'}</span></td>
-                    <td className="px-3 py-3 text-right">{p.status === 'RECORDED' && <button type="button" data-testid="pur-cancel" onClick={() => { setCancelTarget(p); setCancelReason(''); setCancelError(''); }} className="cursor-pointer rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-xs font-semibold text-rose-600 hover:bg-rose-50">Cancel</button>}</td>
+                    <td className="px-3 py-3 text-right">{p.fromAdminId && <span className="text-xs font-semibold text-slate-500">From admin</span>}{p.status === 'RECORDED' && !p.fromAdminId && <button type="button" data-testid="pur-cancel" onClick={() => { setCancelTarget(p); setCancelReason(''); setCancelError(''); }} className="cursor-pointer rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-xs font-semibold text-rose-600 hover:bg-rose-50">Cancel</button>}</td>
                   </tr>
                 ))}
             </tbody>

@@ -24,6 +24,7 @@ import {
 } from '../services/employeeCore.js';
 import { getWorkState } from '../services/workState.js';
 import { capSessions, closingAt, ruleActive } from '../services/workTime.js';
+import { dayRules, slotAt, slotsOf, splitShiftError } from '../services/splitShift.js';
 import { recomputeAttendance } from '../services/employeeCore.js';
 import { correctAttendance, decideLeave } from './employeeAdminController.js';
 
@@ -235,7 +236,7 @@ export const createEmployee = async (req, res) => {
 // Fields an admin may change through the edit form. Credentials, status, approval and brand are NOT here:
 // they have dedicated, audited endpoints.
 const EDITABLE_EMPLOYEE_FIELDS = [
-  'fullName', 'phone', 'designation', 'department', 'storeId', 'storeName', 'employmentType', 'shift',
+  'fullName', 'phone', 'designation', 'department', 'storeId', 'storeName', 'employmentType', 'shift', 'secondShift',
   'emergencyContact', 'notes', 'avatar', 'gender', 'dateOfBirth', 'address', 'city', 'joiningDate', 'reportingManager',
 ];
 
@@ -255,6 +256,12 @@ export const updateEmployee = async (req, res) => {
     if (updates.phone !== undefined) updates.phone = String(updates.phone).replace(/\D/g, '').slice(-10);
     if (updates.phone !== undefined && updates.phone.length !== 10) {
       return res.status(400).json({ success: false, message: 'Enter a valid 10-digit mobile number.' });
+    }
+
+    if (updates.secondShift !== undefined && !updates.secondShift?.startTime) updates.secondShift = { id: null, name: '', startTime: '', endTime: '' };
+    if (updates.shift !== undefined || updates.secondShift !== undefined) {
+      const problem = splitShiftError(updates.shift || current.shift, updates.secondShift || current.secondShift);
+      if (problem) return res.status(400).json({ success: false, message: problem });
     }
 
     const before = {};
@@ -413,6 +420,7 @@ export const checkIn = async (req, res) => {
 
     // After closing time and on days off, work starts only with the employee's own selfie and location
     const work = await getWorkState(emp, now);
+    if (work.blocked === 'BREAK') return res.status(409).json({ success: false, code: 'BREAK', message: 'The employee is between two shifts. Check-in opens again shortly before the second shift.' });
     if (work.blocked) return res.status(409).json({ success: false, code: 'OVERTIME_REQUIRED', message: 'Working hours are over. The employee must start late work with a selfie and location. Use an attendance correction to record past work.' });
 
     // Check if duplicate check-in exists for today
@@ -431,7 +439,9 @@ export const checkIn = async (req, res) => {
 
     // Late calculation uses the configured office rules, in Asia/Kolkata time
     const rules = await getRules(emp.brandId);
-    const diffMinutes = istMinutesOfDay(now) - parseHHmm(rules.officeStartTime, 570);
+    const slots = slotsOf(emp);
+    const slot = slots ? slotAt(slots, todayStr, now) : null;
+    const diffMinutes = istMinutesOfDay(now) - parseHHmm(slot ? slot.startTime : rules.officeStartTime, 570);
     const graceMins = Number(rules.graceMinutes) || 0;
 
     let lateMinutes = 0;
@@ -452,6 +462,7 @@ export const checkIn = async (req, res) => {
         date: new Date(todayStr),
         dateString: todayStr,
         shift: emp.shift,
+        splitShift: slots || [],
         checkIn: now,
         checkInSource: source,
         checkInLocation: location,
@@ -460,6 +471,7 @@ export const checkIn = async (req, res) => {
         isMissingCheckout: true,
       });
     } else {
+      if (slots) attendance.splitShift = slots;
       attendance.checkIn = now;
       attendance.checkInSource = source;
       attendance.checkInLocation = location;
@@ -522,7 +534,7 @@ export const checkOut = async (req, res) => {
     }
 
     // Where automatic check-out applies, the day ends at closing time at the latest, and the employee's sessions end with it
-    const outRules = await getRules(emp.brandId);
+    const outRules = dayRules(await getRules(emp.brandId), attendance.splitShift);
     if (ruleActive(outRules, todayStr) && attendance.sessions.length) {
       capSessions(attendance, outRules, now);
       attendance.sessions.forEach((s) => { if (!s.logoutAt) s.logoutAt = now; });
@@ -1022,6 +1034,78 @@ export const createShift = async (req, res) => {
 
     await shift.save();
     return res.status(201).json({ success: true, message: 'Shift created successfully.', shift });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: err.message });
+  }
+};
+
+// A brand admin may change only that brand's shifts; a shift shared by all brands needs the all-brands view.
+const findEditableShift = async (req, res) => {
+  const shift = mongoose.isValidObjectId(req.params.id) ? await Shift.findOne({ _id: req.params.id, isActive: true }) : null;
+  const scoped = req.scope && !req.scope.isAll;
+  if (!shift || (scoped && ![req.scope.brandId, 'ALL'].includes(shift.brandId))) {
+    res.status(404).json({ success: false, message: 'Shift not found.' });
+    return null;
+  }
+  if (scoped && shift.brandId === 'ALL') {
+    res.status(403).json({ success: false, message: 'This shift is shared by all brands. Only an all-brands admin can change it.' });
+    return null;
+  }
+  return shift;
+};
+
+// Employees keep a copy of their shift's name and timings; this finds the ones holding this shift as `field`.
+const employeesOnShift = (shift, field = 'shift') => ({
+  [`${field}.name`]: shift.name, [`${field}.startTime`]: shift.startTime, [`${field}.endTime`]: shift.endTime,
+  ...(shift.brandId === 'ALL' ? {} : { brandId: shift.brandId }),
+});
+
+export const updateShift = async (req, res) => {
+  try {
+    const { name, startTime, endTime, isOvernight, graceMinutes, weeklyOffs } = req.body;
+    if (!String(name || '').trim() || !startTime || !endTime) {
+      return res.status(400).json({ success: false, message: 'Shift name, start time, and end time are required.' });
+    }
+    const shift = await findEditableShift(req, res);
+    if (!shift) return undefined;
+
+    const first = employeesOnShift(shift);
+    const second = employeesOnShift(shift, 'secondShift');
+    // the new timings must not collide with the other shift of anyone working two
+    const twoShift = await Employee.find({ $or: [first, second], 'secondShift.startTime': { $nin: ['', null] } }).select('fullName shift secondShift').lean();
+    const times = { startTime, endTime };
+    const clash = twoShift.find((e) => {
+      const isFirst = e.shift?.name === shift.name && e.shift?.startTime === shift.startTime && e.shift?.endTime === shift.endTime;
+      return splitShiftError(isFirst ? times : e.shift, isFirst ? e.secondShift : times);
+    });
+    if (clash) return res.status(400).json({ success: false, message: `These timings clash with the other shift of ${clash.fullName}. Change that employee's shifts first.` });
+    const grace = Number(graceMinutes);
+    shift.set({
+      name: String(name).trim(),
+      startTime,
+      endTime,
+      isOvernight: !!isOvernight,
+      graceMinutes: graceMinutes !== '' && Number.isFinite(grace) && grace >= 0 ? grace : shift.graceMinutes,
+      weeklyOffs: Array.isArray(weeklyOffs) ? weeklyOffs : shift.weeklyOffs,
+    });
+    await shift.save();
+    await Employee.updateMany(first, { $set: { 'shift.name': shift.name, 'shift.startTime': shift.startTime, 'shift.endTime': shift.endTime } });
+    await Employee.updateMany(second, { $set: { 'secondShift.name': shift.name, 'secondShift.startTime': shift.startTime, 'secondShift.endTime': shift.endTime } });
+    return res.status(200).json({ success: true, message: 'Shift updated successfully.', shift });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: err.message });
+  }
+};
+
+/** Removes the shift from the list. Attendance history and employees keep the copy they already hold. */
+export const deleteShift = async (req, res) => {
+  try {
+    const shift = await findEditableShift(req, res);
+    if (!shift) return undefined;
+    const assigned = await Employee.countDocuments({ $or: [employeesOnShift(shift), employeesOnShift(shift, 'secondShift')] });
+    shift.isActive = false;
+    await shift.save();
+    return res.status(200).json({ success: true, message: 'Shift deleted.', assigned });
   } catch (err) {
     return res.status(500).json({ success: false, message: err.message });
   }

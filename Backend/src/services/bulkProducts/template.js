@@ -43,6 +43,7 @@ const INSTRUCTIONS = [
   ['Modes'],
   ['CREATE: adds new products; a SKU that already exists in YOUR catalogue is rejected.'],
   ['UPDATE: changes your existing products found by SKU (or the optional productId column). Empty cells are left unchanged.'],
+  ['        UPDATE can only lower stock. To add stock, record a Stock Purchase in the seller panel.'],
   [''],
   ['Every seller has an independent catalogue: your SKUs, prices, stock and images never affect another seller.'],
 ];

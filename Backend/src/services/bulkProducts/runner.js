@@ -219,6 +219,8 @@ export const runImport = async (importId) => {
           const cur = curMap.get(String(r.data.productId));
           if (!cur) { done.set(String(r._id), { ok: false, error: 'Product not found in your catalogue' }); continue; }
           const s = r.data.set;
+          // stock may have been sold since the file was checked: the upload must still not add any
+          if (s.stock !== undefined && s.stock > Number(cur.stock || 0)) { done.set(String(r._id), { ok: false, error: 'Stock can only be increased from Stock Purchases' }); continue; }
           const $set = {};
           for (const k of ['name', 'barcode', 'category', 'subCategory', 'brand', 'description', 'weight', 'mrp', 'salePrice', 'purchasePrice', 'stock', 'unitValue', 'unitType', 'unit', 'taxRate', 'sku', 'isReturnable', 'returnWindow', 'returnPolicy']) {
             if (s[k] !== undefined) $set[k] = s[k];

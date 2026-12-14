@@ -195,6 +195,9 @@ export const validateRows = (rows, ctx) => {
       if (existing.hasVariants && (set.stock !== undefined || set.mrp !== undefined || set.salePrice !== undefined)) {
         errors.push('This product has variants. Change its price and stock in the product editor');
       }
+      if (!existing.hasVariants && set.stock !== undefined && set.stock > Number(existing.stock || 0)) {
+        errors.push('Stock can only be increased from Stock Purchases. Leave stock empty or enter a lower number');
+      }
       if (id && sku && SKU_RULE.test(sku) && sku.toLowerCase() !== String(existing.sku || '').toLowerCase()) {
         const clash = ctx.bySku.get(sku.toLowerCase());
         if (clash && String(clash._id) !== String(existing._id)) errors.push('The new SKU is already used by another product of yours');

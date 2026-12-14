@@ -39,7 +39,7 @@ const SellerSidebar = ({ isOpen: isOpenProp, isCompact = false, mobileOpen = fal
   // Automatically keep submenus open if active route is inside them
   useEffect(() => {
     const path = location.pathname;
-    if (path.includes('/seller/product') || path.includes('/seller/stock-management') || path.includes('/seller/purchases') || path.includes('/seller/products')) {
+    if (path.includes('/seller/product') || path.includes('/seller/stock-management') || path.includes('/seller/purchases') || path.includes('/seller/from-admin') || path.includes('/seller/products')) {
       setOpenMenus(prev => ({ ...prev, product: true }));
     }
     if (path.includes('/seller/reports')) {
@@ -188,6 +188,19 @@ const SellerSidebar = ({ isOpen: isOpenProp, isCompact = false, mobileOpen = fal
               >
                 <Boxes size={18} className="shrink-0 text-white/90" />
                 <span>Stock Management</span>
+              </Link>
+
+              {/* Stock sent by the admin, to accept or reject */}
+              <Link
+                to="/seller/from-admin"
+                className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-[14px] font-medium transition-all ${
+                  isActive('/seller/from-admin')
+                    ? 'bg-[#2A4515] text-white font-bold border-l-2 border-[#F7941D]'
+                    : 'text-slate-300 hover:bg-[#2A4515]/50 hover:text-white'
+                }`}
+              >
+                <UploadCloud size={18} className="shrink-0 text-white/90" />
+                <span>Stock from Admin</span>
               </Link>
 
               {/* Stock Purchases (restocks from suppliers) */}

@@ -8120,6 +8120,11 @@ export const FaqManagement = () => {
   // Support & Helpline Management State
   const [isSupportFormOpen, setIsSupportFormOpen] = useState(false);
   const [savingSupport, setSavingSupport] = useState(false);
+  // Which brand the header drop-down has selected: "All Brands" edits the platform defaults, one brand edits that brand's own
+  // seller / captain support (its sellers' /seller/support and captains' /captain/support pages)
+  const [supportScope, setSupportScope] = useState({ isAll: true, brandId: '', name: 'All Brands' });
+  const [hasBrandOverride, setHasBrandOverride] = useState(false);
+  const isBrandScope = !supportScope.isAll;
   const [supportForm, setSupportForm] = useState({
     customerPhone: '+91 63774 60692',
     customerEmail: 'sreplwm@gmail.com',
@@ -8149,8 +8154,9 @@ export const FaqManagement = () => {
     try {
       setLoading(true);
       const res = await faqService.getAdminFaqs();
-      if (res && res.success && Array.isArray(res.faqs) && res.faqs.length > 0) {
+      if (res && res.success && Array.isArray(res.faqs)) {
         setFaqs(res.faqs);
+        if (res.scope) setSupportScope(res.scope);
       }
     } catch (err) {
       console.warn('Failed to load FAQs:', err);
@@ -8161,7 +8167,10 @@ export const FaqManagement = () => {
 
   const loadSupportSettings = async () => {
     try {
-      const settings = await supportService.getSupportSettings();
+      const res = await supportService.getAdminSupportSettings();
+      const settings = res?.settings;
+      if (res?.scope) setSupportScope(res.scope);
+      setHasBrandOverride(Boolean(res?.brandOverride));
       if (settings) {
         setSupportForm({
           customerPhone: settings.customerPhone || '+91 63774 60692',
@@ -8192,12 +8201,24 @@ export const FaqManagement = () => {
     loadSupportSettings();
   }, []);
 
+  // a brand's own questions are for its Seller / Captain apps: no Customer option there
+  useEffect(() => {
+    if (isBrandScope && targetApp === 'Customer' && !editingFaqId) setTargetApp('Seller');
+  }, [isBrandScope]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const handleSaveSupportSettings = async (e) => {
     e.preventDefault();
     try {
       setSavingSupport(true);
-      await supportService.updateSupportSettings(supportForm);
-      alert('✅ Support contacts & helpline details updated successfully across Customer, Seller, and Captain apps!');
+      if (isBrandScope) {
+        const { sellerPhone, sellerEmail, sellerHours, captainPhone, captainEmail, captainHours } = supportForm;
+        await supportService.updateSupportSettings({ sellerPhone, sellerEmail, sellerHours, captainPhone, captainEmail, captainHours });
+        setHasBrandOverride(true);
+        alert(`✅ Seller & captain support contacts saved for ${supportScope.name}. Only this brand's sellers and captains see them.`);
+      } else {
+        await supportService.updateSupportSettings(supportForm);
+        alert('✅ Platform support contacts saved. Brands without their own seller / captain contacts use these.');
+      }
     } catch (err) {
       console.error('Error saving support settings:', err);
       alert(err?.message || 'Error updating support settings. Please try again.');
@@ -8205,6 +8226,22 @@ export const FaqManagement = () => {
       setSavingSupport(false);
     }
   };
+
+  const handleResetBrandSupport = async () => {
+    if (!window.confirm(`Remove ${supportScope.name}'s own seller & captain contacts? Its sellers and captains will see the platform defaults again.`)) return;
+    try {
+      setSavingSupport(true);
+      await supportService.resetBrandSupportSettings();
+      await loadSupportSettings();
+    } catch (err) {
+      alert(err?.message || 'Could not reset the brand support contacts. Please try again.');
+    } finally {
+      setSavingSupport(false);
+    }
+  };
+
+  // An FAQ is changed from its own view: platform FAQs under "All Brands", a brand's FAQs with that brand selected
+  const canChangeFaq = (faq) => String(faq.brandId || '') === String(supportScope.isAll ? '' : supportScope.brandId);
 
   // Calculate Visibility Counts for each App / Panel
   const appCounts = useMemo(() => {
@@ -8258,15 +8295,8 @@ export const FaqManagement = () => {
       setFaqAnswer('');
     } catch (err) {
       console.error('Error saving FAQ:', err);
-      if (editingFaqId) {
-        setFaqs(faqs.map(f => (f._id === editingFaqId || f.id === editingFaqId) ? { ...f, question: faqQuestion, category: targetApp, answer: faqAnswer } : f));
-        setEditingFaqId(null);
-      } else {
-        setFaqs([{ _id: Date.now().toString(), id: Date.now(), category: targetApp, question: faqQuestion, answer: faqAnswer }, ...faqs]);
-      }
-      alert('Saved successfully!');
-      setFaqQuestion('');
-      setFaqAnswer('');
+      // the brand-selection notice is shown by the panel itself
+      if (err?.code !== 'BRAND_SELECTION_REQUIRED') alert(err?.message || 'Could not save the question. Please try again.');
     }
   };
 
@@ -8282,7 +8312,7 @@ export const FaqManagement = () => {
   const handleCancelEdit = () => {
     setEditingFaqId(null);
     setFaqQuestion('');
-    setTargetApp('Customer');
+    setTargetApp(isBrandScope ? 'Seller' : 'Customer');
     setFaqAnswer('');
   };
 
@@ -8295,6 +8325,8 @@ export const FaqManagement = () => {
         }
       } catch (err) {
         console.warn('Error deleting from server:', err);
+        if (err?.code !== 'BRAND_SELECTION_REQUIRED') alert(err?.message || 'Could not delete the question. Please try again.');
+        return;
       }
       const updatedList = faqs.filter(f => {
         const fId = f._id || f.id;
@@ -8383,7 +8415,14 @@ export const FaqManagement = () => {
             <span>FAQ & Helpline Management</span>
           </h2>
           <p className="text-[13.5px] text-slate-600 font-medium m-0 mt-0.5">
-            Manage live helpdesk FAQs and official contact numbers for Customer, Seller, and Captain apps.
+            {isBrandScope
+              ? <>Managing the Seller &amp; Captain Help &amp; Support pages of <b className="text-[#1A2E0A]">{supportScope.name}{supportScope.city ? ` (${supportScope.city})` : ''}</b>.</>
+              : 'Manage live helpdesk FAQs and official contact numbers for Customer, Seller, and Captain apps.'}
+          </p>
+          <p data-testid="support-scope-note" className={`text-[12px] font-bold m-0 mt-1 inline-block px-2 py-0.5 rounded-md border ${isBrandScope ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-amber-50 text-amber-800 border-amber-200'}`}>
+            {isBrandScope
+              ? `Changes here are seen only by ${supportScope.name}'s sellers and captains. Platform-wide questions are shown read-only.`
+              : 'All Brands: you are editing the platform defaults. Pick a brand in the header to give that brand its own seller & captain support.'}
           </p>
         </div>
 
@@ -8430,14 +8469,21 @@ export const FaqManagement = () => {
               </div>
               <div>
                 <h3 className="text-[14.5px] font-black text-white m-0 tracking-wide flex items-center gap-2">
-                  Helpline & Support Contact Numbers
+                  {isBrandScope ? `${supportScope.name}: Seller & Captain Support Contacts` : 'Helpline & Support Contact Numbers'}
                   <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-[#79B433] text-white uppercase tracking-wider">
                     ⚡ Live DB Sync
                   </span>
                 </h3>
+                {isBrandScope ? (
                 <p className="text-[12px] text-teal-100/80 m-0 mt-0.5 font-medium">
-                  Direct phone numbers and emails displayed across Customer (<code className="text-amber-300 font-mono font-bold">/support</code>), Seller (<code className="text-amber-300 font-mono font-bold">/seller/support</code>), and Captain (<code className="text-amber-300 font-mono font-bold">/captain/support</code>) apps.
+                  Shown on <code className="text-amber-300 font-mono font-bold">/seller/support</code> and <code className="text-amber-300 font-mono font-bold">/captain/support</code> for this brand&apos;s sellers and captains only.{' '}
+                  {hasBrandOverride ? 'This brand uses its own contacts.' : 'This brand uses the platform defaults until you save.'}
                 </p>
+                ) : (
+                <p className="text-[12px] text-teal-100/80 m-0 mt-0.5 font-medium">
+                  Direct phone numbers and emails displayed across Customer (<code className="text-amber-300 font-mono font-bold">/support</code>), Seller (<code className="text-amber-300 font-mono font-bold">/seller/support</code>), and Captain (<code className="text-amber-300 font-mono font-bold">/captain/support</code>) apps. Brands with their own seller / captain contacts override these.
+                </p>
+                )}
               </div>
             </div>
             <button 
@@ -8450,9 +8496,10 @@ export const FaqManagement = () => {
           </div>
 
           <form onSubmit={handleSaveSupportSettings} className="p-4 sm:p-5 space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className={`grid grid-cols-1 gap-4 ${isBrandScope ? 'md:grid-cols-2' : 'md:grid-cols-3'}`}>
               
-              {/* 1. Customer Support */}
+              {/* 1. Customer Support (platform-wide only) */}
+              {!isBrandScope && (
               <div className="bg-slate-50/90 p-4 rounded-xl border-2 border-slate-200 hover:border-[#1A2E0A]/40 transition-all space-y-3 shadow-2xs">
                 <div className="flex items-center justify-between border-b border-slate-200 pb-2.5">
                   <div className="flex items-center gap-2">
@@ -8502,6 +8549,7 @@ export const FaqManagement = () => {
                   />
                 </div>
               </div>
+              )}
 
               {/* 2. Seller Support */}
               <div className="bg-slate-50/90 p-4 rounded-xl border-2 border-slate-200 hover:border-[#F7941D]/40 transition-all space-y-3 shadow-2xs">
@@ -8606,7 +8654,8 @@ export const FaqManagement = () => {
               </div>
             </div>
 
-            {/* 4. Customer website footer */}
+            {/* 4. Customer website footer (platform-wide only) */}
+            {!isBrandScope && (
             <div data-testid="footer-settings" className="bg-slate-50/90 p-4 rounded-xl border-2 border-slate-200 hover:border-[#1A2E0A]/40 transition-all space-y-3 shadow-2xs">
               <div className="flex items-center justify-between border-b border-slate-200 pb-2.5">
                 <div>
@@ -8642,15 +8691,26 @@ export const FaqManagement = () => {
                 </div>
               </div>
             </div>
+            )}
 
-            <div className="flex items-center justify-end pt-2 border-t border-slate-100">
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              {isBrandScope && hasBrandOverride && (
+                <button data-perm="content.edit"
+                  type="button"
+                  onClick={handleResetBrandSupport}
+                  disabled={savingSupport}
+                  className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-800 text-[13.5px] font-bold rounded-xl border-none cursor-pointer transition-colors disabled:opacity-60"
+                >
+                  Use Platform Defaults
+                </button>
+              )}
               <button data-perm="content.edit"
                 type="submit"
                 disabled={savingSupport}
                 className="px-6 py-2.5 bg-[#79B433] hover:bg-[#689A2B] active:scale-98 text-white text-[14px] font-black rounded-xl transition-all border-none cursor-pointer shadow-md flex items-center gap-2 disabled:opacity-60"
               >
                 <CheckCircle size={17} className="text-white" /> 
-                {savingSupport ? 'Saving Support Contacts...' : 'Save Support Contacts to Live DB'}
+                {savingSupport ? 'Saving Support Contacts...' : (isBrandScope ? `Save for ${supportScope.name}` : 'Save Support Contacts to Live DB')}
               </button>
             </div>
           </form>
@@ -8781,12 +8841,14 @@ export const FaqManagement = () => {
                   onChange={(e) => setTargetApp(e.target.value)}
                   className="w-full bg-white border-2 border-slate-300 rounded-lg px-3 py-2 text-[14px] text-slate-900 font-bold focus:outline-none focus:border-[#F7941D] focus:ring-2 focus:ring-[#F7941D]/20 transition-all cursor-pointer shadow-2xs"
                 >
-                  <option value="Customer">🛍️ Customer App (Shopping Users)</option>
+                  {!isBrandScope && <option value="Customer">🛍️ Customer App (Shopping Users)</option>}
                   <option value="Seller">🏪 Seller Panel (Merchants)</option>
                   <option value="Delivery Captain">🚚 Delivery Captain App (Drivers)</option>
-                  <option value="General">🌐 General (Visible to All Apps)</option>
+                  <option value="General">{isBrandScope ? '🌐 General (Seller + Captain of this brand)' : '🌐 General (Visible to All Apps)'}</option>
                 </select>
-                <p className="text-[12px] text-slate-500 mt-1 m-0 font-medium">Target audience for this question.</p>
+                <p className="text-[12px] text-slate-500 mt-1 m-0 font-medium">
+                  {isBrandScope ? `Shown only to ${supportScope.name}'s sellers / captains.` : 'Target audience for this question (all brands).'}
+                </p>
               </div>
 
               {/* Question Input */}
@@ -8968,6 +9030,9 @@ export const FaqManagement = () => {
                         <span className={`px-2.5 py-1 rounded-full text-[12.5px] font-bold border inline-flex items-center gap-1 ${badge.bg}`}>
                           {badge.label}
                         </span>
+                        <span className={`mt-1 block w-fit px-2 py-0.5 rounded-md text-[11px] font-bold border ${faq.brandId ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-slate-50 text-slate-500 border-slate-200'}`}>
+                          {faq.brandId ? `Brand: ${faq.brandName || faq.brandId}` : 'All brands'}
+                        </span>
                       </td>
 
                       <td className="py-2.5 px-3.5 font-bold text-slate-900 text-[14.5px] leading-snug">
@@ -8979,6 +9044,11 @@ export const FaqManagement = () => {
                       </td>
 
                       <td className="py-2.5 px-3.5 text-center">
+                        {!canChangeFaq(faq) ? (
+                          <span className="text-[11px] font-bold text-slate-400" title={faq.brandId ? 'Select this brand in the header to change it' : 'Choose All Brands in the header to change it'}>
+                            {faq.brandId ? 'Brand only' : 'Read-only'}
+                          </span>
+                        ) : (
                         <div className="flex items-center justify-center gap-1.5">
                           <button data-perm="content.edit" 
                             onClick={() => handleEditClick(faq)}
@@ -8995,6 +9065,7 @@ export const FaqManagement = () => {
                             <Trash2 size={15} />
                           </button>
                         </div>
+                        )}
                       </td>
                     </tr>
                   );
@@ -9442,7 +9513,9 @@ export const AdminProfile = () => {
 
   const getInitialProfile = () => {
     try {
-      const stored = localStorage.getItem('savitri_admin_data') || localStorage.getItem('admin_user') || localStorage.getItem('adminUser');
+      const stored = window.location.pathname.startsWith('/super-admin')
+        ? localStorage.getItem('savitri_super_admin_data')
+        : localStorage.getItem('savitri_admin_data') || localStorage.getItem('admin_user') || localStorage.getItem('adminUser');
       if (stored) {
         const parsed = JSON.parse(stored);
         const nameParts = (parsed.name || '').split(' ');

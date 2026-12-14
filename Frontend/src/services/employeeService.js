@@ -55,6 +55,8 @@ export const employeeService = {
   // 5. Shifts & holidays
   getShifts: (params = {}) => API.get('/employees/shifts', { params }).then((r) => r.data?.shifts || []),
   createShift: (data) => unwrap(API.post('/employees/shifts', data), 'Could not save shift'),
+  updateShift: (id, data) => unwrap(API.put(`/employees/shifts/${id}`, data), 'Could not update shift'),
+  deleteShift: (id) => unwrap(API.delete(`/employees/shifts/${id}`), 'Could not delete shift'),
   getHolidays: (params = {}) => API.get('/employees/holidays', { params }).then((r) => r.data?.holidays || []),
   createHoliday: (data) => unwrap(API.post('/employees/holidays', data), 'Could not save holiday'),
 

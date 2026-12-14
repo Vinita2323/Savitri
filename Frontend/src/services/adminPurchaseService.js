@@ -47,6 +47,11 @@ export const adminPurchaseService = {
   },
   proofBlob: (id, n, download = false) => openBlob(`${B}/${id}/proof/${n}`, download),
 
+  // give own stock to a seller, and take it back
+  transfers: () => unwrap(API.get(`${B}/transfers`), 'Could not load the stock given to sellers'),
+  transfer: (body) => unwrap(API.post(`${B}/transfers`, body), 'Could not give the stock'),
+  takeBack: (id) => unwrap(API.put(`${B}/transfers/${id}/cancel`), 'Could not take the stock back'),
+
   // read only
   sellers: () => unwrap(API.get(`${B}/sellers`), 'Could not load sellers'),
   suppliers: () => unwrap(API.get(`${B}/suppliers`), 'Could not load your suppliers'),

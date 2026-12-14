@@ -22,6 +22,8 @@ import {
   reviewLeaveRequest,
   getShifts,
   createShift,
+  updateShift,
+  deleteShift,
   getHolidays,
   createHoliday,
   getEmployeeDashboardSummary,
@@ -77,6 +79,8 @@ router.patch('/leaves/:id/review', reviewLeaveRequest);
 // 5. Shifts & Holidays
 router.get('/shifts', getShifts);
 router.post('/shifts', requireBrandForWrite, createShift);
+router.put('/shifts/:id', requireBrandForWrite, updateShift);
+router.delete('/shifts/:id', requireBrandForWrite, deleteShift);
 router.get('/holidays', getHolidays);
 router.post('/holidays', requireBrandForWrite, createHoliday);
 

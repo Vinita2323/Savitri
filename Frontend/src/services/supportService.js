@@ -36,7 +36,23 @@ export const supportService = {
     }
   },
 
-  // Update platform support & contact settings (Admin)
+  // Admin: the settings for the brand picked in the header ("All Brands" = platform defaults), with the brand's own values
+  getAdminSupportSettings: async () => {
+    const response = await API.get('/support-settings/admin');
+    return response.data;
+  },
+
+  // Admin: drop the selected brand's own seller / captain contacts (back to the platform defaults)
+  resetBrandSupportSettings: async () => {
+    try {
+      const response = await API.delete('/support-settings');
+      return response.data;
+    } catch (error) {
+      throw error.response?.data || error.message || error;
+    }
+  },
+
+  // Update support & contact settings (Admin): platform defaults, or the selected brand's seller / captain contacts
   updateSupportSettings: async (settingsData) => {
     try {
       const response = await API.put('/support-settings', settingsData);

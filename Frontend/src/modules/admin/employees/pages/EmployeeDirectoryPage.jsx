@@ -59,6 +59,7 @@ export const EmployeeDirectoryPage = ({ onNavigate }) => {
   const [selectedProfileEmp, setSelectedProfileEmp] = useState(null);
   const [preview, setPreview] = useState(null); // { files, index } : employee document shown inside the page
   const [editingEmp, setEditingEmp] = useState(null);
+  const [editError, setEditError] = useState(''); // why the last "Update Record" was refused
   const [salaryOn, setSalaryOn] = useState(false);
   const [salaryForm, setSalaryForm] = useState(emptySalary());
   const [salaryFor, setSalaryFor] = useState(null);
@@ -112,7 +113,7 @@ export const EmployeeDirectoryPage = ({ onNavigate }) => {
   const handleAddSubmit = async (e) => {
     e.preventDefault();
     const brandObj = brandsList.find((b) => b.id === brandId);
-    const shiftObj = shifts.find((s) => s.name === shiftName);
+    const shiftObj = shifts.find((s) => s.name === shiftName) || shifts[0];
 
     const payload = {
       fullName,
@@ -153,8 +154,10 @@ Open Payroll > Salary setup to finish it.`);
     e.preventDefault();
     if (!editingEmp) return;
 
-    await handleUpdateEmployee(editingEmp._id, editingEmp);
-    setEditingEmp(null);
+    setEditError('');
+    const res = await handleUpdateEmployee(editingEmp._id, editingEmp);
+    if (res?.success) setEditingEmp(null);
+    else setEditError(res?.error || 'Could not update the employee.');
   };
 
   return (
@@ -287,6 +290,11 @@ Open Payroll > Salary setup to finish it.`);
                         <div className="text-xs text-slate-500 font-mono mt-0.5">
                           {emp.shift?.startTime} - {emp.shift?.endTime}
                         </div>
+                        {emp.secondShift?.startTime && (
+                          <div className="text-xs text-slate-500 font-mono">
+                            {emp.secondShift.startTime} - {emp.secondShift.endTime}
+                          </div>
+                        )}
                       </td>
 
                       {/* Joining Date */}
@@ -326,7 +334,7 @@ Open Payroll > Salary setup to finish it.`);
                           </button>
                           <button data-perm="employees.edit"
                             type="button"
-                            onClick={() => setEditingEmp(emp)}
+                            onClick={() => { setEditError(''); setEditingEmp(emp); }}
                             className="p-2 text-slate-500 hover:text-blue-700 rounded-lg hover:bg-blue-50 transition-colors cursor-pointer"
                             title="Edit Employee"
                           >
@@ -725,6 +733,38 @@ Open Payroll > Salary setup to finish it.`);
                 </div>
               </div>
 
+              {[['shift', 'Shift'], ['secondShift', 'Second shift (optional)']].map(([field, label]) => {
+                // only the employee's own brand shifts and the ones shared by all brands
+                const options = shifts.filter((x) => x.brandId === 'ALL' || x.brandId === editingEmp.brandId);
+                const current = editingEmp[field] || {};
+                const match = options.find((x) => x.name === current.name && x.startTime === current.startTime && x.endTime === current.endTime);
+                const second = field === 'secondShift';
+                return (
+                  <div key={field}>
+                    <label className="text-xs font-bold text-slate-700 block mb-1.5 uppercase tracking-wide">{label}</label>
+                    <select
+                      aria-label={label}
+                      value={match?._id || (second && !current.startTime ? 'none' : '')}
+                      onChange={(e) => {
+                        const x = options.find((o) => o._id === e.target.value);
+                        if (x) setEditingEmp({ ...editingEmp, [field]: { id: x._id, name: x.name, startTime: x.startTime, endTime: x.endTime } });
+                        else if (e.target.value === 'none') setEditingEmp({ ...editingEmp, [field]: { id: null, name: '', startTime: '', endTime: '' } });
+                      }}
+                      className="w-full px-3.5 py-2.5 border rounded-xl bg-white text-sm font-semibold"
+                    >
+                      {second && <option value="none">None (one shift only)</option>}
+                      {!match && !(second && !current.startTime) && <option value="">{current.name || 'No shift'} (current)</option>}
+                      {options.map((x) => (
+                        <option key={x._id} value={x._id}>{x.name} ({x.startTime} - {x.endTime})</option>
+                      ))}
+                    </select>
+                    {second && current.startTime && (
+                      <p className="m-0 mt-1 text-xs text-slate-500">Late marks, automatic check-out and selfies follow these two timings for this employee.</p>
+                    )}
+                  </div>
+                );
+              })}
+
               <div>
                 <label className="text-xs font-bold text-slate-700 block mb-1.5 uppercase tracking-wide">Status</label>
                 <select
@@ -749,6 +789,10 @@ Open Payroll > Salary setup to finish it.`);
                 <span className="text-xs text-slate-700">Brand: <b>{editingEmp.brandName || editingEmp.brandId}</b>{!isSuper && ' (only a Super Admin can change it)'}</span>
                 {isSuper && <button data-perm="employees.manage" type="button" data-testid="dir-brand" onClick={() => { setBrandFor(editingEmp); setEditingEmp(null); }} className="px-3 py-1.5 text-xs font-bold bg-white border border-slate-300 text-slate-800 rounded-lg cursor-pointer">Change brand</button>}
               </div>
+
+              {editError && (
+                <p role="alert" className="m-0 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-700">{editError}</p>
+              )}
 
               <div className="flex justify-end gap-2.5 pt-4 border-t">
                 <button

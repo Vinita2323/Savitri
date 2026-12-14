@@ -152,6 +152,8 @@ const productSchema = new mongoose.Schema(
     purchasePrice: { type: Number, min: 0, default: 0 },
     // Own-store product of ONE admin (no sellerId). Unset = a seller's product, or a platform-owned product. Used by Admin purchases.
     ownerAdminId: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin', default: undefined, index: true },
+    // Seller's copy of an admin's product, made when that admin gave this seller stock
+    sourceProductId: { type: mongoose.Schema.Types.ObjectId, ref: 'Product', default: undefined },
     // Keys of stock changes already applied to this product (purchases / reversals). Makes a stock change exactly-once. Bounded.
     stockRefs: { type: [String], default: undefined, select: false },
     weight: { type: String, default: '' },

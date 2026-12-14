@@ -9,6 +9,7 @@ import Holiday from '../models/Holiday.model.js';
 import LeaveRequest from '../models/LeaveRequest.model.js';
 import { nextSequence } from '../models/Counter.model.js';
 import { capSessions } from './workTime.js';
+import { dayRules, instantOf, slotAt, slotsOf, splitDaySummary } from './splitShift.js';
 
 /** All attendance logic runs in the business timezone, never in the server's local time. */
 export const BUSINESS_TZ = 'Asia/Kolkata';
@@ -252,6 +253,19 @@ const lateInfo = (firstLogin, rules) => {
   return over > grace ? { status: 'Late', lateMinutes: over } : { status: 'Present', lateMinutes: 0 };
 };
 
+/** A split-shift day: late is counted for each shift, and attending only one of them is half a day. */
+const applySplitShift = (att, rules, regular, open, now) => {
+  const spans = regular.filter((s) => s.loginAt).map((s) => [new Date(s.loginAt).getTime(), new Date(s.logoutAt || now).getTime()]);
+  // a check-in recorded by an admin has no session
+  if (att.checkIn && !att.sessions.some((s) => s.loginAt && new Date(s.loginAt).getTime() === new Date(att.checkIn).getTime())) {
+    spans.push([new Date(att.checkIn).getTime(), new Date(att.checkIn).getTime() + 60000]);
+  }
+  const { lateMinutes, attended } = splitDaySummary(att.splitShift, att.dateString, spans, Number(rules.graceMinutes) || 0);
+  att.lateMinutes = lateMinutes;
+  att.status = lateMinutes ? 'Late' : 'Present';
+  if (!open && (attended < 2 || workedMinutes(regular, now) < (Number(rules.halfDayMinutes) || 0))) att.status = 'Half Day';
+};
+
 /** Re-derive status / worked time from the sessions. Locked (leave or manually corrected) rows keep their status. */
 export const recomputeAttendance = (att, rules, now = new Date()) => {
   const open = att.sessions.some((s) => !s.logoutAt);
@@ -277,6 +291,10 @@ export const recomputeAttendance = (att, rules, now = new Date()) => {
       if (workedMinutes(regular, now) < (Number(rules.halfDayMinutes) || 0)) att.status = 'Half Day';
     }
   }
+  if (att.splitShift?.length === 2 && !att.statusLocked && !att.offDay && att.checkIn) {
+    const regular = att.sessions.filter((s) => s.kind !== 'OVERTIME');
+    if (regular.length || !late.length) applySplitShift(att, rules, regular, open, now);
+  }
 };
 
 /**
@@ -289,9 +307,14 @@ export const recordLogin = async (emp, { ip = '', source = 'Web' } = {}) => {
   const rules = await getRules(emp.brandId);
   const sessionId = crypto.randomBytes(8).toString('hex');
   const session = { sessionId, loginAt: now, logoutAt: null, source, ip };
+  // split shift: the session ends with the shift it was started for
+  const slots = slotsOf(emp);
+  const slot = slots ? slotAt(slots, dateString, now) : null;
+  if (slot) session.limitAt = instantOf(dateString, slot.endTime);
+  const day = dayRules(rules, slots);
 
   const filter = { employee: emp._id, dateString };
-  const base = lateInfo(now, rules);
+  const base = lateInfo(now, slot ? { ...rules, officeStartTime: slot.startTime } : rules);
 
   let att = null;
   for (let attempt = 0; attempt < 3 && !att; attempt += 1) {
@@ -309,7 +332,7 @@ export const recordLogin = async (emp, { ip = '', source = 'Web' } = {}) => {
             storeId: emp.storeId || '',
             date: istMidnight(dateString),
             dateString,
-            shift: { name: 'Office hours', startTime: rules.officeStartTime, endTime: rules.officeEndTime, graceMinutes: rules.graceMinutes },
+            shift: { name: slots ? 'Split shift' : 'Office hours', startTime: day.officeStartTime, endTime: day.officeEndTime, graceMinutes: rules.graceMinutes },
             checkIn: now,
             checkInSource: source === 'Mobile' ? 'Mobile' : 'Web',
             status: base.status,
@@ -332,6 +355,7 @@ export const recordLogin = async (emp, { ip = '', source = 'Web' } = {}) => {
     att.checkIn = now;
     att.checkInSource = source === 'Mobile' ? 'Mobile' : 'Web';
   }
+  if (slots && !att.splitShift?.length) att.splitShift = slots; // a row made earlier by an admin or late work
   recomputeAttendance(att, rules, now);
   await att.save();
   return { attendance: att, sessionId, rules };
@@ -350,7 +374,7 @@ export const closeSessions = async (emp, { sessionId = null, all = false } = {})
     const att = await Attendance.findOne({ employee: emp._id, dateString: ds });
     if (!att) continue;
     // a session that is past its limit ended there, not now (the minute job may not have run yet)
-    let changed = capSessions(att, rules, now).length > 0;
+    let changed = capSessions(att, dayRules(rules, att.splitShift), now).length > 0;
     for (const s of att.sessions) {
       if (s.logoutAt) continue;
       if (all || (sessionId && s.sessionId === sessionId)) {

@@ -15,6 +15,7 @@ import { getEligibleSellersForLocation, isValidCoordinate } from '../utils/selle
 import { evaluateSellerStorefrontEligibility, evaluateProductSellerEligibility } from '../utils/sellerEligibility.js';
 import { getEffectiveStock, syncRootStockFromVariants } from '../utils/productStock.js';
 import { canAccessProduct, canAccessSellerId } from '../utils/accessControl.js';
+import { raisesStock, STOCK_RAISE_MESSAGE } from '../utils/stockRaiseGuard.js';
 import { isStrictAdmin, assignedBrandIds } from '../utils/adminAccess.js';
 import { normalizeRole } from '../middleware/authMiddleware.js';
 import { isPlaceholderImage } from '../utils/productImage.js'; // the old stand-in photo is never stored or returned
@@ -690,6 +691,11 @@ export const updateProduct = async (req, res) => {
       }
     }
 
+    // a seller adds stock only through Stock Purchases, which keeps a record of each increase
+    if (req.user?.role === 'seller' && raisesStock(product, updateData)) {
+      return res.status(400).json({ success: false, code: 'STOCK_VIA_PURCHASE', message: STOCK_RAISE_MESSAGE });
+    }
+
     // keep the publishing labels in step with the existing editor fields (status + stock)
     if (updateData.status !== undefined) {
       const live = updateData.status === 'Published';
@@ -806,6 +812,8 @@ export const bulkUpdateMyProducts = async (req, res) => {
     if (set.salePrice !== undefined && set.mrp !== undefined && set.salePrice > set.mrp) return res.status(400).json({ success: false, message: 'Selling price cannot be higher than MRP.' });
     if (set.salePrice !== undefined && set.mrp === undefined) filter.mrp = { $gte: set.salePrice };
     if (set.mrp !== undefined && set.salePrice === undefined) filter.salePrice = { $lte: set.mrp };
+    // bulk edit can lower stock but never raise it (that needs a Stock Purchase)
+    if (set.stock !== undefined) filter.stock = { $gte: set.stock };
     const status = u.status === undefined ? null : String(u.status);
     if (status && !['active', 'inactive'].includes(status)) return res.status(400).json({ success: false, message: 'Status must be active or inactive.' });
     if (Object.keys(set).length === 0 && !status) return res.status(400).json({ success: false, message: 'Nothing to update.' });
@@ -818,7 +826,9 @@ export const bulkUpdateMyProducts = async (req, res) => {
     else if (set.stock !== undefined) pipelineSet.listingStatus = { $cond: [{ $eq: ['$listingStatus', 'inactive'] }, 'inactive', { $cond: [{ $gt: [set.stock, 0] }, 'active', 'out_of_stock'] }] };
     const result = await Product.updateMany(filter, [{ $set: pipelineSet }], { updatePipeline: true });
     invalidateProductsCache();
-    return res.json({ success: true, requested: ids.length, updated: result.modifiedCount || 0, skipped: ids.length - (result.matchedCount || 0), message: `${result.modifiedCount || 0} product(s) updated.` });
+    const skipped = ids.length - (result.matchedCount || 0);
+    const why = set.stock !== undefined && skipped > 0 ? ` ${skipped} skipped: stock can only be increased from Stock Purchases.` : '';
+    return res.json({ success: true, requested: ids.length, updated: result.modifiedCount || 0, skipped, message: `${result.modifiedCount || 0} product(s) updated.${why}` });
   } catch (error) {
     return res.status(500).json({ success: false, message: error.message || 'Bulk update failed' });
   }

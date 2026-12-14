@@ -79,6 +79,10 @@ API.interceptors.request.use(
       return config;
     }
 
+    // Tells the server which panel is asking, so that it never signs one panel in with the other panel's cookie
+    if (currentPath.startsWith('/super-admin')) config.headers['X-Panel'] = 'super_admin';
+    else if (currentPath.startsWith('/admin')) config.headers['X-Panel'] = 'admin';
+
     // Endpoint-specific token resolution
     // Browser path takes priority over request URL so /admin panel always uses admin token
     // (even when it calls /super-admin/* endpoints that are now dual-role accessible)
@@ -87,9 +91,9 @@ API.interceptors.request.use(
     } else if (requestUrl.includes('/user/notifications') || requestUrl.includes('/user/notifications/')) {
       token = localStorage.getItem('savitri_user_token');
     } else if (currentPath.startsWith('/super-admin')) {
-      token = localStorage.getItem('savitri_super_admin_token') || localStorage.getItem('savitri_admin_token');
+      token = localStorage.getItem('savitri_super_admin_token');
     } else if (currentPath.startsWith('/admin')) {
-      token = localStorage.getItem('savitri_admin_token') || localStorage.getItem('savitri_super_admin_token');
+      token = localStorage.getItem('savitri_admin_token');
     } else if (requestUrl.includes('/super-admin')) {
       token = localStorage.getItem('savitri_super_admin_token') || localStorage.getItem('savitri_admin_token');
     } else if (requestUrl.includes('/admin')) {
@@ -128,7 +132,7 @@ API.interceptors.request.use(
     // Admin panel: a brand-restricted admin's selected brand wins over any Super Admin selection left in this tab
     const activeBrandId =
       typeof sessionStorage !== 'undefined'
-        ? (currentPath.startsWith('/admin') && getAdminBrand()) || sessionStorage.getItem('savitri_super_admin_brand')
+        ? currentPath.startsWith('/admin') ? getAdminBrand() : sessionStorage.getItem('savitri_super_admin_brand')
         : null;
     if (activeBrandId) {
       config.headers['X-Brand-Id'] = activeBrandId;
@@ -174,8 +178,6 @@ API.interceptors.response.use(
     // A Super Admin page that was answered with a non-Super-Admin login (for example a City Admin login left in this browser
     // after the Super Admin session ended): send the person to the Super Admin login instead of showing a confusing error
     if (error.response?.status === 403 && /restricted to super_admin/i.test(String(error.response?.data?.message || '')) && typeof window !== 'undefined' && window.location.pathname.startsWith('/super-admin') && !window.location.pathname.startsWith('/super-admin/login')) {
-      const stale = localStorage.getItem('savitri_super_admin_token') ? null : 'admin';
-      if (stale) { localStorage.removeItem('savitri_admin_token'); localStorage.removeItem('savitri_admin_data'); localStorage.removeItem('savitri_admin_session'); }
       localStorage.removeItem('savitri_super_admin_token'); localStorage.removeItem('savitri_super_admin_data'); localStorage.removeItem('savitri_super_admin_session');
       sessionStorage.setItem('savitri_super_admin_auth_expired_redirect', window.location.pathname);
       window.location.href = '/super-admin/login';

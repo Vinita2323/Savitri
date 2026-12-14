@@ -64,3 +64,13 @@ test('restart after check-out (cancelled slot) counts from now, as before', () =
 test('a different interval setting is still respected', () => {
   assert.equal(hhmm(nextDueTime(completed(at('10:00')), 90, at('09:50'))), '11:30');
 });
+
+test('logging in before the shift counts from the actual login selfie, not the shift start', () => {
+  const login = { ...completed(at('09:00')), verificationType: 'LOGIN' };
+  assert.equal(hhmm(nextDueTime(login, INTERVAL, at('07:00'))), '09:00');
+  assert.equal(hhmm(nextDueTime(login, INTERVAL, at('08:50'))), '10:50');
+  assert.equal(hhmm(nextDueTime(login, INTERVAL, at('09:40'))), '11:40');
+  // the selfies after it keep their schedule when sent a little early
+  const periodic = { ...completed(at('09:00')), verificationType: 'PERIODIC' };
+  assert.equal(hhmm(nextDueTime(periodic, INTERVAL, at('08:45'))), '11:00');
+});

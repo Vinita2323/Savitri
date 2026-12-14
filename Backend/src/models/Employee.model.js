@@ -94,6 +94,13 @@ const employeeSchema = new mongoose.Schema(
       startTime: { type: String, default: '09:00' },
       endTime: { type: String, default: '18:00' },
     },
+    // A second working period on the same day (split shift). Empty for everyone who works one shift.
+    secondShift: {
+      id: { type: mongoose.Schema.Types.ObjectId, ref: 'Shift', default: null },
+      name: { type: String, default: '' },
+      startTime: { type: String, default: '' },
+      endTime: { type: String, default: '' },
+    },
     emergencyContact: {
       name: { type: String, default: '' },
       relationship: { type: String, default: '' },

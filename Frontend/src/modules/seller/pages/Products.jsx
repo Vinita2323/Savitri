@@ -5,12 +5,15 @@ import {
   AlertCircle, ExternalLink, ArrowRight, Layers, DollarSign, Tag, Info, RotateCcw, Ban
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import { sellerPurchaseService } from '../../../services/sellerPurchaseService';
 import { productService, authService, categoryService } from '../../../services/authService';
 import { getImageUrl, handleImageError, getInitialSvgDataUrl, compressAndResizeImage, uploadFileViaApi, isPlaceholderImage } from '../../../utils/imageUtils';
 import { getEffectiveStock } from '../../../utils/productStock';
 
 const Products = () => {
   const navigate = useNavigate();
+  const [waiting, setWaiting] = useState(0); // stock from the admin not yet accepted
+  useEffect(() => { sellerPurchaseService.fromAdmin().then((r) => setWaiting(r.pending || 0)).catch(() => {}); }, []);
   const [searchTerm, setSearchTerm] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('All');
   const [statusFilter, setStatusFilter] = useState('All');
@@ -383,7 +386,8 @@ const Products = () => {
       sku: editFormData.sku,
       salePrice: Number(editFormData.salePrice || 0),
       mrp: Number(editFormData.mrp || editFormData.salePrice || 0),
-      stock: Number(editFormData.stock || 0),
+      // sent only when lowered here: an untouched number must not overwrite sales made while the popup was open
+      ...(Number(editFormData.stock || 0) !== getEffectiveStock(editingProduct) ? { stock: Number(editFormData.stock || 0) } : {}),
       status: editFormData.status,
       mainImage: cleanMainImage,
       ...(descStatus === 'ready' ? { description: editFormData.description } : {}), // never overwrite with an unloaded value
@@ -505,6 +509,13 @@ const Products = () => {
           </button>
         </div>
       </div>
+
+      {waiting > 0 && (
+        <div className="bg-orange-50 border border-orange-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <p className="m-0 text-sm font-medium text-slate-800">Your admin has sent you stock ({waiting} waiting). Accept it to see it in this list.</p>
+          <button type="button" onClick={() => navigate('/seller/from-admin')} className="bg-[#ff7526] hover:bg-[#e65507] text-white text-sm font-medium py-2 px-4 rounded-lg border-none cursor-pointer">View</button>
+        </div>
+      )}
 
       {/* Main Unified Card Container */}
       <div className="rounded-xl overflow-hidden shadow-sm border border-slate-200 bg-white">
@@ -967,12 +978,20 @@ const Products = () => {
                   <input
                     type="number"
                     min="0"
+                    max={getEffectiveStock(editingProduct)}
                     required
+                    disabled={editingProduct.hasVariants}
                     value={editFormData.stock}
                     onChange={(e) => setEditFormData({ ...editFormData, stock: e.target.value })}
                     placeholder="0"
-                    className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 focus:outline-none focus:border-[#ff7526] transition-all font-semibold"
+                    className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 focus:outline-none focus:border-[#ff7526] transition-all font-semibold disabled:bg-slate-100"
                   />
+                  <p className="mt-1.5 mb-0 text-[11px] text-slate-500">
+                    {editingProduct.hasVariants ? 'Lower variant stock in Full Editor. ' : 'You can only lower it here. '}
+                    <button type="button" onClick={() => navigate(`/seller/purchases?product=${editingProduct._id || editingProduct.id}`)} className="p-0 bg-transparent border-none cursor-pointer text-[11px] font-semibold text-[#ff7526] hover:underline">
+                      + Add stock (record purchase)
+                    </button>
+                  </p>
                 </div>
               </div>
 

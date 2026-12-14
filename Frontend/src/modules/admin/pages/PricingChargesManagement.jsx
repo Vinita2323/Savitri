@@ -37,15 +37,17 @@ import {
 } from 'lucide-react';
 import pricingService from '../../../services/pricingService';
 
+// Vehicle transport pricing is hidden while vehicle booking is not offered; set to true to show its tab again.
+const SHOW_TRANSPORT_PRICING = false;
+const tabFor = (tab) => (!SHOW_TRANSPORT_PRICING || tab === 'delivery' || tab === 'pricing_delivery' ? 'delivery' : 'transport');
+
 export const PricingChargesManagement = ({ initialTab = 'transport' }) => {
   // Top-Level Tab: 'transport' | 'delivery'
-  const [activeTab, setActiveTab] = useState(
-    initialTab === 'delivery' || initialTab === 'pricing_delivery' ? 'delivery' : 'transport'
-  );
+  const [activeTab, setActiveTab] = useState(() => tabFor(initialTab));
 
   // Sync tab if parent prop changes
   useEffect(() => {
-    setActiveTab(initialTab === 'delivery' || initialTab === 'pricing_delivery' ? 'delivery' : 'transport');
+    setActiveTab(tabFor(initialTab));
   }, [initialTab]);
 
   // ── Data States ────────────────────────────────────────────────────────────
@@ -522,11 +524,11 @@ export const PricingChargesManagement = ({ initialTab = 'transport' }) => {
               </h1>
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
                 <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                Live Fleet Pricing
+                {SHOW_TRANSPORT_PRICING ? 'Live Fleet Pricing' : 'Live Pricing'}
               </span>
             </div>
             <p className="text-sm text-slate-500 m-0 mt-1 font-normal">
-              Manage per-vehicle transport fees (Motorcycle, 3 Wheeler, Trucks), waiting rates, and delivery charges.
+              {SHOW_TRANSPORT_PRICING ? 'Manage per-vehicle transport fees (Motorcycle, 3 Wheeler, Trucks), waiting rates, and delivery charges.' : 'Manage delivery charges.'}
             </p>
           </div>
         </div>
@@ -534,20 +536,22 @@ export const PricingChargesManagement = ({ initialTab = 'transport' }) => {
         {/* Tab Selector & Quick Action */}
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center bg-slate-100 p-1.5 rounded-xl border border-slate-200">
-            <button
-              onClick={() => {
-                setActiveTab('transport');
-                setIsEditingActiveTransport(false);
-              }}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg font-medium text-sm transition-all cursor-pointer border-none ${
-                activeTab === 'transport'
-                  ? 'bg-white text-slate-900 shadow-sm font-semibold'
-                  : 'text-slate-600 hover:text-slate-900 bg-transparent'
-              }`}
-            >
-              <Truck size={17} className={activeTab === 'transport' ? 'text-[#F7941D]' : 'text-slate-400'} />
-              <span>Vehicle Transport Fees</span>
-            </button>
+            {SHOW_TRANSPORT_PRICING && (
+              <button
+                onClick={() => {
+                  setActiveTab('transport');
+                  setIsEditingActiveTransport(false);
+                }}
+                className={`flex items-center gap-2 px-4 py-2 rounded-lg font-medium text-sm transition-all cursor-pointer border-none ${
+                  activeTab === 'transport'
+                    ? 'bg-white text-slate-900 shadow-sm font-semibold'
+                    : 'text-slate-600 hover:text-slate-900 bg-transparent'
+                }`}
+              >
+                <Truck size={17} className={activeTab === 'transport' ? 'text-[#F7941D]' : 'text-slate-400'} />
+                <span>Vehicle Transport Fees</span>
+              </button>
+            )}
 
             <button
               onClick={() => {
@@ -611,7 +615,7 @@ export const PricingChargesManagement = ({ initialTab = 'transport' }) => {
       {loading ? (
         <div className="flex flex-col items-center justify-center p-16 bg-white rounded-2xl border border-slate-200 shadow-2xs">
           <Loader2 size={36} className="text-[#F7941D] animate-spin mb-3" />
-          <p className="text-base font-semibold text-slate-700 m-0">Loading vehicle pricing & rates...</p>
+          <p className="text-base font-semibold text-slate-700 m-0">Loading pricing & rates...</p>
         </div>
       ) : activeTab === 'transport' ? (
         /* ====================================================================== */

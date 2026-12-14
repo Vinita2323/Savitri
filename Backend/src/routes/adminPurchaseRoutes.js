@@ -7,6 +7,7 @@ import { protect } from '../middleware/authMiddleware.js';
 import { resolveBrandScope } from '../middleware/scopeMiddleware.js';
 import { simpleRateLimit } from '../middleware/simpleRateLimit.js';
 import * as c from '../controllers/adminPurchaseController.js';
+import * as t from '../controllers/stockTransferController.js';
 
 const router = express.Router();
 
@@ -35,7 +36,12 @@ router.get('/suppliers', c.listMySuppliers); // before '/:id'
 router.post('/invoice', simpleRateLimit({ windowMs: 60_000, max: 60 }), c.invoiceUploadMiddleware, c.uploadInvoice);
 router.post('/proof', simpleRateLimit({ windowMs: 60_000, max: 40 }), c.invoiceUploadMiddleware, c.uploadProofPhoto);
 
-// Associated sellers: READ ONLY (there is deliberately no write route here)
+// Give stock from the admin's own store to an associated seller, and take it back (before '/:id')
+router.get('/transfers', t.listTransfers);
+router.post('/transfers', requireBrandForWrite, simpleRateLimit({ windowMs: 60_000, max: 60 }), t.createTransfer);
+router.put('/transfers/:id/cancel', requireBrandForWrite, simpleRateLimit({ windowMs: 60_000, max: 60 }), t.cancelTransfer);
+
+// Associated sellers' own purchases: READ ONLY (there is deliberately no write route here)
 router.get('/sellers', c.listAssociatedSellers);
 router.get('/sellers/purchases', c.listAssociatedSellerPurchases);
 router.get('/sellers/purchases/:id', c.getAssociatedSellerPurchase);

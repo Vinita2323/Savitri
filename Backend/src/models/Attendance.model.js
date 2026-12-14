@@ -43,6 +43,11 @@ const attendanceSchema = new mongoose.Schema(
       endTime: { type: String, default: '18:00' },
       graceMinutes: { type: Number, default: 15 },
     },
+    // Copy of the employee's two periods on a split-shift day (empty otherwise); late marks are counted against these.
+    splitShift: {
+      type: [{ _id: false, startTime: String, endTime: String }],
+      default: [],
+    },
     checkIn: {
       type: Date,
       default: null,
