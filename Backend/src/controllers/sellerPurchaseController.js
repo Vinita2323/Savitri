@@ -364,6 +364,7 @@ export const cancelSellerPurchase = async (req, res, next) => {
     const purchase = await SellerPurchase.findOne({ _id: req.params.id, sellerId });
     if (!purchase) return res.status(404).json({ success: false, message: 'Purchase not found.' });
     if (purchase.status === 'CANCELLED') return res.status(400).json({ success: false, message: 'This purchase is already cancelled.' });
+    if (purchase.fromAdminId) return res.status(403).json({ success: false, message: 'This stock was given to you by your admin. Only the admin can take it back.' });
 
     if (purchase.stockUpdated) {
       const qty = purchase.quantity;

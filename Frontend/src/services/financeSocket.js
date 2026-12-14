@@ -2,13 +2,16 @@ import { io } from 'socket.io-client';
 import { getBaseApiUrl } from './api';
 
 const TOKEN_KEYS = {
-  admin: ['savitri_super_admin_token', 'savitri_admin_token'],
+  admin: ['savitri_admin_token'],
+  super_admin: ['savitri_super_admin_token'],
   seller: ['savitri_seller_token'],
   captain: ['savitri_captain_token'],
 };
 
 const readToken = (role) => {
-  for (const key of TOKEN_KEYS[role] || []) {
+  // the same pages are used by both admin panels; each connects with its own login
+  const panel = role === 'admin' && window.location.pathname.startsWith('/super-admin') ? 'super_admin' : role;
+  for (const key of TOKEN_KEYS[panel] || []) {
     const v = localStorage.getItem(key);
     if (v && v !== 'null' && v !== 'undefined') return v.trim();
   }

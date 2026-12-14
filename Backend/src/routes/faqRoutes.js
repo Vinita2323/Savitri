@@ -1,4 +1,6 @@
 import { protect } from '../middleware/authMiddleware.js';
+import { optionalAuth } from '../middleware/optionalAuth.js';
+import { resolveBrandScope } from '../middleware/scopeMiddleware.js';
 import express from 'express';
 import {
   getPublicFaqs,
@@ -10,13 +12,14 @@ import {
 
 const router = express.Router();
 
-// Public routes
-router.get('/', getPublicFaqs);
+// Public: platform FAQs, plus the signed-in seller's / captain's own brand FAQs
+router.get('/', optionalAuth, getPublicFaqs);
 
-// Admin routes
-router.get('/admin', protect('admin', 'super_admin'), getAdminFaqs);
-router.post('/', protect('admin', 'super_admin'), createFaq);
-router.put('/:id', protect('admin', 'super_admin'), updateFaq);
-router.delete('/:id', protect('admin', 'super_admin'), deleteFaq);
+// Admin: "All Brands" manages the platform-wide FAQs, a selected brand manages that brand's own
+const admin = [protect('admin', 'super_admin'), resolveBrandScope];
+router.get('/admin', ...admin, getAdminFaqs);
+router.post('/', ...admin, createFaq);
+router.put('/:id', ...admin, updateFaq);
+router.delete('/:id', ...admin, deleteFaq);
 
 export default router;

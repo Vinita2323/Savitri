@@ -8,6 +8,7 @@ import Seller from '../models/Seller.model.js';
 import SellerPurchase from '../models/SellerPurchase.model.js';
 import AdminPurchase, { PAY_METHODS, PAY_STATUSES } from '../models/AdminPurchase.model.js';
 import StockMovement from '../models/StockMovement.model.js';
+import StockTransfer from '../models/StockTransfer.model.js';
 import { canAccessAllBrands } from '../middleware/scopeMiddleware.js';
 import { scopedSellerIds } from './sellerPurchaseController.js';
 import { invalidateProductsCache } from './productController.js';
@@ -30,7 +31,7 @@ import { BILL_TYPES_TEXT, MAX_BILL_FILES, billsOf, shortName, sniffBill } from '
 let indexesReady = null;
 /** The app disables mongoose autoIndex; the unique keys below are what make duplicate prevention safe, so make sure they exist first. */
 export const ensurePurchaseIndexes = () => {
-  if (!indexesReady) indexesReady = Promise.all([AdminPurchase.createIndexes(), StockMovement.createIndexes()]).catch((e) => { indexesReady = null; throw e; });
+  if (!indexesReady) indexesReady = Promise.all([AdminPurchase.createIndexes(), StockMovement.createIndexes(), StockTransfer.createIndexes()]).catch((e) => { indexesReady = null; throw e; });
   return indexesReady;
 };
 
@@ -115,7 +116,7 @@ export const eligibleFilter = async (req) => {
   }
   return mine;
 };
-const productEligible = async (req, product) => {
+export const productEligible = async (req, product) => {
   if (!product || product.sellerId) return false;
   if (product.ownerAdminId) return String(product.ownerAdminId) === String(req.user.id);
   return isSuper(req) || (await canAccessAllBrands(req.user));
@@ -609,9 +610,13 @@ export const listStockUpdates = async (req, res) => {
   try {
     const q = req.query || {};
     // my own-store stock changes + the changes made by my purchases on platform products
-    const mine = await AdminPurchase.find({ adminId: req.user.id }).distinct('purchaseId');
+    const mine = [
+      ...(await AdminPurchase.find({ adminId: req.user.id }).distinct('purchaseId')),
+      ...(await StockTransfer.find({ adminId: req.user.id }).distinct('transferId')),
+      ...(await SellerPurchase.find({ fromAdminId: req.user.id }).distinct('purchaseId')),
+    ];
     const f = { referenceId: { $in: mine } };
-    if (q.type && ['PURCHASE', 'PURCHASE_REVERSAL', 'PURCHASE_ROLLBACK'].includes(String(q.type))) f.type = String(q.type);
+    if (q.type && ['PURCHASE', 'PURCHASE_REVERSAL', 'PURCHASE_ROLLBACK', 'TRANSFER_OUT', 'TRANSFER_BACK'].includes(String(q.type))) f.type = String(q.type);
     const from = day(q.from); const to = day(q.to, true);
     if (from || to) f.createdAt = { ...(from ? { $gte: from } : {}), ...(to ? { $lte: to } : {}) };
     const s = String(q.search || '').trim().slice(0, 80);

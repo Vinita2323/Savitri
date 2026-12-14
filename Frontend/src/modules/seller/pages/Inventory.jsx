@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { AlertTriangle, Plus, Search, Download, ChevronDown, FileText, FileSpreadsheet, RefreshCw, Box, ArrowUpRight, ArrowDownRight } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { AlertTriangle, Plus, Search, Download, ChevronDown, FileText, FileSpreadsheet, RefreshCw, Box } from 'lucide-react';
 import { productService, authService } from '../../../services/authService';
 import { getEffectiveStock } from '../../../utils/productStock';
 
@@ -16,8 +17,19 @@ const Inventory = () => {
   // Stock Adjustment Modal State
   const [adjustModalItem, setAdjustModalItem] = useState(null);
   const [adjustAmount, setAdjustAmount] = useState('');
-  const [adjustType, setAdjustType] = useState('add'); // 'add' or 'deduct'
+  const [adjustError, setAdjustError] = useState('');
   const [adjusting, setAdjusting] = useState(false);
+
+  const navigate = useNavigate();
+  // stock is added only by recording a purchase; this page can just lower it (wrong count, damaged goods)
+  const addStock = (item) => navigate(item?._id ? `/seller/purchases?product=${item._id}` : '/seller/purchases');
+  const openDeduct = (item) => {
+    // variant stock is kept per variant, so it is corrected in the product editor
+    if (item.rawProduct?.hasVariants) return navigate(`/seller/product/edit/${item._id}`);
+    setAdjustModalItem(item);
+    setAdjustAmount('');
+    setAdjustError('');
+  };
 
   const fetchInventory = async () => {
     setLoading(true);
@@ -94,85 +106,24 @@ const Inventory = () => {
 
   const handleAdjustStockSubmit = async (e) => {
     e.preventDefault();
-    if (!adjustModalItem || !adjustAmount) return;
-
-    const amountNum = Math.abs(Number(adjustAmount));
-    if (isNaN(amountNum) || amountNum === 0) return;
+    if (!adjustModalItem) return;
+    const amountNum = Number(adjustAmount);
+    if (!Number.isInteger(amountNum) || amountNum < 1 || amountNum > adjustModalItem.available) {
+      setAdjustError(`Enter a whole number from 1 to ${adjustModalItem.available}.`);
+      return;
+    }
 
     setAdjusting(true);
-    const delta = adjustType === 'add' ? amountNum : -amountNum;
-    const newAvailable = Math.max(0, adjustModalItem.available + delta);
-
-    let newStatus = 'In Stock';
-    if (newAvailable === 0) newStatus = 'Out of Stock';
-    else if (newAvailable <= adjustModalItem.threshold) newStatus = 'Low Stock';
-
-    // Update state locally
-    setInventory(prev => prev.map(item => {
-      if (item.id === adjustModalItem.id) {
-        return {
-          ...item,
-          available: newAvailable,
-          status: newStatus
-        };
-      }
-      return item;
-    }));
-
-    // Update in backend API if _id exists
-    if (adjustModalItem._id) {
-      try {
-        await productService.updateProduct(adjustModalItem._id, {
-          stock: newAvailable,
-          status: newStatus === 'Out of Stock' ? 'Draft' : 'Published'
-        });
-      } catch (err) {
-        console.warn('Backend stock update warning:', err.message);
-      }
+    setAdjustError('');
+    try {
+      await productService.updateProduct(adjustModalItem._id, { stock: adjustModalItem.available - amountNum });
+      setAdjustModalItem(null);
+      await fetchInventory();
+    } catch (err) {
+      setAdjustError(err.response?.data?.message || 'Could not update the stock. Please try again.');
+    } finally {
+      setAdjusting(false);
     }
-
-    // Update in localStorage custom products
-    const localProds = JSON.parse(localStorage.getItem('savitri_custom_products') || '[]');
-    const updatedLocal = localProds.map(p => {
-      if ((p._id || p.id) === adjustModalItem.id || p.name === adjustModalItem.name) {
-        return { ...p, stock: newAvailable };
-      }
-      return p;
-    });
-    localStorage.setItem('savitri_custom_products', JSON.stringify(updatedLocal));
-
-    setAdjusting(false);
-    setAdjustModalItem(null);
-    setAdjustAmount('');
-  };
-
-  const handleQuickAdjust = async (item, delta) => {
-    const newAvailable = Math.max(0, item.available + delta);
-    let newStatus = 'In Stock';
-    if (newAvailable === 0) newStatus = 'Out of Stock';
-    else if (newAvailable <= item.threshold) newStatus = 'Low Stock';
-
-    setInventory(prev => prev.map(i => {
-      if (i.id === item.id) {
-        return { ...i, available: newAvailable, status: newStatus };
-      }
-      return i;
-    }));
-
-    if (item._id) {
-      try {
-        await productService.updateProduct(item._id, { stock: newAvailable });
-      } catch (e) {}
-    }
-
-    const localProds = JSON.parse(localStorage.getItem('savitri_custom_products') || '[]');
-    const updatedLocal = localProds.map(p => {
-      if ((p._id || p.id) === item.id || p.name === item.name) {
-        return { ...p, stock: newAvailable };
-      }
-      return p;
-    });
-    localStorage.setItem('savitri_custom_products', JSON.stringify(updatedLocal));
   };
 
   const exportInventory = (format = 'csv') => {
@@ -213,17 +164,11 @@ const Inventory = () => {
           <p className="text-sm font-normal text-slate-500 mt-1">Real-time stock audit and stock refill alerts.</p>
         </div>
         <button 
-          onClick={() => {
-            if (inventory.length > 0) {
-              setAdjustModalItem(inventory[0]);
-              setAdjustAmount('50');
-              setAdjustType('add');
-            }
-          }}
+          onClick={() => addStock()}
           className="bg-[#ff7526] hover:bg-[#e65507] text-white font-medium py-2.5 px-4 rounded-lg shadow-sm transition-colors cursor-pointer border-none flex items-center gap-2 text-sm"
         >
           <Plus size={18} strokeWidth={2} />
-          Adjust Stock Level
+          Add Stock (Record Purchase)
         </button>
       </div>
 
@@ -254,7 +199,7 @@ const Inventory = () => {
           <div className="bg-white rounded-2xl p-6 max-w-md w-full shadow-2xl space-y-4 border border-slate-100 animate-in fade-in zoom-in-95">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                <Box size={18} className="text-[#ff7526]" /> Adjust Item Stock
+                <Box size={18} className="text-[#ff7526]" /> Reduce Item Stock
               </h3>
               <button 
                 type="button" 
@@ -273,44 +218,19 @@ const Inventory = () => {
 
             <form onSubmit={handleAdjustStockSubmit} className="space-y-4">
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Action Type</label>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setAdjustType('add')}
-                    className={`py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-all border ${
-                      adjustType === 'add' 
-                        ? 'bg-emerald-50 text-emerald-700 border-emerald-300 shadow-2xs font-bold' 
-                        : 'bg-slate-50 text-slate-600 border-slate-200'
-                    }`}
-                  >
-                    <ArrowUpRight size={14} /> Add Stock (+)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setAdjustType('deduct')}
-                    className={`py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-all border ${
-                      adjustType === 'deduct' 
-                        ? 'bg-red-50 text-red-700 border-red-300 shadow-2xs font-bold' 
-                        : 'bg-slate-50 text-slate-600 border-slate-200'
-                    }`}
-                  >
-                    <ArrowDownRight size={14} /> Deduct Stock (-)
-                  </button>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Quantity to {adjustType === 'add' ? 'Add' : 'Deduct'} *</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Quantity to Deduct *</label>
                 <input 
                   type="number"
                   required
                   min="1"
-                  placeholder="e.g. 50"
+                  max={adjustModalItem.available}
+                  placeholder="e.g. 5"
                   value={adjustAmount}
                   onChange={(e) => setAdjustAmount(e.target.value)}
                   className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-sm font-semibold text-slate-900 focus:outline-none focus:border-[#ff7526]"
                 />
+                <p className="text-[11px] text-slate-500 mt-1.5 mb-0">For a wrong count or damaged goods. To add stock, record a purchase.</p>
+                {adjustError && <p className="text-xs text-red-600 mt-1.5 mb-0">{adjustError}</p>}
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-2">
@@ -488,29 +408,19 @@ const Inventory = () => {
                   <td className="px-6 py-4 text-right">
                     <div className="flex items-center justify-end gap-1.5">
                       <button 
-                        onClick={() => handleQuickAdjust(item, 50)}
+                        onClick={() => addStock(item)}
                         className="px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 rounded-md font-medium text-xs border border-emerald-200 cursor-pointer transition-colors"
-                        title="Add 50 stock"
+                        title="Record a purchase to add stock"
                       >
-                        + Add 50
-                      </button>
-                      <button 
-                        onClick={() => handleQuickAdjust(item, -50)}
-                        className="px-2.5 py-1 bg-red-50 hover:bg-red-100 text-red-700 rounded-md font-medium text-xs border border-red-200 cursor-pointer transition-colors"
-                        title="Deduct 50 stock"
-                      >
-                        - Deduct 50
+                        + Add Stock
                       </button>
                       <button
-                        onClick={() => {
-                          setAdjustModalItem(item);
-                          setAdjustAmount('50');
-                          setAdjustType('add');
-                        }}
-                        className="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md font-medium text-xs border border-slate-200 cursor-pointer transition-colors"
-                        title="Custom stock level adjustment"
+                        onClick={() => openDeduct(item)}
+                        disabled={item.available === 0}
+                        className="px-2.5 py-1 bg-red-50 hover:bg-red-100 text-red-700 rounded-md font-medium text-xs border border-red-200 cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-default"
+                        title="Reduce stock (wrong count or damaged)"
                       >
-                        Custom
+                        - Deduct
                       </button>
                     </div>
                   </td>

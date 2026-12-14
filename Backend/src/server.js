@@ -114,6 +114,7 @@ const corsOptions = {
     'Accept',
     'Origin',
     'X-Brand-Id',
+    'X-Panel',
     'X-Region-Id',
     'x-brand-id',
     'x-region-id',

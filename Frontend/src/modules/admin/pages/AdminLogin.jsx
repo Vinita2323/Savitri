@@ -98,7 +98,7 @@ export const AdminLogin = () => {
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-4 pt-2" autoComplete="on">
+        <form onSubmit={handleSubmit} className="space-y-4 pt-2" autoComplete="off">
           <div>
             <label className="text-xs font-semibold text-slate-300 block mb-1.5">Admin Email</label>
             <div className="relative">
@@ -106,7 +106,8 @@ export const AdminLogin = () => {
               <input
                 type="text"
                 required
-                autoComplete="username"
+                name="admin-panel-email"
+                autoComplete="off"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="savitriadmin@savitri.com"
@@ -122,7 +123,8 @@ export const AdminLogin = () => {
               <input
                 type={showPassword ? 'text' : 'password'}
                 required
-                autoComplete="current-password"
+                name="admin-panel-password"
+                autoComplete="new-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Enter password"

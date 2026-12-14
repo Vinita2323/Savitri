@@ -25,6 +25,8 @@ const faqSchema = new mongoose.Schema(
       type: Number,
       default: 0,
     },
+    // '' = shared by every brand. A brand slug = shown only to that brand's sellers and captains.
+    brandId: { type: String, trim: true, default: '', index: true },
   },
   {
     timestamps: true,

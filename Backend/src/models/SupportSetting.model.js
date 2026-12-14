@@ -2,6 +2,9 @@ import mongoose from 'mongoose';
 
 const supportSettingSchema = new mongoose.Schema(
   {
+    // '' = the platform-wide default. A brand slug = that brand's own seller / captain support contacts,
+    // which override the default on the Help & Support pages of that brand's sellers and captains.
+    brandId: { type: String, trim: true, default: '', index: true },
     customerPhone: {
       type: String,
       default: '+91 63774 60692',

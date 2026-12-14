@@ -45,6 +45,7 @@ import {
 } from '../services/employeeCore.js';
 import { renderXlsx, renderTablePdf } from '../services/payrollReports.js';
 import { summaryTable, employeeTable } from '../services/workReports.js';
+import { dayRules, slotsOf } from '../services/splitShift.js';
 
 const fail = (res, status, message, extra = {}) => res.status(status).json({ success: false, message, ...extra });
 const serverError = (res, err) => {
@@ -435,7 +436,7 @@ export const getDailyAttendance = async (req, res) => {
     const recordedThatDay = await Attendance.distinct('employee', { ...bf, dateString: date });
     empFilter.$and = [{ $or: [inSystemOnFilter(date), { _id: { $in: recordedThatDay } }] }];
     const total = await Employee.countDocuments(empFilter);
-    const emps = await Employee.find(empFilter).select('fullName employeeId department designation brandId brandName avatar joiningDate createdAt').sort({ fullName: 1 }).skip((page - 1) * limit).limit(limit).lean();
+    const emps = await Employee.find(empFilter).select('fullName employeeId department designation brandId brandName avatar joiningDate createdAt shift secondShift').sort({ fullName: 1 }).skip((page - 1) * limit).limit(limit).lean();
     const [records, holidays] = await Promise.all([
       Attendance.find({ employee: { $in: emps.map((e) => e._id) }, dateString: date }).lean(),
       Holiday.find({ dateString: date, isOptional: { $ne: true } }).lean(),
@@ -446,7 +447,7 @@ export const getDailyAttendance = async (req, res) => {
     const ruleCache = {};
     for (const e of emps) {
       ruleCache[e.brandId] = ruleCache[e.brandId] || (await getRules(e.brandId));
-      const rules = ruleCache[e.brandId];
+      const rules = dayRules(ruleCache[e.brandId], slotsOf(e));
       const rec = byEmp[String(e._id)];
       let status = rec?.status;
       if (!rec) {
@@ -763,6 +764,7 @@ export const correctAttendance = async (req, res) => {
       }
     } else if (inT || outT) {
       att.statusLocked = false;
+      if (!att.splitShift?.length) att.splitShift = slotsOf(emp) || [];
       recomputeAttendance(att, await getRules(emp.brandId));
     }
     att.notes = reason;

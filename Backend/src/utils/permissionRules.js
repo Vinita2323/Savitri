@@ -115,6 +115,8 @@ rule('GET', '/super-admin/stores(/:)?', ['sellers.view']);
 rule('GET', '/admin-purchases(/.*)?', ['purchases.view']);
 rule('POST', '/admin-purchases(/products|/invoice|/proof)?', ['purchases.create']);
 rule('PUT', '/admin-purchases/:/cancel', ['purchases.edit']);
+rule('POST', '/admin-purchases/transfers', ['purchases.create']);
+rule('PUT', '/admin-purchases/transfers/:/cancel', ['purchases.edit']);
 
 // ── POS ──
 rule('GET', '/pos/.+', ['pos.view']);
@@ -172,6 +174,7 @@ rule('POST', '/employees/leaves', ['leaves.create']);
 rule('PATCH', '/employees/leaves/:/review', decide('leaves', (b) => b.status, ['approved'], ['rejected']));
 rule('GET', '/employees/(shifts|holidays)', ['attendance.view', 'employees.view']);
 rule('POST', '/employees/(shifts|holidays)', ['attendance.edit']);
+rule('PUT DELETE', '/employees/shifts/:', ['attendance.edit']);
 // the staff list is the picker on the attendance, task and leave screens
 rule('GET', '/employees', ['employees.view', 'attendance.view', 'tasks.view', 'leaves.view', 'payroll.view']);
 rule('GET', '/employees/:', ['employees.view']);
@@ -258,7 +261,8 @@ rule('PUT', '/faqs/:', ['content.edit']);
 rule('DELETE', '/faqs/:', ['content.delete']);
 rule('POST PUT', '/policies', ['content.edit']);
 rule('DELETE', '/policies/:', ['content.delete']);
-rule('PUT', '/(support-settings|support)', ['content.edit']);
+rule('GET', '/(support-settings|support)/admin', ['content.view']);
+rule('PUT DELETE', '/(support-settings|support)', ['content.edit']);
 for (const base of ['/pricing/admin(/(transport|vehicles|delivery))?', '/transport/vehicles(/admin/all)?']) rule('GET', base, ['pricing.view', 'transport.view']);
 rule('POST', '/(pricing/admin/(transport|vehicles|delivery)|transport/vehicles)', ['pricing.create']);
 rule('PUT PATCH', '/(pricing/admin/(transport|vehicles|delivery)|transport/vehicles)/:(/activate)?', ['pricing.edit']);

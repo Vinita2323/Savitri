@@ -99,16 +99,14 @@ export const AdminSidebar = () => {
     localStorage.removeItem('savitri_admin_token');
     localStorage.removeItem('savitri_admin_data');
     localStorage.removeItem('savitri_admin_session');
-    // The admin pages fall back to a saved Super Admin login when no admin login exists, so a leftover Super Admin
-    // session would sign you straight back in. Logging out of the Admin Panel ends that browser session too.
-    localStorage.removeItem('savitri_super_admin_token');
-    localStorage.removeItem('savitri_super_admin_data');
-    localStorage.removeItem('savitri_super_admin_session');
     localStorage.removeItem('adminToken');
     localStorage.removeItem('adminUser');
     localStorage.removeItem('token');
     localStorage.removeItem('user');
+    // the Super Admin's brand choice in this tab belongs to the other panel
+    const superAdminBrand = sessionStorage.getItem('savitri_super_admin_brand');
     sessionStorage.clear();
+    if (superAdminBrand) sessionStorage.setItem('savitri_super_admin_brand', superAdminBrand);
     setShowLogoutModal(false);
     navigate('/admin/login', { replace: true });
   };
@@ -230,28 +228,8 @@ export const AdminSidebar = () => {
         { id: 'faqs', label: 'FAQ', icon: HelpCircle },
       ]
     },
-    {
-      title: 'TRANSPORT & LOGISTICS',
-      items: [
-        {
-          id: 'transport',
-          label: 'Vehicle Logistics',
-          icon: Truck,
-          submenu: [
-            { id: 'transport_all', label: 'All Logistics Bookings', icon: Truck },
-            { id: 'transport_searching', label: 'Searching Captain', icon: Clock },
-            { id: 'transport_active', label: 'In-Transit Freight', icon: Navigation },
-            { id: 'transport_completed', label: 'Delivered Trips', icon: CheckCircle },
-            { id: 'transport_cancelled', label: 'Cancelled Trips', icon: XCircle },
-          ]
-        },
-        {
-          id: 'vehicle_details',
-          label: 'Vehicle Details',
-          icon: Car
-        },
-      ]
-    },
+    // The Transport & Logistics menu is hidden: vehicle booking is not offered (the user app redirects /transport to home).
+    // Its pages and APIs are still in place; add the section back here to bring it into the menu.
     {
       title: 'ORDER SECTION',
       items: [
@@ -316,6 +294,7 @@ export const AdminSidebar = () => {
           submenu: [
             { id: 'purchase_dashboard', label: 'Purchase Dashboard' },
             { id: 'purchase_new', label: 'Add New Purchase' },
+            { id: 'purchase_mystock', label: 'My Stock' },
             { id: 'purchase_history', label: 'Purchase History' },
             { id: 'purchase_stock', label: 'Stock Updates' },
             { id: 'purchase_sellers', label: 'Associated Seller Purchases' },
@@ -395,7 +374,6 @@ export const AdminSidebar = () => {
           label: 'Pricing & Charges',
           icon: DollarSign,
           submenu: [
-            { id: 'pricing_transport', label: 'Transport Charges' },
             { id: 'pricing_delivery', label: 'Delivery Charges' },
           ]
         },

@@ -2,6 +2,10 @@ import API from './api';
 
 // A seller's own stock purchases (restocks). The seller token is picked up from the /seller page path.
 export const sellerPurchaseService = {
+  // stock sent by the seller's admin
+  fromAdmin: async () => (await API.get('/seller-purchases/from-admin')).data,
+  acceptFromAdmin: async (id) => (await API.post(`/seller-purchases/from-admin/${id}/accept`)).data,
+  rejectFromAdmin: async (id, reason = '') => (await API.post(`/seller-purchases/from-admin/${id}/reject`, { reason })).data,
   list: async (params = {}) => (await API.get('/seller-purchases', { params })).data,
   suppliers: async () => (await API.get('/seller-purchases/suppliers')).data,
   create: async (payload) => (await API.post('/seller-purchases', payload)).data,

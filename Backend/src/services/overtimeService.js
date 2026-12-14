@@ -4,6 +4,7 @@ import { addDays, getRules, istDateString, istMidnight, logActivity, notifyEmplo
 import { SelfieError, cancelPendingOnCheckout, discardOvertimeSelfie, recordOvertimeSelfie, signedImageUrl, sniffImage } from './employeeSelfieService.js';
 import { findLockingPayroll } from './payrollService.js';
 import { getWorkState } from './workState.js';
+import { dayRules, instantOf } from './splitShift.js';
 import { closingAt, distanceMeters, ruleActive, sessionLimit } from './workTime.js';
 
 const MIN = 60_000;
@@ -43,6 +44,7 @@ export const startOvertime = async (emp, { sessionId = null, buffer, position, c
   const state = await getWorkState(emp, now);
   if (!state.active || !state.blocked) throw new SelfieError(409, 'You can check in normally at this time.', 'NOT_NEEDED');
   if (state.blocked === 'TOO_EARLY') throw new SelfieError(409, `Work can be started from ${clock(state.earliestAt)}.`, 'TOO_EARLY');
+  if (state.blocked === 'BREAK') throw new SelfieError(409, `You are on a break. You can check in from ${clock(state.earliestAt)}.`, 'BREAK');
   if (state.overtime) throw new SelfieError(409, 'You are already checked in.', 'ALREADY_DONE');
   if (!state.overtimeUntil || state.overtimeUntil <= now) throw new SelfieError(409, 'The late-work limit for today has been reached.', 'LIMIT_REACHED');
   if (!Buffer.isBuffer(buffer) || !sniffImage(buffer)) throw new SelfieError(400, 'Please capture a live selfie with the camera.', 'NO_IMAGE');
@@ -89,9 +91,10 @@ const notifyEnd = async (att, ended, now) => {
   const end = new Date(Math.max(...ended.map((s) => new Date(s.logoutAt).getTime())));
   if (now.getTime() - end.getTime() > NOTIFY_WITHIN_MS) return;
   const overtime = ended.some((s) => s.kind === 'OVERTIME');
+  const firstShiftOnly = !overtime && att.splitShift?.length === 2 && end < instantOf(att.dateString, att.splitShift[1].endTime);
   await notifyEmployee({ _id: att.employee, brandId: att.brandId }, {
     type: 'auto_check_out', title: overtime ? 'Late work ended' : 'Checked out automatically',
-    message: overtime ? `Your late work ended at ${clock(end)}.` : `You were checked out at ${clock(end)}. If you are still working, start late work with a selfie and your location.`,
+    message: overtime ? `Your late work ended at ${clock(end)}.` : firstShiftOnly ? `Your first shift ended at ${clock(end)}. Check in again for your next shift.` : `You were checked out at ${clock(end)}. If you are still working, start late work with a selfie and your location.`,
     link: '/employee/dashboard', push: { ttlSeconds: 30 * 60 },
   });
 };
@@ -114,7 +117,7 @@ export const runAutoCheckout = async ({ now = new Date() } = {}) => {
   for (const att of rows) {
     /* eslint-disable no-await-in-loop */
     try {
-      const rules = await rulesOf(att.brandId);
+      const rules = dayRules(await rulesOf(att.brandId), att.splitShift);
       const ds = att.dateString;
       // a check-in recorded by an admin has no session
       if (!att.sessions.length) {

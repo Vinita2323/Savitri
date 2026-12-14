@@ -11,9 +11,7 @@ export const SuperAdminProvider = ({ children }) => {
 
   const [sessionValid, setSessionValid] = useState(() => {
     try {
-      const hasToken =
-        Boolean(localStorage.getItem('savitri_super_admin_token')) ||
-        Boolean(localStorage.getItem('savitri_admin_token'));
+      const hasToken = Boolean(localStorage.getItem('savitri_super_admin_token'));
       const hasSession = localStorage.getItem('savitri_super_admin_session') === '1';
       return hasToken || hasSession;
     } catch {
@@ -219,9 +217,7 @@ export const SuperAdminProvider = ({ children }) => {
         return;
       }
 
-      const storedToken =
-        localStorage.getItem('savitri_super_admin_token') ||
-        localStorage.getItem('savitri_admin_token');
+      const storedToken = localStorage.getItem('savitri_super_admin_token');
       const hasSession = localStorage.getItem('savitri_super_admin_session') === '1';
 
       if (!storedToken && !hasSession) {
@@ -271,7 +267,6 @@ export const SuperAdminProvider = ({ children }) => {
   const login = useCallback((adminData, token = null) => {
     if (token) {
       localStorage.setItem('savitri_super_admin_token', token);
-      localStorage.setItem('savitri_admin_token', token);
     }
     localStorage.setItem('savitri_super_admin_data', JSON.stringify(adminData));
     localStorage.setItem('savitri_super_admin_session', '1');
@@ -284,14 +279,11 @@ export const SuperAdminProvider = ({ children }) => {
     try {
       await API.post('/auth/super-admin/logout');
     } catch (e) {}
-    // Login mirrors the token/session into the admin keys, so clear both sets.
+    // Only the Super Admin login ends here; the Admin Panel has its own.
     [
       'savitri_super_admin_token',
       'savitri_super_admin_data',
       'savitri_super_admin_session',
-      'savitri_admin_token',
-      'savitri_admin_data',
-      'savitri_admin_session',
     ].forEach((key) => localStorage.removeItem(key));
     setSuperAdmin(null);
     setSessionValid(false);
@@ -304,7 +296,6 @@ export const SuperAdminProvider = ({ children }) => {
       value={{
         token:
           localStorage.getItem('savitri_super_admin_token') ||
-          localStorage.getItem('savitri_admin_token') ||
           (sessionValid ? 'session' : null),
         superAdmin,
         sidebarOpen,

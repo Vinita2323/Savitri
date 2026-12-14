@@ -51,6 +51,12 @@ const saveCaptainAuthSession = (token, captain) => {
   }
 };
 
+// The profile page is used by both admin panels; each keeps its own saved login.
+const panelKeys = () => {
+  const panel = typeof window !== 'undefined' && window.location.pathname.startsWith('/super-admin') ? 'super_admin' : 'admin';
+  return { data: `savitri_${panel}_data`, token: `savitri_${panel}_token`, session: `savitri_${panel}_session` };
+};
+
 export const authService = {
   // User Auth
   sendUserOtp: async (phone) => {
@@ -225,11 +231,6 @@ export const authService = {
     if (response.data?.success && response.data.admin) {
       if (response.data.token) {
         localStorage.setItem('savitri_admin_token', response.data.token);
-        if (response.data.admin.role === 'super_admin') {
-          localStorage.setItem('savitri_super_admin_token', response.data.token);
-          localStorage.setItem('savitri_super_admin_data', JSON.stringify(response.data.admin));
-          localStorage.setItem('savitri_super_admin_session', '1');
-        }
       }
       localStorage.setItem('savitri_admin_data', JSON.stringify(response.data.admin));
       localStorage.setItem('savitri_admin_session', '1');
@@ -241,8 +242,9 @@ export const authService = {
   getAdminProfile: async () => {
     const response = await API.get('/auth/admin/profile');
     if (response.data && response.data.admin) {
-      localStorage.setItem('savitri_admin_data', JSON.stringify(response.data.admin));
-      localStorage.setItem('savitri_admin_session', '1');
+      const keys = panelKeys();
+      localStorage.setItem(keys.data, JSON.stringify(response.data.admin));
+      localStorage.setItem(keys.session, '1');
       try {
         window.dispatchEvent(new Event('admin_profile_updated'));
       } catch (e) {}
@@ -253,9 +255,10 @@ export const authService = {
   updateAdminProfile: async (profileData) => {
     const response = await API.put('/auth/admin/profile', profileData);
     if (response.data && response.data.admin) {
-      localStorage.setItem('savitri_admin_data', JSON.stringify(response.data.admin));
+      const keys = panelKeys();
+      localStorage.setItem(keys.data, JSON.stringify(response.data.admin));
       if (response.data.token) {
-        localStorage.setItem('savitri_admin_token', response.data.token);
+        localStorage.setItem(keys.token, response.data.token);
       }
       try {
         window.dispatchEvent(new Event('admin_profile_updated'));

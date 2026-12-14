@@ -16,7 +16,7 @@ const schema = new mongoose.Schema(
       kind: { type: String, enum: ['ADMIN', 'PLATFORM'], required: true },
       adminId: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin', default: null },
     },
-    type: { type: String, enum: ['PURCHASE', 'PURCHASE_REVERSAL', 'PURCHASE_ROLLBACK'], required: true, index: true },
+    type: { type: String, enum: ['PURCHASE', 'PURCHASE_REVERSAL', 'PURCHASE_ROLLBACK', 'TRANSFER_OUT', 'TRANSFER_BACK'], required: true, index: true },
     change: { type: Number, required: true }, // +100 / -100
     previousStock: { type: Number, default: null },
     newStock: { type: Number, default: null },

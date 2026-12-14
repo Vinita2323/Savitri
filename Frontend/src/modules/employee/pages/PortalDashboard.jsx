@@ -99,6 +99,8 @@ export default function PortalDashboard() {
           </button>
         ) : work.blocked === 'TOO_EARLY' ? (
           <p data-testid="work-early" className="mt-2.5 mb-0 text-sm font-semibold text-slate-600 text-center">You can check in from {fmtTime(work.earliestAt)}.</p>
+        ) : work.blocked === 'BREAK' ? (
+          <p data-testid="work-break" className="mt-2.5 mb-0 text-sm font-semibold text-slate-600 text-center">Break between shifts. You can check in from {fmtTime(work.earliestAt)}.</p>
         ) : work.blocked && !work.overtimeUntil ? (
           <p data-testid="work-limit" className="mt-2.5 mb-0 text-sm font-semibold text-slate-600 text-center">The late-work limit for today has been reached.</p>
         ) : work.blocked ? (

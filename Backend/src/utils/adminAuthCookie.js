@@ -50,6 +50,11 @@ export const extractBearerOrCookieToken = (req) => {
     if (bearer && bearer !== 'null' && bearer !== 'undefined') return bearer;
   }
 
+  // The two panels keep separate logins: a panel only ever gets its own cookie
+  const panel = req.headers['x-panel'];
+  if (panel === 'admin') return req.cookies?.[ADMIN_AUTH_COOKIE] || null;
+  if (panel === 'super_admin') return req.cookies?.[SUPER_ADMIN_AUTH_COOKIE] || null;
+
   if (req.cookies?.[SUPER_ADMIN_AUTH_COOKIE]) return req.cookies[SUPER_ADMIN_AUTH_COOKIE];
   if (req.cookies?.[ADMIN_AUTH_COOKIE]) return req.cookies[ADMIN_AUTH_COOKIE];
   return null;

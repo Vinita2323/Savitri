@@ -27,7 +27,9 @@ export const ruleActive = (rules, ds) => Boolean(rules?.autoCheckoutEnabled && r
 
 /** The latest moment a session may run to, or null when nothing limits it. */
 export const sessionLimit = (session, rules, ds) => {
-  if (session.kind === 'OVERTIME') return session.limitAt ? new Date(session.limitAt) : null;
+  // late work and split-shift sessions carry their own end
+  if (session.limitAt) return new Date(session.limitAt);
+  if (session.kind === 'OVERTIME') return null;
   if (!ruleActive(rules, ds)) return null;
   return new Date(Math.max(closingAt(rules, ds).getTime(), new Date(session.loginAt).getTime()));
 };

@@ -5,6 +5,15 @@ import API from '../services/api';
 
 const AuthContext = createContext();
 
+// The Super Admin login used to be copied into the Admin Panel's storage. Such a copy is removed once, so that the two
+// panels start out signed in separately.
+try {
+  const copied = localStorage.getItem('savitri_admin_token');
+  if (copied && copied === localStorage.getItem('savitri_super_admin_token')) {
+    ['savitri_admin_token', 'savitri_admin_data', 'savitri_admin_session'].forEach((key) => localStorage.removeItem(key));
+  }
+} catch { /* storage blocked: nothing was saved */ }
+
 export const AuthProvider = ({ children }) => {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [isAuthInitializing, setIsAuthInitializing] = useState(true);
@@ -26,7 +35,7 @@ export const AuthProvider = ({ children }) => {
       if (preferredRole === 'super_admin' && (superAdminSession || superAdminSessionValid || Boolean(superAdminToken))) {
         return { isAuth: true, role: 'super_admin' };
       }
-      if (preferredRole === 'admin' && (adminSession || adminSessionValid || superAdminSession || Boolean(adminToken))) {
+      if (preferredRole === 'admin' && (adminSession || adminSessionValid || Boolean(adminToken))) {
         return { isAuth: true, role: 'admin' };
       }
       if (preferredRole === 'seller' && sellerToken) return { isAuth: true, role: 'seller' };
@@ -37,7 +46,7 @@ export const AuthProvider = ({ children }) => {
       if (path.startsWith('/super-admin') && (superAdminSession || superAdminSessionValid || Boolean(superAdminToken))) {
         return { isAuth: true, role: 'super_admin' };
       }
-      if (path.startsWith('/admin') && (adminSession || adminSessionValid || superAdminSession || Boolean(adminToken))) {
+      if (path.startsWith('/admin') && (adminSession || adminSessionValid || Boolean(adminToken))) {
         return { isAuth: true, role: 'admin' };
       }
       if (path.startsWith('/seller') && sellerToken) {
@@ -76,8 +85,7 @@ export const AuthProvider = ({ children }) => {
         return (
           superAdminSessionValid === true ||
           localStorage.getItem('savitri_super_admin_session') === '1' ||
-          Boolean(localStorage.getItem('savitri_super_admin_token')) ||
-          Boolean(localStorage.getItem('savitri_admin_token'))
+          Boolean(localStorage.getItem('savitri_super_admin_token'))
         );
       }
       if (role === 'seller') {
@@ -106,7 +114,7 @@ export const AuthProvider = ({ children }) => {
       const path = typeof window !== 'undefined' ? window.location.pathname : '';
 
       if (path.startsWith('/admin') && !path.startsWith('/admin/login')) {
-        const hasAdminToken = Boolean(localStorage.getItem('savitri_admin_token')) || Boolean(localStorage.getItem('savitri_super_admin_token'));
+        const hasAdminToken = Boolean(localStorage.getItem('savitri_admin_token'));
         const hasAdminSession = localStorage.getItem('savitri_admin_session') === '1';
 
         if (!hasAdminToken && !hasAdminSession) {
@@ -136,9 +144,7 @@ export const AuthProvider = ({ children }) => {
           }
         }
       } else if (path.startsWith('/super-admin') && !path.startsWith('/super-admin/login')) {
-        const hasSuperAdminToken =
-          Boolean(localStorage.getItem('savitri_super_admin_token')) ||
-          Boolean(localStorage.getItem('savitri_admin_token'));
+        const hasSuperAdminToken = Boolean(localStorage.getItem('savitri_super_admin_token'));
         const hasSuperAdminSession = localStorage.getItem('savitri_super_admin_session') === '1';
 
         if (!hasSuperAdminToken && !hasSuperAdminSession) {

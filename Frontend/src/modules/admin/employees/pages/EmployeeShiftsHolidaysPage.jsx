@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useEmployee } from '../context/EmployeeContext';
 import { EmployeeHeader } from '../components/EmployeeHeader';
+import { TimeInput12h } from '../components/TimeInput12h';
 import {
   CalendarDays,
   Clock,
@@ -11,17 +12,27 @@ import {
   CheckCircle2,
   X,
   Sparkles,
+  Pencil,
+  Trash2,
 } from 'lucide-react';
 
 const WEEK_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
+// "18:30" -> "6:30 PM"
+const to12h = (hhmm) => {
+  const [h, m] = String(hhmm || '').split(':').map(Number);
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return hhmm || '';
+  return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'}`;
+};
+
 export const EmployeeShiftsHolidaysPage = ({ onNavigate }) => {
-  const { shifts = [], holidays = [], handleCreateShift, handleCreateHoliday } = useEmployee();
+  const { shifts = [], holidays = [], handleCreateShift, handleUpdateShift, handleDeleteShift, handleCreateHoliday } = useEmployee();
 
   const [activeTab, setActiveTab] = useState('SHIFTS'); // 'SHIFTS' | 'HOLIDAYS'
 
   // Shift Modal
   const [isShiftModalOpen, setIsShiftModalOpen] = useState(false);
+  const [editingShiftId, setEditingShiftId] = useState(null); // null while adding a new shift
   const [shiftName, setShiftName] = useState('');
   const [startTime, setStartTime] = useState('09:30');
   const [endTime, setEndTime] = useState('18:30');
@@ -43,21 +54,38 @@ export const EmployeeShiftsHolidaysPage = ({ onNavigate }) => {
     }
   };
 
+  // Fills the form with the given shift, or with the defaults for a new one
+  const openShiftModal = (shift = null) => {
+    setEditingShiftId(shift?._id || null);
+    setShiftName(shift?.name || '');
+    setStartTime(shift?.startTime || '09:30');
+    setEndTime(shift?.endTime || '18:30');
+    setIsOvernight(Boolean(shift?.isOvernight));
+    setGraceMinutes(shift?.graceMinutes ?? 15);
+    setWeeklyOffs(shift?.weeklyOffs || ['Sunday']);
+    setIsShiftModalOpen(true);
+  };
+
+  const confirmDeleteShift = (shift) => {
+    if (window.confirm(`Delete the shift "${shift.name}"?`)) handleDeleteShift(shift._id);
+  };
+
   const handleShiftSubmit = async (e) => {
     e.preventDefault();
     if (!shiftName || !startTime || !endTime) return;
 
-    await handleCreateShift({
+    const data = {
       name: shiftName.trim(),
       startTime,
       endTime,
       isOvernight,
-      graceMinutes: Number(graceMinutes) || 15,
+      graceMinutes: graceMinutes === '' ? 15 : Number(graceMinutes),
       weeklyOffs,
-    });
+    };
+    const res = editingShiftId ? await handleUpdateShift(editingShiftId, data) : await handleCreateShift(data);
 
-    setIsShiftModalOpen(false);
-    setShiftName('');
+    // keep the form open with what was typed if saving failed
+    if (res?.success) setIsShiftModalOpen(false);
   };
 
   const handleHolidaySubmit = async (e) => {
@@ -113,7 +141,7 @@ export const EmployeeShiftsHolidaysPage = ({ onNavigate }) => {
           {activeTab === 'SHIFTS' ? (
             <button data-perm="attendance.edit"
               type="button"
-              onClick={() => setIsShiftModalOpen(true)}
+              onClick={() => openShiftModal()}
               className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-xs transition-colors"
             >
               <Plus className="w-4 h-4" />
@@ -134,6 +162,15 @@ export const EmployeeShiftsHolidaysPage = ({ onNavigate }) => {
         {/* ── SHIFTS GRID ── */}
         {activeTab === 'SHIFTS' ? (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {shifts.length === 0 && (
+              <div className="col-span-full bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center">
+                <Clock className="w-8 h-8 text-slate-300 mx-auto" />
+                <p className="mt-3 text-sm font-bold text-slate-700">No working shifts for this brand yet</p>
+                <p className="mt-1 text-xs text-slate-500">
+                  Use "Add Working Shift" to create one, or change the brand at the top of the panel to see its shifts.
+                </p>
+              </div>
+            )}
             {shifts.map((s) => (
               <div
                 key={s._id}
@@ -161,12 +198,12 @@ export const EmployeeShiftsHolidaysPage = ({ onNavigate }) => {
                   <div className="mt-4 p-3 bg-slate-50 rounded-xl border border-slate-100 flex items-center justify-between font-mono">
                     <div>
                       <span className="text-[10px] text-slate-400 block font-sans">Start Time</span>
-                      <span className="text-sm font-bold text-slate-800">{s.startTime}</span>
+                      <span className="text-sm font-bold text-slate-800">{to12h(s.startTime)}</span>
                     </div>
                     <span className="text-slate-300 font-bold">→</span>
                     <div>
                       <span className="text-[10px] text-slate-400 block font-sans">End Time</span>
-                      <span className="text-sm font-bold text-slate-800">{s.endTime}</span>
+                      <span className="text-sm font-bold text-slate-800">{to12h(s.endTime)}</span>
                     </div>
                     <div>
                       <span className="text-[10px] text-slate-400 block font-sans">Grace</span>
@@ -179,9 +216,26 @@ export const EmployeeShiftsHolidaysPage = ({ onNavigate }) => {
                   <span className="text-[11px]">
                     Off: <strong>{s.weeklyOffs?.join(', ') || 'None'}</strong>
                   </span>
-                  <span className="text-[10px] text-emerald-700 font-bold bg-emerald-50 px-2 py-0.5 rounded">
-                    Active
-                  </span>
+                  <div className="flex items-center gap-1">
+                    <button data-perm="attendance.edit"
+                      type="button"
+                      onClick={() => openShiftModal(s)}
+                      title="Edit shift"
+                      aria-label={`Edit shift ${s.name}`}
+                      className="p-1.5 rounded-lg text-slate-500 hover:text-emerald-700 hover:bg-emerald-50"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                    <button data-perm="attendance.edit"
+                      type="button"
+                      onClick={() => confirmDeleteShift(s)}
+                      title="Delete shift"
+                      aria-label={`Delete shift ${s.name}`}
+                      className="p-1.5 rounded-lg text-slate-500 hover:text-rose-700 hover:bg-rose-50"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
               </div>
             ))}
@@ -231,7 +285,7 @@ export const EmployeeShiftsHolidaysPage = ({ onNavigate }) => {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
           <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6 border border-slate-100 space-y-4 animate-in fade-in zoom-in-95">
             <div className="flex justify-between items-center border-b pb-3">
-              <h3 className="text-base font-extrabold text-slate-900">Add Shift Configuration</h3>
+              <h3 className="text-base font-extrabold text-slate-900">{editingShiftId ? 'Edit Shift Configuration' : 'Add Shift Configuration'}</h3>
               <button
                 type="button"
                 onClick={() => setIsShiftModalOpen(false)}
@@ -254,27 +308,13 @@ export const EmployeeShiftsHolidaysPage = ({ onNavigate }) => {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="font-bold text-slate-700 block mb-1">Start Time (24h) *</label>
-                  <input
-                    type="time"
-                    required
-                    value={startTime}
-                    onChange={(e) => setStartTime(e.target.value)}
-                    className="w-full px-3 py-2 border rounded-xl font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="font-bold text-slate-700 block mb-1">End Time (24h) *</label>
-                  <input
-                    type="time"
-                    required
-                    value={endTime}
-                    onChange={(e) => setEndTime(e.target.value)}
-                    className="w-full px-3 py-2 border rounded-xl font-mono"
-                  />
-                </div>
+              <div>
+                <span className="font-bold text-slate-700 block mb-1">Start Time *</span>
+                <TimeInput12h aria-label="Start time" value={startTime} defaultPeriod="AM" onChange={setStartTime} />
+              </div>
+              <div>
+                <span className="font-bold text-slate-700 block mb-1">End Time *</span>
+                <TimeInput12h aria-label="End time" value={endTime} defaultPeriod="PM" onChange={setEndTime} />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -336,9 +376,10 @@ export const EmployeeShiftsHolidaysPage = ({ onNavigate }) => {
                 </button>
                 <button data-perm="attendance.edit"
                   type="submit"
-                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl"
+                  disabled={!startTime || !endTime}
+                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold rounded-xl"
                 >
-                  Save Shift
+                  {editingShiftId ? 'Update Shift' : 'Save Shift'}
                 </button>
               </div>
             </form>

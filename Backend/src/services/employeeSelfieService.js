@@ -11,6 +11,7 @@ import LeaveRequest from '../models/LeaveRequest.model.js';
 import Attendance from '../models/Attendance.model.js';
 import { getRules, istDateString, istMidnight, parseHHmm, weekdayOfDateString, notifyEmployee, escapeRegex } from './employeeCore.js';
 import { getWorkState, overtimeRunning } from './workState.js';
+import { dayRules, inBreak, secondShiftOpensAt, slotsOf } from './splitShift.js';
 import { getJwtSecret } from '../utils/jwtConfig.js';
 import { emitToRoom } from '../socket/socket.js';
 
@@ -55,6 +56,9 @@ const shiftWindow = (workDate, rules) => {
   if (end <= start) end = start + 9 * 60 * MIN;
   return { start: new Date(start), end: new Date(end) };
 };
+
+/** The employee's split shift, or null. Reads the record when the caller's copy does not carry the shifts. */
+const splitOf = async (emp) => slotsOf(emp.shift && emp.secondShift ? emp : await Employee.findById(emp._id).select('shift secondShift').lean());
 
 // ───────────────────────── private image storage + signed links ─────────────────────────
 export const sniffImage = (buf) => {
@@ -180,7 +184,7 @@ const slotBase = (emp, workDate) => ({
 /** Today's LOGIN slot (sequence 0). Idempotent: concurrent callers still end up with exactly one row. */
 const ensureLoginSlot = async (emp, cfg, now, createdBy) => {
   const workDate = istDateString(now);
-  const shift = shiftWindow(workDate, cfg.rules);
+  const shift = shiftWindow(workDate, dayRules(cfg.rules, await splitOf(emp)));
   const byLogin = createdBy === 'login';
   const regularGrace = new Date(shift.start.getTime() + cfg.graceMinutes * MIN);
   // Someone who opens the app after the regular grace has already passed gets a fresh window from that moment
@@ -201,21 +205,27 @@ const ensureLoginSlot = async (emp, cfg, now, createdBy) => {
 };
 
 /**
- * When the selfie after `prev` is due. After a completed selfie it counts from that selfie's due time, so sending it
- * early (allowed EARLY_MINUTES ahead) never pulls the schedule forward; sent late, it counts from the upload, so the
- * next gap is never shorter. After a miss: unchanged. Any other restart (e.g. working again after a check-out) counts from now.
+ * When the selfie after `prev` is due. After the LOGIN selfie it counts from the moment it was sent: its stored due
+ * time is the shift start, which says nothing about when an early arrival really began. After a completed periodic
+ * selfie it counts from that selfie's due time, so sending it early (allowed EARLY_MINUTES ahead) never pulls the
+ * schedule forward; sent late, it counts from the upload, so the next gap is never shorter. After a miss: unchanged.
+ * Any other restart (e.g. working again after a check-out) counts from now.
  */
 export const nextDueTime = (prev, intervalMinutes, now, { afterMissed = false } = {}) => {
   const scheduled = new Date(prev.scheduledAt).getTime();
   if (afterMissed) return new Date(Math.max(scheduled + intervalMinutes * MIN, now.getTime() + MIN));
-  const anchor = prev.status === 'COMPLETED' ? Math.max(scheduled, now.getTime()) : now.getTime();
+  const keepsSchedule = prev.status === 'COMPLETED' && prev.verificationType !== 'LOGIN';
+  const anchor = keepsSchedule ? Math.max(scheduled, now.getTime()) : now.getTime();
   return new Date(anchor + intervalMinutes * MIN);
 };
 
 /** Creates the slot after `prev` (idempotent, never duplicates). Returns it, or null when the day's schedule is over. */
 const scheduleNext = async (emp, prev, cfg, now, { afterMissed = false } = {}) => {
-  const shift = shiftWindow(prev.workDate, cfg.rules);
+  const slots = await splitOf(emp);
+  const shift = shiftWindow(prev.workDate, dayRules(cfg.rules, slots));
   const due = nextDueTime(prev, cfg.intervalMinutes, now, { afterMissed });
+  // nothing is requested in the break of a split shift
+  if (slots && !prev.overtimeUntil && inBreak(slots, prev.workDate, due)) return null;
   // nothing is requested after the working day ends; during late work, after that ends
   if (due > (prev.overtimeUntil ? new Date(prev.overtimeUntil) : shift.end)) return null;
   const sequence = prev.sequence + 1;
@@ -236,6 +246,17 @@ const scheduleNext = async (emp, prev, cfg, now, { afterMissed = false } = {}) =
 const ensureNextSlot = async (emp, cfg, workDate, now) => {
   const last = await EmployeeSelfie.findOne({ employee: emp._id, workDate }).sort({ sequence: -1 });
   if (!last || last.verificationType === 'LOGIN' && last.status !== 'COMPLETED') return null;
+  // Split shift: the cycle starts afresh when the employee checks in for the second shift
+  const slots = last.status === 'PENDING' || last.overtimeUntil ? null : await splitOf(emp);
+  if (slots) {
+    const reopens = secondShiftOpensAt(slots, workDate);
+    if (now >= reopens && last.scheduledAt < reopens) {
+      const att = await Attendance.findOne({ employee: emp._id, dateString: workDate }).select('sessions').lean();
+      if (att?.sessions?.some((x) => !x.logoutAt && new Date(x.loginAt) >= reopens)) {
+        return scheduleNext(emp, { ...last.toObject(), status: 'CANCELLED' }, cfg, now);
+      }
+    }
+  }
   if (last.status === 'PENDING') return last;
   if (last.status === 'COMPLETED') return scheduleNext(emp, { ...last.toObject(), scheduledAt: last.scheduledAt, sequence: last.sequence, workDate }, cfg, last.serverTimestamp || now);
   if (last.status === 'MISSED') return scheduleNext(emp, last, cfg, now, { afterMissed: true });
@@ -291,7 +312,10 @@ export const getTodayStatus = async (emp, now = new Date()) => {
   let req = dayRequirement(emp, workDate, cfg, ctx);
   // Late work has its own selfie. Outside it, nothing is asked once the day is over (opening the app is not work).
   if (overtime) req = { required: true, reason: null };
-  else if (req.required && (await getWorkState(emp, now)).blocked) req = { required: false, reason: 'AFTER_HOURS' };
+  else if (req.required) {
+    const { blocked } = await getWorkState(emp, now);
+    if (blocked) req = { required: false, reason: blocked === 'BREAK' ? 'BREAK' : 'AFTER_HOURS' };
+  }
   const base = { enabled: true, workDate, now, config: { intervalMinutes: cfg.intervalMinutes, graceMinutes: cfg.graceMinutes, earlyMinutes: EARLY_MINUTES } };
   if (!req.required) {
     return { ...base, required: false, reason: req.reason, currentStatus: 'NOT_REQUIRED', loginRequired: false, canCapture: false, loginSelfie: null, lastSelfie: null, lastSubmissionAt: null, nextDueAt: null, totalToday: 0, missedToday: 0 };
@@ -483,7 +507,9 @@ const remindMissedLogins = async (workDate, now, isEligible) => {
     // counted from the miss, so the times never drift
     const count = Math.floor((now.getTime() - r.missedAt.getTime()) / (cfg.intervalMinutes * MIN));
     if (count < 1 || count <= (r.repeatReminderCount || 0)) continue;
-    if (now > shiftWindow(workDate, cfg.rules).end) continue;
+    // eslint-disable-next-line no-await-in-loop
+    const slots = await splitOf({ _id: r.employee });
+    if (now > shiftWindow(workDate, dayRules(cfg.rules, slots)).end || (slots && inBreak(slots, workDate, now))) continue;
     // eslint-disable-next-line no-await-in-loop
     if (!(await isEligible(r))) continue;
     if (r.checkedOutAt) {
@@ -527,18 +553,17 @@ export const runSelfieSweep = async ({ now = new Date() } = {}) => {
 
   // 1) start of day: a LOGIN slot for every employee who has to verify today
   const workDate = istDateString(now);
-  const employees = await Employee.find({ registrationStatus: { $ne: 'Pending' }, employmentStatus: 'Active' }).select('_id employeeId fullName brandId department designation').lean();
+  const employees = await Employee.find({ registrationStatus: { $ne: 'Pending' }, employmentStatus: 'Active' }).select('_id employeeId fullName brandId department designation shift secondShift').lean();
   const byBrand = new Map();
   employees.forEach((e) => { const k = e.brandId || ''; if (!byBrand.has(k)) byBrand.set(k, []); byBrand.get(k).push(e); });
   for (const [brandId, list] of byBrand) {
     // eslint-disable-next-line no-await-in-loop
     const cfg = await getSelfieConfig(brandId);
     if (!cfg.enabled) continue;
-    const shift = shiftWindow(workDate, cfg.rules);
-    if (now < shift.start) continue;
     // eslint-disable-next-line no-await-in-loop
     const ctx = await loadDayContext(brandId, workDate);
     for (const e of list) {
+      if (now < shiftWindow(workDate, dayRules(cfg.rules, slotsOf(e))).start) continue;
       if (!dayRequirement(e, workDate, cfg, ctx).required) continue;
       // eslint-disable-next-line no-await-in-loop
       const exists = await EmployeeSelfie.exists({ employee: e._id, workDate, sequence: 0 });

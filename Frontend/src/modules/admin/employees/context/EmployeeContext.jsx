@@ -281,7 +281,7 @@ export const EmployeeProvider = ({ children }) => {
       return res;
     } catch (err) {
       showAlert(err.message, 'error');
-      return { success: false };
+      return { success: false, error: err.message };
     }
   };
 
@@ -402,6 +402,35 @@ export const EmployeeProvider = ({ children }) => {
     }
   };
 
+  const handleUpdateShift = async (id, shiftData) => {
+    try {
+      const res = await employeeService.updateShift(id, shiftData);
+      if (res.success) {
+        showAlert('Shift updated.', 'success');
+        fetchShifts();
+        fetchEmployees();
+      }
+      return res;
+    } catch (err) {
+      showAlert(err.message, 'error');
+      return { success: false };
+    }
+  };
+
+  const handleDeleteShift = async (id) => {
+    try {
+      const res = await employeeService.deleteShift(id);
+      if (res.success) {
+        showAlert(res.assigned ? `Shift deleted. ${res.assigned} employee(s) still show its timings.` : 'Shift deleted.', 'success');
+        fetchShifts();
+      }
+      return res;
+    } catch (err) {
+      showAlert(err.message, 'error');
+      return { success: false };
+    }
+  };
+
   const handleCreateHoliday = async (holData) => {
     try {
       const res = await employeeService.createHoliday(holData);
@@ -456,6 +485,8 @@ export const EmployeeProvider = ({ children }) => {
     handleSubmitLeave,
     handleReviewLeave,
     handleCreateShift,
+    handleUpdateShift,
+    handleDeleteShift,
     handleCreateHoliday,
   };
 
