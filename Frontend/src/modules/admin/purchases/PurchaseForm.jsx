@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Camera, Plus, Trash2, Upload, X } from 'lucide-react';
 import adminPurchaseService from '../../../services/adminPurchaseService';
 import SupplierNameInput from '../../../components/SupplierNameInput';
+import PurchaseHeadSelector from '../../../components/PurchaseHeadSelector';
 import { INVOICE_ACCEPT, INVOICE_MAX_FILES, checkInvoiceFile, formatFileSize } from '../../../utils/fileUrl';
 import { Card, Notice, btnGhost, btnPrimary, inputCls } from '../../employee/components/ui';
 import { Labeled, Modal, fmtMoney, parsePaise, parsePct, mulDivInt, today, METHODS } from './purchaseUi';
@@ -38,7 +39,7 @@ export default function PurchaseForm({ onSaved }) {
   const [products, setProducts] = useState([]);
   const [search, setSearch] = useState('');
   const [lines, setLines] = useState([blankLine()]);
-  const [f, setF] = useState({ supplierName: '', supplierPhone: '', supplierEmail: '', supplierAddress: '', purchaseDate: today(), discount: '', additionalExpenses: '', paymentStatus: 'PAID', paymentMethod: 'CASH', paidAmount: '', invoiceNumber: '', notes: '' });
+  const [f, setF] = useState({ supplierName: '', supplierPhone: '', supplierEmail: '', supplierAddress: '', purchaseDate: today(), purchaseHeadId: '', purchaseSubHeadId: '', discount: '', additionalExpenses: '', paymentStatus: 'PAID', paymentMethod: 'CASH', paidAmount: '', invoiceNumber: '', notes: '' });
   const [invoices, setInvoices] = useState([]); // uploaded bills: [{ key, name, mime, size }]
   const [uploading, setUploading] = useState(false);
   // photos of the goods as proof: [{ key, name, mime, size, preview }]
@@ -143,7 +144,10 @@ export default function PurchaseForm({ onSaved }) {
   useEffect(() => () => photos.forEach((p) => p.preview && URL.revokeObjectURL(p.preview)), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const submit = async (confirmDuplicate = false) => {
-    setError(''); setDup(null); setBusy(true);
+    setError(''); setDup(null);
+    if (!f.purchaseHeadId) { setError('Select a Purchase Head (category).'); return; }
+    if (!f.purchaseSubHeadId) { setError('Select a Purchase Sub-Head (subcategory).'); return; }
+    setBusy(true);
     try {
       const body = {
         ...f, idempotencyKey: keyRef.current, confirmDuplicate: confirmDuplicate || undefined, invoiceFiles: invoices, invoiceFile: invoices[0],
@@ -161,13 +165,23 @@ export default function PurchaseForm({ onSaved }) {
   const needPaid = f.paymentStatus === 'PARTIAL';
   return (
     <div className="space-y-4" data-testid="purchase-form">
-      <Card title="Supplier">
+      <Card title="Supplier & Categorization">
         <div className="grid sm:grid-cols-3 gap-3">
           <Labeled label="Supplier / vendor name *"><SupplierNameInput testId="pf-supplier" className={inputCls} value={f.supplierName} onChange={(v) => setF((x) => ({ ...x, supplierName: v }))} onPick={pickSupplier} suppliers={suppliers} /></Labeled>
           <Labeled label="Contact phone"><input data-testid="pf-phone" className={inputCls} value={f.supplierPhone} onChange={(e) => setF({ ...f, supplierPhone: e.target.value })} /></Labeled>
           <Labeled label="Contact email"><input data-testid="pf-email" className={inputCls} value={f.supplierEmail} onChange={(e) => setF({ ...f, supplierEmail: e.target.value })} /></Labeled>
           <Labeled label="Address" className="sm:col-span-2"><input data-testid="pf-address" className={inputCls} value={f.supplierAddress} onChange={(e) => setF({ ...f, supplierAddress: e.target.value })} /></Labeled>
           <Labeled label="Purchase date"><input data-testid="pf-date" type="date" max={today()} className={inputCls} value={f.purchaseDate} onChange={(e) => setF({ ...f, purchaseDate: e.target.value })} /></Labeled>
+          <PurchaseHeadSelector
+            mode="form"
+            headId={f.purchaseHeadId}
+            subHeadId={f.purchaseSubHeadId}
+            selectClassName={inputCls}
+            labelClassName="block text-xs font-semibold text-slate-600 mb-1"
+            headTestId="pf-head"
+            subHeadTestId="pf-subhead"
+            onChange={({ purchaseHeadId, purchaseSubHeadId }) => setF((x) => ({ ...x, purchaseHeadId, purchaseSubHeadId }))}
+          />
         </div>
       </Card>
 

@@ -19,6 +19,8 @@ export const downloadPurchasePdf = (d) => {
 
   const info = [
     ['Supplier', p.supplierName || '-'],
+    ['Purchase Head', p.purchaseHeadName || 'Uncategorized'],
+    ['Sub-Head', p.purchaseSubHeadName || 'Uncategorized'],
     ['Contact', [p.supplierPhone, p.supplierEmail].filter(Boolean).join(' | ') || '-'],
     ['Address', p.supplierAddress || '-'],
     ['Invoice no.', p.invoiceNumber || '-'],

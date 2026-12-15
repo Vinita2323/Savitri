@@ -71,6 +71,8 @@ const SuperAdminProfilePage = lazy(() => import('../../admin/pages/AdminSubPages
 const SuperAdminDocuments = lazy(() => import('../pages/SuperAdminDocuments').then((m) => ({ default: m.SuperAdminDocuments })));
 const SuperAdminAdminConfig = lazy(() => import('../pages/SuperAdminAdminConfig').then((m) => ({ default: m.SuperAdminAdminConfig })));
 const SuperAdminAdminPurchases = lazy(() => import('../pages/SuperAdminAdminPurchases').then((m) => ({ default: m.SuperAdminAdminPurchases })));
+const SuperAdminPurchaseHeads = lazy(() => import('../pages/SuperAdminPurchaseHeads').then((m) => ({ default: m.SuperAdminPurchaseHeads })));
+const SuperAdminPurchaseReports = lazy(() => import('../pages/SuperAdminPurchaseReports').then((m) => ({ default: m.SuperAdminPurchaseReports })));
 const EmployeePayrollPage = lazy(() => import('../../admin/employees/pages/EmployeePayrollPage'));
 const EmployeeActivityPage = lazy(() => import('../../admin/employees/pages/EmployeeActivityPage'));
 
@@ -191,6 +193,8 @@ const SuperAdminRoutesContent = () => {
           <Route path="/seller-settlements" element={<SuperAdminSellerSettlements />} />
           <Route path="/seller-purchases" element={<SuperAdminSellerPurchases />} />
           <Route path="/admin-purchases" element={<SuperAdminAdminPurchases />} />
+          <Route path="/purchase-heads" element={<SuperAdminPurchaseHeads />} />
+          <Route path="/purchase-reports" element={<SuperAdminPurchaseReports />} />
           <Route path="/admin-configuration" element={<SuperAdminAdminConfig />} />
           <Route path="/stores" element={<SuperAdminStores />} />
           <Route path="/brands/:brandSlug/stores" element={<SuperAdminStores />} />

@@ -11,6 +11,7 @@ import StockMovement from '../models/StockMovement.model.js';
 import StockTransfer from '../models/StockTransfer.model.js';
 import { canAccessAllBrands } from '../middleware/scopeMiddleware.js';
 import { scopedSellerIds } from './sellerPurchaseController.js';
+import { validateActiveHeadPair } from './purchaseHeadController.js';
 import { invalidateProductsCache } from './productController.js';
 import { emitToRoom } from '../socket/socket.js';
 import { toPaise, ratio, MoneyError } from '../utils/payrollMoney.js';
@@ -232,6 +233,8 @@ const buildPurchase = async (req) => {
   if (supplierEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(supplierEmail)) return { error: 'The supplier email is not valid.' };
   const supplierPhone = String(b.supplierPhone || '').trim();
   if (supplierPhone && !/^[0-9+\-() ]{6,20}$/.test(supplierPhone)) return { error: 'The supplier phone number is not valid.' };
+  const headCheck = await validateActiveHeadPair(b.purchaseHeadId || b.purchaseHead, b.purchaseSubHeadId || b.purchaseSubHead);
+  if (!headCheck.ok) return { error: headCheck.message };
   const purchaseDate = b.purchaseDate ? new Date(`${String(b.purchaseDate).slice(0, 10)}T12:00:00+05:30`) : new Date();
   if (Number.isNaN(purchaseDate.getTime())) return { error: 'Purchase date is not valid.' };
   if (purchaseDate.getTime() > Date.now() + 24 * 3600 * 1000) return { error: 'Purchase date can not be in the future.' };
@@ -327,6 +330,7 @@ const buildPurchase = async (req) => {
   return {
     data: {
       supplierName, supplierPhone, supplierEmail, supplierAddress: String(b.supplierAddress || '').trim().slice(0, 250), purchaseDate,
+      purchaseHead: headCheck.head._id, purchaseHeadName: headCheck.head.name, purchaseSubHead: headCheck.subHead._id, purchaseSubHeadName: headCheck.subHead.name,
       invoiceNumber: String(b.invoiceNumber || '').trim().slice(0, 60), notes: String(b.notes || '').trim().slice(0, 500),
       lines, totalQuantity: lines.reduce((t, l) => t + l.quantity, 0), subtotalPaise, gstPaise, additionalExpensesPaise, discountPaise, finalPaise,
       paymentStatus, paidPaise, paymentMethod, invoiceFile, invoiceFiles, proofPhotos, updateCostPrice: b.updateCostPrice !== false && b.updateCostPrice !== 'false',
@@ -335,12 +339,13 @@ const buildPurchase = async (req) => {
 };
 
 const fingerprintOf = (adminId, d) =>
-  crypto.createHash('sha256').update(JSON.stringify([String(adminId), d.supplierName.toLowerCase(), d.purchaseDate.toISOString().slice(0, 10), d.invoiceNumber, d.finalPaise, d.lines.map((l) => [String(l.product), l.variantSku, l.quantity, l.unitPricePaise])])).digest('hex');
+  crypto.createHash('sha256').update(JSON.stringify([String(adminId), String(d.purchaseHead), String(d.purchaseSubHead), d.supplierName.toLowerCase(), d.purchaseDate.toISOString().slice(0, 10), d.invoiceNumber, d.finalPaise, d.lines.map((l) => [String(l.product), l.variantSku, l.quantity, l.unitPricePaise])])).digest('hex');
 
 export const shape = (p, { full = true } = {}) => {
   const o = p.toObject ? p.toObject() : p;
   const base = {
     id: String(o._id), purchaseId: o.purchaseId, adminId: String(o.adminId), adminName: o.adminName, storeName: o.storeName, brandId: o.brandId, supplierName: o.supplierName, supplierPhone: o.supplierPhone,
+    purchaseHead: o.purchaseHead ? String(o.purchaseHead) : '', purchaseHeadName: o.purchaseHeadName || '', purchaseSubHead: o.purchaseSubHead ? String(o.purchaseSubHead) : '', purchaseSubHeadName: o.purchaseSubHeadName || '',
     purchaseDate: o.purchaseDate, invoiceNumber: o.invoiceNumber, status: o.status, totalQuantity: o.totalQuantity, lineCount: (o.lines || []).length,
     subtotalPaise: o.subtotalPaise, gstPaise: o.gstPaise, additionalExpensesPaise: o.additionalExpensesPaise, discountPaise: o.discountPaise, finalPaise: o.finalPaise,
     paymentStatus: o.paymentStatus, paidPaise: o.paidPaise, balancePaise: Math.max(0, o.finalPaise - o.paidPaise), paymentMethod: o.paymentMethod, hasInvoice: billsOf(o, 'key').length > 0, createdAt: o.createdAt,
@@ -395,7 +400,9 @@ export const createAdminPurchase = async (req, res) => {
     const lines = d.lines.map(({ _owner, ...rest }) => rest);
     const base = {
       adminId, adminName: req.user.name || req.user.email || '', adminRole: String(req.user.role || ''), brandId: req.scope && !req.scope.isAll ? req.scope.brandId : '', storeName, idempotencyKey, fingerprint,
-      supplierName: d.supplierName, supplierPhone: d.supplierPhone, supplierEmail: d.supplierEmail, supplierAddress: d.supplierAddress, purchaseDate: d.purchaseDate, invoiceNumber: d.invoiceNumber, notes: d.notes,
+      supplierName: d.supplierName, supplierPhone: d.supplierPhone, supplierEmail: d.supplierEmail, supplierAddress: d.supplierAddress, purchaseDate: d.purchaseDate,
+      purchaseHead: d.purchaseHead, purchaseHeadName: d.purchaseHeadName, purchaseSubHead: d.purchaseSubHead, purchaseSubHeadName: d.purchaseSubHeadName,
+      invoiceNumber: d.invoiceNumber, notes: d.notes,
       lines, totalQuantity: d.totalQuantity, subtotalPaise: d.subtotalPaise, gstPaise: d.gstPaise, additionalExpensesPaise: d.additionalExpensesPaise, discountPaise: d.discountPaise, finalPaise: d.finalPaise,
       paymentStatus: d.paymentStatus, paidPaise: d.paidPaise, paymentMethod: d.paymentMethod, invoiceFile: d.invoiceFile, invoiceFiles: d.invoiceFiles, proofPhotos: d.proofPhotos, status: 'PROCESSING', history: [{ action: 'CREATED', by: req.user.name || '', note: 'Purchase received' }],
     };
@@ -505,10 +512,12 @@ const myFilter = (req, extra = {}) => {
   const f = { adminId: new mongoose.Types.ObjectId(String(req.user.id)), status: { $in: ['RECORDED', 'CANCELLED', 'CANCELLING', 'PROCESSING'] }, ...extra };
   if (q.status && q.status !== 'ALL') f.status = String(q.status).toUpperCase();
   if (q.paymentStatus && PAY_STATUSES.includes(String(q.paymentStatus).toUpperCase())) f.paymentStatus = String(q.paymentStatus).toUpperCase();
+  if (q.purchaseHeadId && isId(q.purchaseHeadId)) f.purchaseHead = new mongoose.Types.ObjectId(String(q.purchaseHeadId));
+  if (q.purchaseSubHeadId && isId(q.purchaseSubHeadId)) f.purchaseSubHead = new mongoose.Types.ObjectId(String(q.purchaseSubHeadId));
   const from = day(q.from); const to = day(q.to, true);
   if (from || to) f.purchaseDate = { ...(from ? { $gte: from } : {}), ...(to ? { $lte: to } : {}) };
   const s = String(q.search || '').trim().slice(0, 80);
-  if (s) { const rx = new RegExp(esc(s), 'i'); f.$or = [{ purchaseId: rx }, { supplierName: rx }, { invoiceNumber: rx }, { 'lines.productName': rx }, { 'lines.sku': rx }]; }
+  if (s) { const rx = new RegExp(esc(s), 'i'); f.$or = [{ purchaseId: rx }, { supplierName: rx }, { invoiceNumber: rx }, { purchaseHeadName: rx }, { purchaseSubHeadName: rx }, { 'lines.productName': rx }, { 'lines.sku': rx }]; }
   // a brand-restricted admin sees the purchases of the selected brand (and old ones recorded without a brand)
   if (req.restricted) f.brandId = { $in: [req.scope.brandId, '', null] };
   return f;
@@ -694,6 +703,8 @@ const associatedFilter = async (req) => {
     f.sellerId = want;
   }
   if (q.status && q.status !== 'ALL') f.status = String(q.status).toUpperCase();
+  if (q.purchaseHeadId && isId(q.purchaseHeadId)) f.purchaseHead = new mongoose.Types.ObjectId(String(q.purchaseHeadId));
+  if (q.purchaseSubHeadId && isId(q.purchaseSubHeadId)) f.purchaseSubHead = new mongoose.Types.ObjectId(String(q.purchaseSubHeadId));
   const from = day(q.from); const to = day(q.to, true);
   if (from || to) f.purchaseDate = { ...(from ? { $gte: from } : {}), ...(to ? { $lte: to } : {}) };
   // sellers record no payment status: every seller purchase counts as "NOT_RECORDED"
@@ -737,6 +748,7 @@ export const listAssociatedSellerPurchases = async (req, res) => {
         const s = sellers.get(String(r.sellerId));
         return {
           id: String(r._id), purchaseId: r.purchaseId, sellerId: String(r.sellerId), sellerName: s ? s.ownerName || s.businessName : '', storeName: s?.businessName || '', productName: r.productName, sku: r.sku, supplierName: r.supplierName,
+          purchaseHead: r.purchaseHead ? String(r.purchaseHead) : '', purchaseHeadName: r.purchaseHeadName || '', purchaseSubHead: r.purchaseSubHead ? String(r.purchaseSubHead) : '', purchaseSubHeadName: r.purchaseSubHeadName || '',
           purchaseDate: r.purchaseDate, quantity: r.quantity, amountPaise: rupeesToPaise(r.totalAmount), paymentStatus: 'NOT_RECORDED', status: r.status, hasInvoice: Boolean(r.invoiceFile?.url),
         };
       }),
@@ -758,6 +770,7 @@ export const getAssociatedSellerPurchase = async (req, res) => {
       success: true, readOnly: true,
       purchase: {
         id: String(r._id), purchaseId: r.purchaseId, seller: s ? sellerShape(s) : { id: String(r.sellerId) }, supplierName: r.supplierName, supplierPhone: r.supplierPhone, invoiceNumber: r.invoiceNumber, notes: r.notes, purchaseDate: r.purchaseDate, status: r.status, cancelReason: r.cancelReason,
+        purchaseHead: r.purchaseHead ? String(r.purchaseHead) : '', purchaseHeadName: r.purchaseHeadName || '', purchaseSubHead: r.purchaseSubHead ? String(r.purchaseSubHead) : '', purchaseSubHeadName: r.purchaseSubHeadName || '',
         paymentStatus: 'NOT_RECORDED', stockUpdated: r.stockUpdated, previousStock: r.previousStock, newStock: r.newStock,
         products: [{ productName: r.productName, sku: r.sku, variantTitle: r.variantTitle, unit: r.unit, quantity: r.quantity, unitPricePaise: rupeesToPaise(r.unitPrice), amountPaise: rupeesToPaise(r.totalAmount) }],
         totalAmountPaise: rupeesToPaise(r.totalAmount), invoice: r.invoiceFile?.url ? { url: r.invoiceFile.url, name: r.invoiceFile.name, mime: r.invoiceFile.mime, size: r.invoiceFile.size } : null,
@@ -799,10 +812,12 @@ export const superListAdminPurchases = async (req, res) => {
     if (req.scope && !req.scope.isAll) f.brandId = req.scope.brandId;
     if (q.status && q.status !== 'ALL') f.status = String(q.status).toUpperCase();
     if (q.paymentStatus && PAY_STATUSES.includes(String(q.paymentStatus).toUpperCase())) f.paymentStatus = String(q.paymentStatus).toUpperCase();
+    if (q.purchaseHeadId && isId(q.purchaseHeadId)) f.purchaseHead = new mongoose.Types.ObjectId(String(q.purchaseHeadId));
+    if (q.purchaseSubHeadId && isId(q.purchaseSubHeadId)) f.purchaseSubHead = new mongoose.Types.ObjectId(String(q.purchaseSubHeadId));
     const from = day(q.from); const to = day(q.to, true);
     if (from || to) f.purchaseDate = { ...(from ? { $gte: from } : {}), ...(to ? { $lte: to } : {}) };
     const s = String(q.search || '').trim().slice(0, 80);
-    if (s) { const rx = new RegExp(esc(s), 'i'); f.$or = [{ purchaseId: rx }, { adminName: rx }, { supplierName: rx }, { 'lines.productName': rx }]; }
+    if (s) { const rx = new RegExp(esc(s), 'i'); f.$or = [{ purchaseId: rx }, { adminName: rx }, { supplierName: rx }, { purchaseHeadName: rx }, { purchaseSubHeadName: rx }, { 'lines.productName': rx }]; }
     const { page, limit } = pageOf(q);
     const [total, rows, agg, admins] = await Promise.all([
       AdminPurchase.countDocuments(f),

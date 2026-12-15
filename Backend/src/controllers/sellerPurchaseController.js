@@ -9,6 +9,7 @@ import { emitToRoom } from '../socket/socket.js';
 import { invalidateProductsCache } from './productController.js';
 import { buildSupplierBook, SUPPLIER_BOOK_SCAN } from '../utils/supplierBook.js';
 import { BILL_EXT, BILL_TYPES_TEXT, MAX_BILL_FILES, billsOf, sniffBill } from '../utils/billFiles.js';
+import { validateActiveHeadPair } from './purchaseHeadController.js';
 
 const escapeRegex = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const round2 = (n) => Number(Number(n).toFixed(2));
@@ -139,6 +140,8 @@ const buildFilter = (q = {}, base = {}) => {
   if (q.status && q.status !== 'ALL') filter.status = String(q.status).toUpperCase();
   if (q.supplier) filter.supplierName = new RegExp(`^${escapeRegex(String(q.supplier).trim())}$`, 'i');
   if (q.category) filter.category = new RegExp(`^${escapeRegex(String(q.category).trim())}$`, 'i');
+  if (q.purchaseHeadId && isId(q.purchaseHeadId)) filter.purchaseHead = new mongoose.Types.ObjectId(String(q.purchaseHeadId));
+  if (q.purchaseSubHeadId && isId(q.purchaseSubHeadId)) filter.purchaseSubHead = new mongoose.Types.ObjectId(String(q.purchaseSubHeadId));
   if (q.productId && isId(q.productId)) filter.product = new mongoose.Types.ObjectId(String(q.productId));
   const from = parseDay(q.from);
   const to = parseDay(q.to, true);
@@ -146,7 +149,7 @@ const buildFilter = (q = {}, base = {}) => {
   const search = String(q.search || '').trim();
   if (search) {
     const rx = new RegExp(escapeRegex(search.slice(0, 80)), 'i');
-    filter.$or = [{ purchaseId: rx }, { productName: rx }, { sku: rx }, { supplierName: rx }, { invoiceNumber: rx }];
+    filter.$or = [{ purchaseId: rx }, { productName: rx }, { sku: rx }, { supplierName: rx }, { invoiceNumber: rx }, { purchaseHeadName: rx }, { purchaseSubHeadName: rx }];
   }
   return filter;
 };
@@ -203,6 +206,9 @@ export const createSellerPurchase = async (req, res, next) => {
     if (!supplierName) return res.status(400).json({ success: false, message: 'Supplier name is required.' });
     if (supplierName.length > 120) return res.status(400).json({ success: false, message: 'Supplier name is too long (max 120 characters).' });
 
+    const headCheck = await validateActiveHeadPair(b.purchaseHeadId || b.purchaseHead, b.purchaseSubHeadId || b.purchaseSubHead);
+    if (!headCheck.ok) return res.status(400).json({ success: false, message: headCheck.message });
+
     let purchaseDate = b.purchaseDate ? new Date(b.purchaseDate) : new Date();
     if (Number.isNaN(purchaseDate.getTime())) return res.status(400).json({ success: false, message: 'Purchase date is not valid.' });
     if (purchaseDate.getTime() > Date.now() + 24 * 3600 * 1000) {
@@ -257,6 +263,10 @@ export const createSellerPurchase = async (req, res, next) => {
       variantSku: variant ? String(variant.sku) : '',
       variantTitle: variant ? String(variant.title || '') : '',
       category: String(product.category || ''),
+      purchaseHead: headCheck.head._id,
+      purchaseHeadName: headCheck.head.name,
+      purchaseSubHead: headCheck.subHead._id,
+      purchaseSubHeadName: headCheck.subHead.name,
       unit: String(product.unit || ''),
       quantity,
       unitPrice: round2(unitPrice),
@@ -625,12 +635,12 @@ export const exportSuperAdminSellerPurchases = async (req, res, next) => {
       .sort({ purchaseDate: -1, createdAt: -1 })
       .limit(5000)
       .lean();
-    const head = ['Purchase ID', 'Date', 'Seller', 'Product', 'SKU', 'Variant', 'Category', 'Quantity', 'Unit', 'Unit Price (INR)', 'Total (INR)', 'Supplier', 'Supplier Phone', 'Invoice No', 'Invoice File', 'Status', 'Stock Added', 'Notes'];
+    const head = ['Purchase ID', 'Date', 'Seller', 'Purchase Head', 'Purchase Sub-Head', 'Product', 'SKU', 'Variant', 'Category', 'Quantity', 'Unit', 'Unit Price (INR)', 'Total (INR)', 'Supplier', 'Supplier Phone', 'Invoice No', 'Invoice File', 'Status', 'Stock Added', 'Notes'];
     const lines = [head.map(csvCell).join(',')];
     for (const p of rows) {
       const s = p.sellerId && typeof p.sellerId === 'object' ? p.sellerId : null;
       lines.push([
-        p.purchaseId, new Date(p.purchaseDate).toISOString().slice(0, 10), s ? s.businessName || s.ownerName : '', p.productName, p.sku, p.variantTitle,
+        p.purchaseId, new Date(p.purchaseDate).toISOString().slice(0, 10), s ? s.businessName || s.ownerName : '', p.purchaseHeadName || '', p.purchaseSubHeadName || '', p.productName, p.sku, p.variantTitle,
         p.category, p.quantity, p.unit, p.unitPrice, p.totalAmount, p.supplierName, p.supplierPhone, p.invoiceNumber, p.invoiceFile?.url ? 'Attached' : 'No', p.status, p.stockUpdated ? 'Yes' : 'No', p.notes,
       ].map(csvCell).join(','));
     }

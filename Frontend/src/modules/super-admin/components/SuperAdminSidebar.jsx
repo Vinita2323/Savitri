@@ -37,6 +37,7 @@ import {
   HeartPulse,
   Phone,
   FolderOpen,
+  FolderTree,
 } from 'lucide-react';
 import { DOCUMENT_PAGES } from '../../../utils/documentPages';
 import { SuperAdminBrandSwitcher } from './SuperAdminBrandSwitcher';
@@ -104,6 +105,16 @@ export const SuperAdminSidebar = () => {
           to: '/super-admin/admin-purchases',
           label: 'Admin Purchases',
           icon: ShoppingBag,
+        },
+        {
+          to: '/super-admin/purchase-heads',
+          label: 'Purchase Heads',
+          icon: FolderTree,
+        },
+        {
+          to: '/super-admin/purchase-reports',
+          label: 'Purchase Reports',
+          icon: BarChart3,
         },
       ],
     },

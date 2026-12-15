@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Download, Eye, Lock } from 'lucide-react';
 import adminPurchaseService from '../../../services/adminPurchaseService';
 import BillLinks from '../../../components/BillLinks';
+import PurchaseHeadSelector from '../../../components/PurchaseHeadSelector';
 import { downloadPurchasePdf } from './purchasePdf';
 import { downloadTablePdf, pdfMoney } from '../../super-admin/utils/tablePdf';
 import { Card, Empty, Notice, Spinner, btnGhost, btnPrimary, btnDanger, inputCls } from '../../employee/components/ui';
@@ -146,6 +147,8 @@ export function PurchaseDetail({ id, onClose, onChanged, fetcher = adminPurchase
             <div><p className="m-0 text-[11px] text-slate-500">Supplier</p><p className="m-0 font-bold">{p.supplierName}</p><p className="m-0 text-xs text-slate-500">{[p.supplierPhone, p.supplierEmail].filter(Boolean).join(' · ')}</p>{p.supplierAddress && <p className="m-0 text-xs text-slate-500">{p.supplierAddress}</p>}</div>
             <div><p className="m-0 text-[11px] text-slate-500">Invoice no.</p><p className="m-0 font-bold">{p.invoiceNumber || '-'}</p></div>
             <div><p className="m-0 text-[11px] text-slate-500">Recorded</p><p className="m-0 font-bold">{fmtDateTime(p.createdAt)}</p></div>
+            <div><p className="m-0 text-[11px] text-slate-500">Purchase Head</p><p className="m-0 font-bold">{p.purchaseHeadName || 'Uncategorized'}</p></div>
+            <div><p className="m-0 text-[11px] text-slate-500">Purchase Sub-Head</p><p className="m-0 font-bold">{p.purchaseSubHeadName || 'Uncategorized'}</p></div>
           </div>
           <div className="overflow-x-auto rounded-xl border border-slate-200">
             <table className="w-full text-sm" data-testid="pur-lines">
@@ -213,13 +216,13 @@ export function PurchaseDetail({ id, onClose, onChanged, fetcher = adminPurchase
 // ───────────────────────── my purchase history ─────────────────────────
 
 export function History({ version, onChanged, listFn = adminPurchaseService.list, detailFetcher, showAdmin = false, extraFilters = null, readOnlyDetail = false, adminOptions = [], invoiceLoaderFor }) {
-  const [f, setF] = useState({ search: '', status: '', paymentStatus: '', from: '', to: '', adminId: '' });
+  const [f, setF] = useState({ search: '', status: '', paymentStatus: '', purchaseHeadId: '', purchaseSubHeadId: '', from: '', to: '', adminId: '' });
   const [page, setPage] = useState(1);
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [open, setOpen] = useState(null);
   const search = useDebounced(f.search);
-  const load = useCallback(() => { setError(''); return listFn({ ...f, search, page, limit: 20 }).then(setData).catch((e) => setError(e.message)); }, [f.status, f.paymentStatus, f.from, f.to, f.adminId, search, page, version, listFn]); // eslint-disable-line react-hooks/exhaustive-deps
+  const load = useCallback(() => { setError(''); return listFn({ ...f, search, page, limit: 20 }).then(setData).catch((e) => setError(e.message)); }, [f.status, f.paymentStatus, f.purchaseHeadId, f.purchaseSubHeadId, f.from, f.to, f.adminId, search, page, version, listFn]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { load(); }, [load]);
   const set = (p) => { setF({ ...f, ...p }); setPage(1); };
   const [pdfBusy, setPdfBusy] = useState(false);
@@ -244,10 +247,10 @@ export function History({ version, onChanged, listFn = adminPurchaseService.list
       downloadTablePdf({
         title: showAdmin ? 'Admin Purchases' : 'My Store Purchases',
         subtitle: `${used ? `Filters: ${used}. ` : 'All purchases. '}Recorded purchases: ${rec.length}  |  Total items purchased: ${units}  |  Total amount: ${money(grand)}`,
-        columns: ['Date', 'Purchase ID', ...(showAdmin ? ['Admin'] : []), 'Supplier', 'Products', 'Qty', 'Amount', 'Payment', 'Status'],
-        rows: all.map((p) => [fmtDate(p.purchaseDate), p.purchaseId, ...admin(p), p.supplierName, p.productsText || '', String(p.totalQuantity ?? ''), money(p.finalPaise), p.paymentStatus, p.status]),
-        totals: ['Total (recorded)', '', ...(showAdmin ? [''] : []), '', '', String(units), money(grand), '', ''],
-        numericColumns: [showAdmin ? 5 : 4, showAdmin ? 6 : 5],
+        columns: ['Date', 'Purchase ID', ...(showAdmin ? ['Admin'] : []), 'Head / Sub-Head', 'Supplier', 'Products', 'Qty', 'Amount', 'Payment', 'Status'],
+        rows: all.map((p) => [fmtDate(p.purchaseDate), p.purchaseId, ...admin(p), [p.purchaseHeadName, p.purchaseSubHeadName].filter(Boolean).join(' / ') || 'Uncategorized', p.supplierName, p.productsText || '', String(p.totalQuantity ?? ''), money(p.finalPaise), p.paymentStatus, p.status]),
+        totals: ['Total (recorded)', '', ...(showAdmin ? [''] : []), '', '', '', String(units), money(grand), '', ''],
+        numericColumns: [showAdmin ? 6 : 5, showAdmin ? 7 : 6],
         filename: `${showAdmin ? 'admin' : 'my'}-purchases-${new Date().toISOString().slice(0, 10)}.pdf`,
       });
     } catch (e) { setError(e.message || 'Could not create the PDF.'); } finally { setPdfBusy(false); }
@@ -260,6 +263,17 @@ export function History({ version, onChanged, listFn = adminPurchaseService.list
           {showAdmin && <label className="text-xs font-semibold text-slate-500">Admin<select data-testid="h-admin" className={`${inputCls} mt-1`} value={f.adminId} onChange={(e) => set({ adminId: e.target.value })}><option value="">All admins</option>{(data?.admins || adminOptions).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>}
           <label className="text-xs font-semibold text-slate-500">Status<select data-testid="h-status" className={`${inputCls} mt-1`} value={f.status} onChange={(e) => set({ status: e.target.value })}><option value="">All</option><option value="RECORDED">Recorded</option><option value="CANCELLED">Cancelled</option></select></label>
           <label className="text-xs font-semibold text-slate-500">Payment<select data-testid="h-pay" className={`${inputCls} mt-1`} value={f.paymentStatus} onChange={(e) => set({ paymentStatus: e.target.value })}><option value="">All</option><option value="PAID">Paid</option><option value="PARTIAL">Partial</option><option value="UNPAID">Unpaid</option></select></label>
+          <PurchaseHeadSelector
+            mode="filter"
+            includeInactive
+            headId={f.purchaseHeadId}
+            subHeadId={f.purchaseSubHeadId}
+            selectClassName={`${inputCls} mt-1`}
+            labelClassName="block text-xs font-semibold text-slate-500"
+            headTestId="h-head"
+            subHeadTestId="h-subhead"
+            onChange={({ purchaseHeadId, purchaseSubHeadId }) => set({ purchaseHeadId, purchaseSubHeadId })}
+          />
           <label className="text-xs font-semibold text-slate-500">From<input data-testid="h-from" type="date" className={`${inputCls} mt-1`} value={f.from} onChange={(e) => set({ from: e.target.value })} /></label>
           <label className="text-xs font-semibold text-slate-500">To<input data-testid="h-to" type="date" className={`${inputCls} mt-1`} value={f.to} onChange={(e) => set({ to: e.target.value })} /></label>
           {extraFilters}
@@ -279,12 +293,15 @@ export function History({ version, onChanged, listFn = adminPurchaseService.list
           <Card>
             {data.purchases.length === 0 ? <Empty>No purchases found.</Empty> : (
               <Table testId="h-table">
-                <thead><tr className={headCls}><TH>Purchase</TH>{showAdmin && <TH>Admin</TH>}<TH>Supplier</TH><TH>Products</TH><TH>Date</TH><TH right>Qty</TH><TH right>Amount</TH><TH>Payment</TH><TH>Status</TH><TH /></tr></thead>
+                <thead><tr className={headCls}><TH>Purchase</TH>{showAdmin && <TH>Admin</TH>}<TH>Head / Sub-Head</TH><TH>Supplier</TH><TH>Products</TH><TH>Date</TH><TH right>Qty</TH><TH right>Amount</TH><TH>Payment</TH><TH>Status</TH><TH /></tr></thead>
                 <tbody className="divide-y divide-slate-100">
                   {data.purchases.map((p) => (
                     <tr key={p.id} data-testid="h-row" data-id={p.purchaseId} data-status={p.status}>
                       <td className="px-3 py-3 font-bold whitespace-nowrap">{p.purchaseId}</td>
                       {showAdmin && <td className="px-3 py-3">{p.adminName}</td>}
+                      <td className="px-3 py-3 text-xs">
+                        {p.purchaseHeadName ? <><div className="font-semibold text-slate-800">{p.purchaseHeadName}</div><div className="text-slate-400">{p.purchaseSubHeadName}</div></> : <span className="text-slate-400">Uncategorized</span>}
+                      </td>
                       <td className="px-3 py-3">{p.supplierName}</td>
                       <td className="px-3 py-3 text-xs text-slate-500 max-w-[220px] truncate">{p.productsText}</td>
                       <td className="px-3 py-3 whitespace-nowrap">{fmtDate(p.purchaseDate)}</td>
@@ -360,6 +377,8 @@ const SellerPurchaseDetail = ({ id, onClose }) => {
             <div><p className="m-0 text-[11px] text-slate-500">Seller</p><p className="m-0 font-bold">{p.seller.name}</p><p className="m-0 text-xs text-slate-500">{p.seller.storeName} · {p.seller.phone}</p></div>
             <div><p className="m-0 text-[11px] text-slate-500">Supplier</p><p className="m-0 font-bold">{p.supplierName}</p><p className="m-0 text-xs text-slate-500">{p.supplierPhone}</p></div>
             <div><p className="m-0 text-[11px] text-slate-500">Invoice no.</p><p className="m-0 font-bold">{p.invoiceNumber || '-'}</p></div>
+            <div><p className="m-0 text-[11px] text-slate-500">Purchase Head</p><p className="m-0 font-bold">{p.purchaseHeadName || 'Uncategorized'}</p></div>
+            <div><p className="m-0 text-[11px] text-slate-500">Purchase Sub-Head</p><p className="m-0 font-bold">{p.purchaseSubHeadName || 'Uncategorized'}</p></div>
           </div>
           <table className="w-full text-sm rounded-xl border border-slate-200" data-testid="sp-products"><thead><tr className={headCls}><TH>Product</TH><TH>SKU</TH><TH right>Qty</TH><TH right>Price</TH><TH right>Amount</TH></tr></thead>
             <tbody>{p.products.map((x, i) => <tr key={i}><td className="px-3 py-2 font-semibold">{x.productName}{x.variantTitle && ` (${x.variantTitle})`}</td><td className="px-3 py-2">{x.sku || '-'}</td><td className="px-3 py-2 text-right">{x.quantity}</td><td className="px-3 py-2 text-right">{fmtMoney(x.unitPricePaise)}</td><td className="px-3 py-2 text-right font-semibold">{fmtMoney(x.amountPaise)}</td></tr>)}</tbody></table>
@@ -378,14 +397,14 @@ const SellerPurchaseDetail = ({ id, onClose }) => {
 
 export function SellerPurchases({ showSummary = false }) {
   const [sellers, setSellers] = useState([]);
-  const [f, setF] = useState({ search: '', sellerId: '', paymentStatus: '', status: '', from: '', to: '' });
+  const [f, setF] = useState({ search: '', sellerId: '', paymentStatus: '', status: '', purchaseHeadId: '', purchaseSubHeadId: '', from: '', to: '' });
   const [page, setPage] = useState(1);
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [open, setOpen] = useState(null);
   const search = useDebounced(f.search);
   useEffect(() => { adminPurchaseService.sellers().then((r) => setSellers(r.sellers)).catch(() => {}); }, []);
-  useEffect(() => { setError(''); adminPurchaseService.sellerPurchases({ ...f, search, page, limit: 20 }).then(setData).catch((e) => setError(e.message)); }, [f.sellerId, f.paymentStatus, f.status, f.from, f.to, search, page]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setError(''); adminPurchaseService.sellerPurchases({ ...f, search, page, limit: 20 }).then(setData).catch((e) => setError(e.message)); }, [f.sellerId, f.paymentStatus, f.status, f.purchaseHeadId, f.purchaseSubHeadId, f.from, f.to, search, page]); // eslint-disable-line react-hooks/exhaustive-deps
   const set = (p) => { setF({ ...f, ...p }); setPage(1); };
   return (
     <div className="space-y-4" data-testid="sellers">
@@ -396,6 +415,17 @@ export function SellerPurchases({ showSummary = false }) {
           <label className="text-xs font-semibold text-slate-500">Seller<select data-testid="sp-seller" className={`${inputCls} mt-1`} value={f.sellerId} onChange={(e) => set({ sellerId: e.target.value })}><option value="">All my sellers</option>{sellers.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.storeName})</option>)}</select></label>
           <label className="text-xs font-semibold text-slate-500">Payment status<select data-testid="sp-pay" className={`${inputCls} mt-1`} value={f.paymentStatus} onChange={(e) => set({ paymentStatus: e.target.value })}><option value="">All</option><option value="NOT_RECORDED">Not recorded</option><option value="PAID">Paid</option><option value="PARTIAL">Partial</option><option value="UNPAID">Unpaid</option></select></label>
           <label className="text-xs font-semibold text-slate-500">Status<select data-testid="sp-status" className={`${inputCls} mt-1`} value={f.status} onChange={(e) => set({ status: e.target.value })}><option value="">All</option><option value="RECORDED">Recorded</option><option value="CANCELLED">Cancelled</option></select></label>
+          <PurchaseHeadSelector
+            mode="filter"
+            includeInactive
+            headId={f.purchaseHeadId}
+            subHeadId={f.purchaseSubHeadId}
+            selectClassName={`${inputCls} mt-1`}
+            labelClassName="block text-xs font-semibold text-slate-500"
+            headTestId="sp-head"
+            subHeadTestId="sp-subhead"
+            onChange={({ purchaseHeadId, purchaseSubHeadId }) => set({ purchaseHeadId, purchaseSubHeadId })}
+          />
           <label className="text-xs font-semibold text-slate-500">From<input data-testid="sp-from" type="date" className={`${inputCls} mt-1`} value={f.from} onChange={(e) => set({ from: e.target.value })} /></label>
           <label className="text-xs font-semibold text-slate-500">To<input data-testid="sp-to" type="date" className={`${inputCls} mt-1`} value={f.to} onChange={(e) => set({ to: e.target.value })} /></label>
         </div>
@@ -419,12 +449,14 @@ export function SellerPurchases({ showSummary = false }) {
           <Card>
             {data.purchases.length === 0 ? <Empty>No seller purchases found.</Empty> : (
               <Table testId="sp-table">
-                <thead><tr className={headCls}><TH>Seller</TH><TH>Seller ID</TH><TH>Store</TH><TH>Purchase ID</TH><TH>Product</TH><TH>SKU</TH><TH>Supplier</TH><TH>Date</TH><TH right>Qty</TH><TH right>Amount</TH><TH>Payment</TH><TH>Status</TH><TH /></tr></thead>
+                <thead><tr className={headCls}><TH>Seller</TH><TH>Seller ID</TH><TH>Store</TH><TH>Purchase ID</TH><TH>Head / Sub-Head</TH><TH>Product</TH><TH>SKU</TH><TH>Supplier</TH><TH>Date</TH><TH right>Qty</TH><TH right>Amount</TH><TH>Payment</TH><TH>Status</TH><TH /></tr></thead>
                 <tbody className="divide-y divide-slate-100">
                   {data.purchases.map((p) => (
                     <tr key={p.id} data-testid="sp-row" data-seller={p.sellerName} data-id={p.purchaseId}>
                       <td className="px-3 py-3 font-semibold whitespace-nowrap">{p.sellerName}</td><td className="px-3 py-3 text-xs text-slate-500" title={p.sellerId}>{p.sellerId.slice(-8)}</td><td className="px-3 py-3">{p.storeName}</td>
-                      <td className="px-3 py-3 font-bold whitespace-nowrap">{p.purchaseId}</td><td className="px-3 py-3">{p.productName}</td><td className="px-3 py-3">{p.sku || '-'}</td><td className="px-3 py-3">{p.supplierName}</td>
+                      <td className="px-3 py-3 font-bold whitespace-nowrap">{p.purchaseId}</td>
+                      <td className="px-3 py-3 text-xs">{p.purchaseHeadName ? <><div className="font-semibold text-slate-800">{p.purchaseHeadName}</div><div className="text-slate-400">{p.purchaseSubHeadName}</div></> : <span className="text-slate-400">Uncategorized</span>}</td>
+                      <td className="px-3 py-3">{p.productName}</td><td className="px-3 py-3">{p.sku || '-'}</td><td className="px-3 py-3">{p.supplierName}</td>
                       <td className="px-3 py-3 whitespace-nowrap">{fmtDate(p.purchaseDate)}</td><td className="px-3 py-3 text-right">{p.quantity}</td><td className="px-3 py-3 text-right font-semibold">{fmtMoney(p.amountPaise)}</td>
                       <td className="px-3 py-3"><PayChip status={p.paymentStatus} /></td><td className="px-3 py-3"><StatusChip status={p.status} /></td>
                       <td className="px-3 py-3 text-right"><button type="button" data-testid="sp-open" className={btnGhost} onClick={() => setOpen(p.id)}>View</button></td>

@@ -8,6 +8,7 @@ import { resolveBrandScope } from '../middleware/scopeMiddleware.js';
 import { simpleRateLimit } from '../middleware/simpleRateLimit.js';
 import * as c from '../controllers/adminPurchaseController.js';
 import * as t from '../controllers/stockTransferController.js';
+import { getAdminCategorizedPurchaseReport, exportAdminCategorizedPurchaseReport } from '../controllers/purchaseReportController.js';
 
 const router = express.Router();
 
@@ -29,6 +30,8 @@ router.use(async (req, res, next) => { try { await c.ensurePurchaseIndexes(); ne
 
 // My store (the signed-in admin's own purchases)
 router.get('/dashboard', c.adminPurchaseDashboard);
+router.get('/reports/categorized/export', exportAdminCategorizedPurchaseReport);
+router.get('/reports/categorized', getAdminCategorizedPurchaseReport);
 router.get('/products', c.listEligibleProducts);
 router.post('/products', requireBrandForWrite, simpleRateLimit({ windowMs: 60_000, max: 30 }), c.quickAddProduct);
 router.get('/stock-updates', c.listStockUpdates);

@@ -62,6 +62,10 @@ export const adminPurchaseService = {
   // Super Admin
   allAdminPurchases: (params) => unwrap(API.get(`${B}/all`, { params: clean(params) }), 'Could not load admin purchases'),
   adminPurchaseDetail: (id) => unwrap(API.get(`${B}/all/${id}`), 'Could not load the purchase'),
+
+  // Categorized purchase reports (Head / Sub-Head / Product)
+  categorizedReport: (params) => unwrap(API.get(`${B}/reports/categorized`, { params: clean(params) }), 'Could not load the purchase report'),
+  exportCategorizedReport: (params) => API.get(`${B}/reports/categorized/export`, { params: clean(params), responseType: 'blob' }).then((r) => r.data),
 };
 
 export default adminPurchaseService;

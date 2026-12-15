@@ -36,6 +36,10 @@ import {
   exportSuperAdminSellerPurchases,
   getSuperAdminSellerPurchaseReport,
 } from '../controllers/sellerPurchaseController.js';
+import {
+  getSuperAdminCategorizedPurchaseReport,
+  exportSuperAdminCategorizedPurchaseReport,
+} from '../controllers/purchaseReportController.js';
 
 const router = express.Router();
 
@@ -66,6 +70,10 @@ router.put('/payouts/:id/process', payoutAuth, processPayout);
 router.get('/seller-purchases/export', superAdminAuth, exportSuperAdminSellerPurchases);
 router.get('/seller-purchases/report', superAdminAuth, getSuperAdminSellerPurchaseReport);
 router.get('/seller-purchases', superAdminAuth, getSuperAdminSellerPurchases);
+
+// Categorized purchase reports (Admin + Seller purchases by Head, Sub-Head and Product)
+router.get('/purchase-reports/export', superAdminAuth, exportSuperAdminCategorizedPurchaseReport);
+router.get('/purchase-reports', superAdminAuth, getSuperAdminCategorizedPurchaseReport);
 
 // Settlements
 router.get('/settlements/sellers', superAdminAuth, getSellerSettlements);

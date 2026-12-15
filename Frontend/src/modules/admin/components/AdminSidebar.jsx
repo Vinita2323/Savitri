@@ -297,6 +297,8 @@ export const AdminSidebar = () => {
             { id: 'purchase_mystock', label: 'My Stock' },
             { id: 'purchase_history', label: 'Purchase History' },
             { id: 'purchase_stock', label: 'Stock Updates' },
+            { id: 'purchase_heads', label: 'Purchase Heads' },
+            { id: 'purchase_reports', label: 'Purchase Reports' },
             { id: 'purchase_sellers', label: 'Associated Seller Purchases' },
           ]
         }

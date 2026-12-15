@@ -169,6 +169,14 @@ export const superAdminService = {
     const response = await API.get('/super-admin/seller-purchases/export', { params, responseType: 'blob' });
     return response.data;
   },
+  getCategorizedPurchaseReport: async (params = {}) => {
+    const response = await API.get('/super-admin/purchase-reports', { params });
+    return response.data;
+  },
+  exportCategorizedPurchaseReport: async (params = {}) => {
+    const response = await API.get('/super-admin/purchase-reports/export', { params, responseType: 'blob' });
+    return response.data;
+  },
 
   // Business Brands Management
   getBrands: async (params = {}) => {

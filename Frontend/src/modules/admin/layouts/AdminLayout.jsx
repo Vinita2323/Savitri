@@ -429,6 +429,10 @@ const AdminLayoutContent = () => {
         return <AdminPurchasePage tab="history" />;
       case 'purchase_stock':
         return <AdminPurchasePage tab="stock" />;
+      case 'purchase_heads':
+        return <AdminPurchasePage tab="heads" />;
+      case 'purchase_reports':
+        return <AdminPurchasePage tab="reports" />;
       case 'purchase_sellers':
         return <AdminPurchasePage tab="sellers" />;
       case 'purchase_by_seller':

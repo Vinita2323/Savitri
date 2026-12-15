@@ -15,6 +15,10 @@ const sellerPurchaseSchema = new mongoose.Schema(
     variantSku: { type: String, trim: true, default: '' },
     variantTitle: { type: String, trim: true, default: '' },
     category: { type: String, trim: true, default: '' },
+    purchaseHead: { type: mongoose.Schema.Types.ObjectId, ref: 'PurchaseHead', default: null, index: true },
+    purchaseHeadName: { type: String, trim: true, default: '' },
+    purchaseSubHead: { type: mongoose.Schema.Types.ObjectId, ref: 'PurchaseSubHead', default: null, index: true },
+    purchaseSubHeadName: { type: String, trim: true, default: '' },
     unit: { type: String, trim: true, default: '' },
 
     quantity: { type: Number, required: true, min: 1 },

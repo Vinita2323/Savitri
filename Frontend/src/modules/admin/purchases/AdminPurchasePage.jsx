@@ -3,13 +3,15 @@ import { useLocation } from 'react-router-dom';
 import { useAdmin } from '../context/useAdmin';
 import PurchaseForm from './PurchaseForm';
 import MyStock from './MyStock';
+import PurchaseHeadsManager from './PurchaseHeadsManager';
+import CategorizedPurchaseReport from './CategorizedPurchaseReport';
 import { Dashboard, History, StockUpdates, SellerPurchases, PurchaseDetail } from './PurchaseViews';
 import { Notice } from '../../employee/components/ui';
 import { fmtMoney } from './purchaseUi';
 import { tabAllowed } from '../../../utils/adminPermissions';
 
-const KEYS = { dashboard: 'purchase_dashboard', new: 'purchase_new', mystock: 'purchase_mystock', history: 'purchase_history', stock: 'purchase_stock', sellers: 'purchase_sellers', bysellers: 'purchase_by_seller' };
-const MINE = [['dashboard', 'Purchase Dashboard'], ['new', 'Add New Purchase'], ['mystock', 'My Stock'], ['history', 'Purchase History'], ['stock', 'Stock Updates']];
+const KEYS = { dashboard: 'purchase_dashboard', new: 'purchase_new', mystock: 'purchase_mystock', history: 'purchase_history', stock: 'purchase_stock', heads: 'purchase_heads', reports: 'purchase_reports', sellers: 'purchase_sellers', bysellers: 'purchase_by_seller' };
+const MINE = [['dashboard', 'Purchase Dashboard'], ['new', 'Add New Purchase'], ['mystock', 'My Stock'], ['history', 'Purchase History'], ['stock', 'Stock Updates'], ['heads', 'Purchase Heads'], ['reports', 'Purchase Reports']];
 const SELLERS = [['sellers', 'Associated Seller Purchases']];
 
 const Nav = ({ tab, go, items, label, testId }) => (
@@ -60,6 +62,8 @@ export default function AdminPurchasePage({ tab = 'dashboard' }) {
       {tab === 'mystock' && <MyStock />}
       {tab === 'history' && <History version={version} onChanged={bump} />}
       {tab === 'stock' && <StockUpdates version={version} />}
+      {tab === 'heads' && <PurchaseHeadsManager />}
+      {tab === 'reports' && <CategorizedPurchaseReport mode="admin" />}
       {tab === 'sellers' && <SellerPurchases showSummary={Boolean(location.state?.showSummary)} />}
       {openId && <PurchaseDetail id={openId} onClose={() => setOpenId(null)} onChanged={bump} />}
     </div>

@@ -4,6 +4,7 @@ import { AlertCircle, Boxes, Camera, CheckCircle2, ChevronLeft, ChevronRight, Fi
 import { productService, authService } from '../../../services/authService';
 import { sellerPurchaseService } from '../../../services/sellerPurchaseService';
 import SupplierNameInput from '../../../components/SupplierNameInput';
+import PurchaseHeadSelector from '../../../components/PurchaseHeadSelector';
 import ProofPhotoThumbs from '../../../components/ProofPhotoThumbs';
 import BillLinks from '../../../components/BillLinks';
 import { subscribeRealtime } from '../../../services/financeSocket';
@@ -18,7 +19,7 @@ const inr = (v) => new Intl.NumberFormat('en-IN', { style: 'currency', currency:
 const day = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }); };
 const input = 'w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 outline-none focus:border-[#F7941D]';
 const label = 'mb-1 block text-xs font-semibold text-slate-600';
-const EMPTY = { productId: '', variantSku: '', quantity: '', unitPrice: '', supplierName: '', supplierPhone: '', invoiceNumber: '', purchaseDate: todayStr(), notes: '', addToStock: true, updateCostPrice: true };
+const EMPTY = { productId: '', variantSku: '', purchaseHeadId: '', purchaseSubHeadId: '', quantity: '', unitPrice: '', supplierName: '', supplierPhone: '', invoiceNumber: '', purchaseDate: todayStr(), notes: '', addToStock: true, updateCostPrice: true };
 
 const Purchases = () => {
   // products for the picker
@@ -48,7 +49,7 @@ const Purchases = () => {
   const [listLoading, setListLoading] = useState(true);
   const [listError, setListError] = useState('');
   const [page, setPage] = useState(1);
-  const [filters, setFilters] = useState({ search: '', status: 'RECORDED', from: '', to: '' });
+  const [filters, setFilters] = useState({ search: '', status: 'RECORDED', purchaseHeadId: '', purchaseSubHeadId: '', from: '', to: '' });
   const [reload, setReload] = useState(0);
   const [cancelTarget, setCancelTarget] = useState(null);
   const [cancelReason, setCancelReason] = useState('');
@@ -216,6 +217,8 @@ const Purchases = () => {
     setFormError(''); setNotice('');
     if (!form.productId) return setFormError('Select the product you purchased.');
     if (activeVariants.length && form.addToStock && !form.variantSku) return setFormError('Choose which variant you purchased so its stock can be updated.');
+    if (!form.purchaseHeadId) return setFormError('Select a Purchase Head (category).');
+    if (!form.purchaseSubHeadId) return setFormError('Select a Purchase Sub-Head (subcategory).');
     if (!Number.isInteger(qty) || qty < 1) return setFormError('Quantity must be a whole number of at least 1.');
     if (!Number.isFinite(price) || price < 0) return setFormError('Enter the purchase price per unit.');
     if (!form.supplierName.trim()) return setFormError('Supplier name is required.');
@@ -369,6 +372,16 @@ const Purchases = () => {
               </select>
             </div>
           )}
+          <PurchaseHeadSelector
+            mode="form"
+            headId={form.purchaseHeadId}
+            subHeadId={form.purchaseSubHeadId}
+            selectClassName={input}
+            labelClassName={label}
+            headTestId="pur-head"
+            subHeadTestId="pur-subhead"
+            onChange={({ purchaseHeadId, purchaseSubHeadId }) => setForm((f) => ({ ...f, purchaseHeadId, purchaseSubHeadId }))}
+          />
           <div>
             <label className={label}>Quantity bought *</label>
             <input data-testid="pur-qty" type="number" min="1" step="1" inputMode="numeric" className={input} value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} placeholder="e.g. 50" />
@@ -459,22 +472,34 @@ const Purchases = () => {
           <div><h2 className="m-0 text-base font-bold text-slate-900">My purchases</h2>{rowMsg && <p data-testid="pur-row-msg" className="m-0 mt-1 text-xs font-medium text-rose-600">{rowMsg}</p>}</div>
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative"><Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" /><input data-testid="pur-search" type="search" value={filters.search} onChange={(e) => setF({ search: e.target.value })} placeholder="Search…" className="rounded-xl border border-slate-200 bg-slate-50 py-2 pl-8 pr-3 text-sm outline-none focus:border-[#F7941D]" /></div>
+            <PurchaseHeadSelector
+              mode="filter"
+              includeInactive
+              headId={filters.purchaseHeadId}
+              subHeadId={filters.purchaseSubHeadId}
+              selectClassName="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
+              labelClassName="sr-only"
+              headTestId="pur-filter-head"
+              subHeadTestId="pur-filter-subhead"
+              onChange={({ purchaseHeadId, purchaseSubHeadId }) => setF({ purchaseHeadId, purchaseSubHeadId })}
+            />
             <select className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm" value={filters.status} onChange={(e) => setF({ status: e.target.value })}><option value="RECORDED">Recorded</option><option value="CANCELLED">Cancelled</option><option value="ALL">All</option></select>
             <input type="date" className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm" value={filters.from} onChange={(e) => setF({ from: e.target.value })} aria-label="From date" />
             <input type="date" className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm" value={filters.to} onChange={(e) => setF({ to: e.target.value })} aria-label="To date" />
           </div>
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[1040px] border-collapse text-left text-sm">
-            <thead><tr className="bg-slate-50 text-xs uppercase tracking-wider text-slate-500">{['Purchase', 'Date', 'Product', 'Qty', 'Unit price', 'Total', 'Supplier', 'Invoice', 'Proof', 'Status', ''].map((h) => <th key={h} className="border-b border-slate-100 px-3 py-3 font-medium">{h}</th>)}</tr></thead>
+          <table className="w-full min-w-[1140px] border-collapse text-left text-sm">
+            <thead><tr className="bg-slate-50 text-xs uppercase tracking-wider text-slate-500">{['Purchase', 'Date', 'Head / Sub-Head', 'Product', 'Qty', 'Unit price', 'Total', 'Supplier', 'Invoice', 'Proof', 'Status', ''].map((h) => <th key={h} className="border-b border-slate-100 px-3 py-3 font-medium">{h}</th>)}</tr></thead>
             <tbody className="divide-y divide-slate-100" data-testid="pur-rows">
-              {listLoading ? <tr><td colSpan={11} className="px-4 py-12 text-center text-slate-500"><span className="inline-flex items-center gap-2"><Loader2 size={15} className="animate-spin" /> Loading…</span></td></tr>
-                : listError ? <tr><td colSpan={11} className="px-4 py-12 text-center text-rose-700">{listError}</td></tr>
-                : list.purchases.length === 0 ? <tr><td colSpan={11} className="px-4 py-12 text-center text-slate-500">No purchases yet. Record your first restock above.</td></tr>
+              {listLoading ? <tr><td colSpan={12} className="px-4 py-12 text-center text-slate-500"><span className="inline-flex items-center gap-2"><Loader2 size={15} className="animate-spin" /> Loading…</span></td></tr>
+                : listError ? <tr><td colSpan={12} className="px-4 py-12 text-center text-rose-700">{listError}</td></tr>
+                : list.purchases.length === 0 ? <tr><td colSpan={12} className="px-4 py-12 text-center text-slate-500">No purchases yet. Record your first restock above.</td></tr>
                 : list.purchases.map((p) => (
                   <tr key={p._id} data-testid="pur-row" className="hover:bg-slate-50/70">
                     <td className="px-3 py-3 font-mono text-xs text-slate-600">{p.purchaseId}{p.invoiceNumber ? <div className="text-slate-400">{p.invoiceNumber}</div> : null}</td>
                     <td className="whitespace-nowrap px-3 py-3 text-xs">{day(p.purchaseDate)}</td>
+                    <td className="px-3 py-3 text-xs">{p.purchaseHeadName ? <><div className="font-semibold text-slate-800">{p.purchaseHeadName}</div><div className="text-slate-400">{p.purchaseSubHeadName}</div></> : <span className="text-slate-400">Uncategorized</span>}</td>
                     <td className="px-3 py-3"><div className="font-medium text-slate-900">{p.productName}</div><div className="text-xs text-slate-400">{[p.variantTitle, p.sku].filter(Boolean).join(' · ')}{p.stockUpdated ? ` · stock ${p.previousStock}→${p.newStock}` : ' · record only'}</div></td>
                     <td className="px-3 py-3 font-mono">{p.quantity}</td>
                     <td className="px-3 py-3 font-mono">{inr(p.unitPrice)}</td>
