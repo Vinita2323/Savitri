@@ -18,6 +18,7 @@ export const adminConfigService = {
   setBrands: (id, body) => unwrap(API.put(`${B}/admins/${id}/brands`, body), 'Could not save the brand assignment'),
   setStatus: (id, status) => unwrap(API.patch(`${B}/admins/${id}/status`, { status }), 'Could not change the status'),
   resetPassword: (id, body) => unwrap(API.post(`${B}/admins/${id}/reset-password`, body), 'Could not reset the password'),
+  remove: (id) => unwrap(API.delete(`${B}/admins/${id}`), 'Could not delete the admin'),
   history: (params) => unwrap(API.get(`${B}/history`, { params }), 'Could not load the history'),
   permissionCatalog: () => unwrap(API.get(`${B}/permission-catalog`), 'Could not load the list of permissions'),
   permissionHistory: (params) => unwrap(API.get(`${B}/permission-history`, { params }), 'Could not load the permission history'),

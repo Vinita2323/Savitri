@@ -612,7 +612,6 @@ export const PosProvider = ({ children }) => {
     loadProducts,
     productsError,
     storesLoaded,
-    stores,
 
     // Sale type & Customer
     saleType,

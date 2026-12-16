@@ -31,4 +31,6 @@ router.put('/admins/:id/brands', writes, handle((req) => service.setBrands(req.p
 router.patch('/admins/:id/status', writes, handle(async (req) => ({ admin: await service.setStatus(req.params.id, req.body?.status) })));
 router.post('/admins/:id/reset-password', writes, handle((req) => service.resetPassword(req.params.id, req.body || {})));
 
+router.delete('/admins/:id', writes, handle((req) => service.deleteAdmin(req.params.id, actorOf(req))));
+
 export default router;

@@ -137,6 +137,9 @@ export const SuperAdminAdminConfig = () => {
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState(null);
   const [viewing, setViewing] = useState(null);
+  const [deleting, setDeleting] = useState(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
   const ticket = useRef(0);
 
   const load = useCallback(async () => {
@@ -151,6 +154,14 @@ export const SuperAdminAdminConfig = () => {
 
   const filter = (p) => { setFilters((x) => ({ ...x, ...p })); setPage(1); };
   const s = overview?.stats;
+  const closeDelete = () => { if (!deleteBusy) setDeleting(null); };
+  const confirmDelete = async () => {
+    setDeleteBusy(true); setDeleteError('');
+    try {
+      await adminConfigService.remove(deleting.id);
+      setMsg(`Admin account ${deleting.email} was deleted.`); setDeleting(null); load();
+    } catch (e) { setDeleteError(e.message); } finally { setDeleteBusy(false); }
+  };
   return (
     <div className="flex min-h-screen flex-col bg-[#f8fafc] font-sans text-slate-800">
       <SuperAdminHeader title="Admin Configuration" subtitle="Create admins, choose their brands and what they may do in each brand" titleClassName="m-0 text-xl font-semibold tracking-tight text-[#1A2E0A] sm:text-2xl" subtitleClassName="m-0 mt-0.5 text-sm font-normal text-slate-500" />
@@ -196,6 +207,7 @@ export const SuperAdminAdminConfig = () => {
                         <td className="whitespace-nowrap px-4 py-3 text-right">
                           <button type="button" data-testid="ac-view-brands" className={`${btnGhost} mr-2`} onClick={() => setViewing(a)}>View Brands</button>
                           <button type="button" data-testid="ac-edit-btn" className={btnGhost} onClick={() => { setMsg(''); setEditing(a); }}>Edit</button>
+                          <button type="button" data-testid="ac-delete-btn" className={`${btnGhost} ml-2 !border-rose-200 !text-rose-700 hover:!bg-rose-50`} onClick={() => { setMsg(''); setDeleteError(''); setDeleting(a); }}>Delete</button>
                         </td>
                       </tr>
                     ))}
@@ -214,6 +226,15 @@ export const SuperAdminAdminConfig = () => {
 
       {creating && overview && catalog && <CreateAdminDialog catalog={catalog} brands={overview.brands} onClose={() => setCreating(false)} onSaved={(text) => { setCreating(false); setMsg(text); load(); }} />}
       {editing && overview && catalog && <EditAdminDialog catalog={catalog} key={editing.id} admin={editing} startTab={editing.openOn} brands={overview.brands} onClose={() => setEditing(null)} onChanged={load} />}
+      {deleting && (
+        <Dialog title="Delete admin account?" subtitle={deleting.email} onClose={closeDelete} testId="ac-delete-dialog" notice={deleteError && <Note>{deleteError}</Note>} footer={<>
+          <button type="button" data-testid="ac-delete-cancel" className={btnGhost} disabled={deleteBusy} onClick={closeDelete}>Cancel</button>
+          <button type="button" data-testid="ac-delete-confirm" className={`${btnPrimary} !bg-rose-600 hover:!bg-rose-700`} disabled={deleteBusy} onClick={confirmDelete}>{deleteBusy ? 'Deleting…' : 'Delete admin'}</button>
+        </>}>
+          <p className="m-0 text-sm text-slate-700"><b>{deleting.name}</b> will no longer be able to sign in. This cannot be undone.</p>
+          <p className="m-0 mt-2 text-sm text-slate-500">Brands, products, purchases, employees and past records are not deleted. If you only want to block sign-in for now, set the account to Inactive using Edit.</p>
+        </Dialog>
+      )}
       {viewing && (
         <Dialog title={`Brands of ${viewing.name}`} subtitle={viewing.email} onClose={() => setViewing(null)} testId="ac-brands-view" footer={<button type="button" data-testid="ac-brands-edit" className={btnPrimary} onClick={() => { setEditing({ ...viewing, openOn: 'brands' }); setViewing(null); }}>Edit assignment</button>}>
           {viewing.access === 'ALL' ? <Note type="warn">This older account can use every brand.</Note> : viewing.brands.length === 0 ? <p className="m-0 text-sm text-slate-500">No brand assigned.</p> : (

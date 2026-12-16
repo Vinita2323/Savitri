@@ -357,6 +357,12 @@ export const permissionHistory = async ({ adminId = '', brandId = '', page = 1, 
   ]);
   // revocations only carry the admin's id: add the name for display
   const names = new Map((await Admin.find({ _id: { $in: rows.map((r) => r.adminId) } }).select('name email').lean()).map((a) => [String(a._id), a]));
+  // a deleted admin has no account left: take the name from that admin's earlier rows
+  const missing = rows.filter((r) => !r.admin?.name && !names.has(String(r.adminId))).map((r) => r.adminId);
+  if (missing.length) {
+    const earlier = await AdminPermissionLog.find({ adminId: { $in: missing }, 'admin.email': { $nin: ['', null] } }).select('adminId admin').lean();
+    for (const r of earlier) names.set(String(r.adminId), r.admin);
+  }
   return {
     history: rows.map((r) => ({ ...r, admin: { id: r.adminId, name: r.admin?.name || names.get(String(r.adminId))?.name || '', email: r.admin?.email || names.get(String(r.adminId))?.email || '' } })),
     total, page: current, pages: Math.max(1, Math.ceil(total / size)),
@@ -380,6 +386,24 @@ export const resetPassword = async (id, body = {}) => {
   admin.tokenVersion = (admin.tokenVersion || 0) + 1;
   await admin.save();
   return { temporaryPassword: generated };
+};
+
+/**
+ * Removes one ordinary Admin account. Super Admins and City Admins are never matched. Only the account and its access are
+ * removed: brands, products, purchases, employees and history rows stay as they are. The email becomes free again.
+ */
+export const deleteAdmin = async (id, actor) => {
+  const admin = await findRegular(id);
+  const brands = await allBrands();
+  const names = new Map(brands.map((b) => [b.brandId, b.name]));
+  const held = assignedBrandIds(admin).filter((brandId) => names.has(brandId));
+  const removed = await Admin.deleteOne({ _id: admin._id, ...REGULAR });
+  if (!removed.deletedCount) fail(404, 'Admin not found.');
+  await revokeBrandAccess({ adminIds: [admin._id], actor, brandNames: names });
+  if (held.length) {
+    await AdminAssignmentLog.insertMany(held.map((brandId) => ({ brandId, brandName: names.get(brandId), action: 'REMOVED', previousAdmin: person(admin), newAdmin: person(null), changedBy: actor })));
+  }
+  return { deleted: { id: String(admin._id), name: admin.name || '', email: admin.email } };
 };
 
 export const history = async ({ adminId = '', brandId = '', page = 1, limit = 20 } = {}) => {
