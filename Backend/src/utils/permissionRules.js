@@ -117,6 +117,12 @@ rule('POST', '/admin-purchases(/products|/invoice|/proof)?', ['purchases.create'
 rule('PUT', '/admin-purchases/:/cancel', ['purchases.edit']);
 rule('POST', '/admin-purchases/transfers', ['purchases.create']);
 rule('PUT', '/admin-purchases/transfers/:/cancel', ['purchases.edit']);
+rule('GET', '/purchase-manage/:/:', ['purchases.view']);
+rule('GET', '/purchase-manage/:/:/payments/:/slip', ['purchases.view']);
+rule('PUT', '/purchase-manage/:/:', ['purchases.edit']);
+rule('DELETE', '/purchase-manage/:/:', ['purchases.delete']);
+rule('POST', '/purchase-manage/:/:/pay', ['purchases.manage']);
+rule('POST', '/purchase-manage/:/:/payments/:/reverse', ['purchases.manage']);
 rule('GET', '/purchase-heads(/.*)?', ['purchases.view', 'purchases.create']);
 rule('POST', '/purchase-heads(/:/sub-heads)?', ['purchases.create', 'purchases.edit']);
 rule('PUT', '/purchase-heads(/sub-heads)?/:', ['purchases.edit']);
@@ -194,6 +200,8 @@ rule('GET', '/employee-management/registrations(/:)?', ['employees.view']);
 rule('POST', '/employee-management/registrations/:/approve', ['employees.approve']);
 rule('POST', '/employee-management/registrations/:/reject', ['employees.reject']);
 rule('POST', '/employee-management/employees/:/reset-password', ['employees.manage']);
+rule('GET', '/employee-management/dung-purchases(/:)?', ['employees.view']);
+rule('PUT', '/employee-management/dung-purchases/:/cancel', ['employees.manage']);
 rule('GET POST', '/employee-management/employees/:/brand-change', ['employees.manage']); // and Super Admin only
 rule('PUT', '/employee-management/employees/:/department', ['employees.edit']);
 rule('GET', '/employee-management/departments', ['employees.view']);

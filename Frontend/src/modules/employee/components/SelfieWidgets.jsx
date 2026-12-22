@@ -38,7 +38,7 @@ export const CaptureModal = ({ type, onClose }) => (
     <div className="bg-white w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl p-5 sm:p-7 max-h-[94dvh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
       <div className="flex items-start justify-between gap-3 mb-4">
         <div>
-          <h2 className="text-lg font-extrabold text-slate-900 m-0">{type === 'LOGIN' ? 'Login selfie' : 'Selfie verification'}</h2>
+          <h2 className="text-lg font-bold text-slate-900 m-0">{type === 'LOGIN' ? 'Login selfie' : 'Selfie verification'}</h2>
           <p className="text-sm text-slate-500 mt-0.5 mb-0">Take a live photo with your camera.</p>
         </div>
         <button type="button" onClick={onClose} className={btnGhost} aria-label="Close">✕</button>
@@ -50,8 +50,8 @@ export const CaptureModal = ({ type, onClose }) => (
 
 const Row = ({ label, value, testId }) => (
   <div className="bg-slate-50 rounded-xl px-3 py-2">
-    <p className="text-[10px] font-semibold text-slate-500 m-0 uppercase tracking-wide">{label}</p>
-    <p data-testid={testId} className="text-sm font-extrabold text-slate-900 mt-0.5 mb-0">{value}</p>
+    <p className="text-[10px] font-semibold text-slate-500 m-0 sm:uppercase sm:tracking-wide">{label}</p>
+    <p data-testid={testId} className="text-sm font-bold text-slate-900 mt-0.5 mb-0">{value}</p>
   </div>
 );
 
@@ -138,7 +138,7 @@ export const SelfieGate = ({ onLogout }) => {
       <div className="min-h-full flex items-center justify-center p-4">
         <div className="w-full max-w-lg bg-white border border-slate-200 rounded-3xl shadow-lg p-6 sm:p-8">
           <img src="/LogoSavitri.png" alt="" className="h-10 mx-auto mb-3 object-contain" onError={(e) => (e.currentTarget.style.display = 'none')} />
-          <h1 className="text-xl font-extrabold text-slate-900 text-center m-0">Hi {employee?.fullName?.split(' ')[0]}, start your day</h1>
+          <h1 className="text-xl font-bold text-slate-900 text-center m-0">Hi {employee?.fullName?.split(' ')[0]}, start your day</h1>
           <p className="text-sm text-slate-500 text-center mt-1.5 mb-5">Take a live login selfie to open your dashboard. {status?.currentStatus === 'MISSED' ? 'It is now late, but you can still submit it.' : ''}</p>
           <SelfieCapture type="LOGIN" onDone={() => refresh()} />
           <div className="mt-4 flex justify-center"><EnableNotifications /></div>

@@ -15,6 +15,7 @@ import {
   DetailDrawer, Fact, PurchaseSummaryCards, selectClass, tableClass, tableWrap, tdClass, textButtonClass, thClass,
 } from '../components/seller-purchases/purchaseUi';
 import ProofPhotoThumbs from '../../../components/ProofPhotoThumbs';
+import PurchaseManageBar from '../../admin/purchases/PurchaseManageBar';
 
 const PAGE_SIZE = 20;
 const EMPTY_FILTERS = { search: '', sellerId: '', supplier: '', category: '', purchaseHeadId: '', purchaseSubHeadId: '', status: 'RECORDED', from: '', to: '' };
@@ -328,6 +329,7 @@ export const SuperAdminSellerPurchases = () => {
             <Fact label="Recorded on" value={formatWhen(sel.createdAt)} />
             {sel.notes ? <Fact label="Notes" value={sel.notes} /> : null}
           </div>
+          <div className="mt-4"><PurchaseManageBar kind="seller" id={sel._id || sel.id} onChanged={() => setReload((n) => n + 1)} onDeleted={() => { setReload((n) => n + 1); setOpen(null); }} /></div>
         </DetailDrawer>
       )}
     </div>

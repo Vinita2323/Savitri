@@ -42,7 +42,7 @@ export default function SelfieCapture({ type, onDone }) {
     return (
       <div data-testid="selfie-done" className="text-center py-10">
         <CheckCircle2 className="w-16 h-16 mx-auto text-emerald-500" />
-        <h3 className="text-xl font-extrabold text-slate-900 mt-3 mb-1">Selfie submitted</h3>
+        <h3 className="text-xl font-bold text-slate-900 mt-3 mb-1">Selfie submitted</h3>
         <p className="text-sm text-slate-500 m-0">
           {result?.nextDueAt ? `Your next verification is due at ${new Date(result.nextDueAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' })}.` : 'Thank you. It has been recorded.'}
         </p>

@@ -4,7 +4,7 @@ import { EmployeeHeader } from '../components/EmployeeHeader';
 import { employeeManagementService } from '../../../../services/employeeService';
 import { Badge, Card, Empty, Notice, Spinner, btnGhost, fmtDateTime, inputCls } from '../../../employee/components/ui';
 
-const ACTIONS = ['', 'registration_submitted', 'registration_approved', 'registration_rejected', 'login', 'check_out', 'task_created', 'task_submitted', 'task_approve', 'task_changes', 'task_reject', 'leave_applied', 'leave_approved', 'leave_rejected', 'attendance_corrected', 'attendance_rules_updated', 'department_created', 'employee_status_changed', 'admin_brand_access_changed'];
+const ACTIONS = ['', 'registration_submitted', 'registration_approved', 'registration_rejected', 'login', 'check_out', 'task_created', 'task_self_assigned', 'task_submitted', 'task_approve', 'task_changes', 'task_reject', 'leave_applied', 'leave_approved', 'leave_rejected', 'attendance_corrected', 'attendance_rules_updated', 'department_created', 'employee_status_changed', 'admin_brand_access_changed'];
 
 const label = (a) => a.replace(/_/g, ' ');
 

@@ -38,6 +38,7 @@ import {
   Phone,
   FolderOpen,
   FolderTree,
+  Leaf,
 } from 'lucide-react';
 import { DOCUMENT_PAGES } from '../../../utils/documentPages';
 import { SuperAdminBrandSwitcher } from './SuperAdminBrandSwitcher';
@@ -105,6 +106,11 @@ export const SuperAdminSidebar = () => {
           to: '/super-admin/admin-purchases',
           label: 'Admin Purchases',
           icon: ShoppingBag,
+        },
+        {
+          to: '/super-admin/employees/dung-purchases',
+          label: 'Employee Purchases',
+          icon: Leaf,
         },
         {
           to: '/super-admin/purchase-heads',
@@ -255,6 +261,11 @@ export const SuperAdminSidebar = () => {
           to: '/super-admin/employees/selfies',
           label: 'Selfie Monitoring',
           icon: Camera,
+        },
+        {
+          to: '/super-admin/employees/dung-purchases',
+          label: 'Dung Purchases',
+          icon: Leaf,
         },
         {
           to: '/super-admin/employees/activity',

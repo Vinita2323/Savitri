@@ -404,13 +404,28 @@ const releaseStockHold = async (order) => {
   return true;
 };
 
+/** The key an order line is grouped (and routed) by: the owning seller's id when the product has one, else the seller text. */
+const sellerGroupKey = (item) => String(item?.sellerId || item?.seller || 'Savitri Official Store');
+
+/** Find the seller a group belongs to: by id, then phone / business name / owner name (exact, then ignoring case and spaces). */
+const findSellerForKey = async (key) => {
+  let doc = null;
+  if (mongoose.Types.ObjectId.isValid(key)) doc = await Seller.findById(key).lean();
+  if (!doc) doc = await Seller.findOne({ $or: [{ phone: key }, { businessName: key }, { ownerName: key }] }).lean();
+  if (!doc && typeof key === 'string' && key.trim()) {
+    const rx = new RegExp(`^\\s*${key.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+')}\\s*$`, 'i');
+    doc = await Seller.findOne({ $or: [{ businessName: rx }, { ownerName: rx }] }).lean();
+  }
+  return doc;
+};
+
 const createSellerOrderNotifications = async ({ order, orderItems, shippingAddress, userDoc, paymentMethod, orderPickupOtp, globalSellerCommRate, paymentStatus = 'Paid' }) => {
   const existing = await SellerNotification.findOne({ order: order._id }).select('_id').lean();
   if (existing) return;
 
   const sellerGroups = {};
   for (const item of orderItems) {
-    const sellerName = item.seller || 'Savitri Official Store';
+    const sellerName = sellerGroupKey(item);
     if (!sellerGroups[sellerName]) sellerGroups[sellerName] = [];
     sellerGroups[sellerName].push(item);
   }
@@ -421,15 +436,7 @@ const createSellerOrderNotifications = async ({ order, orderItems, shippingAddre
 
   await Promise.all(Object.entries(sellerGroups).map(async ([sellerName, groupItems]) => {
     const groupSubtotal = groupItems.reduce((acc, curr) => acc + (curr.price * curr.quantity), 0);
-    let sellerDoc = null;
-    if (mongoose.Types.ObjectId.isValid(sellerName)) {
-      sellerDoc = await Seller.findById(sellerName).lean();
-    }
-    if (!sellerDoc) {
-      sellerDoc = await Seller.findOne({
-        $or: [{ phone: sellerName }, { businessName: sellerName }, { ownerName: sellerName }],
-      }).lean();
-    }
+    const sellerDoc = await findSellerForKey(sellerName);
 
     const assignedSellerId = sellerDoc ? String(sellerDoc._id) : sellerName;
     const actualSellerName = sellerDoc ? (sellerDoc.businessName || sellerDoc.ownerName || sellerName) : sellerName;
@@ -743,6 +750,7 @@ export const placeOrder = async (req, res, next) => {
           chosen.matched?.image || product.mainImage || product.image || item.image || (product.variants?.[0]?.image) || ''
         ) || chosen.matched?.image || product.mainImage || product.image || item.image || '',
         seller: product.seller || item.seller || 'Savitri Official Store',
+        sellerId: product.sellerId ? String(product.sellerId) : '',
         variantSku: chosen.variantSku,
         variantId: chosen.variantId,
         sku: chosen.variantSku || String(product.sku || '').trim(),
@@ -1004,7 +1012,7 @@ export const placeOrder = async (req, res, next) => {
     // -------------------------------------------------------------
     const sellerGroups = {};
     for (const item of orderItems) {
-      const sellerName = item.seller || 'Savitri Official Store';
+      const sellerName = sellerGroupKey(item);
       if (!sellerGroups[sellerName]) {
         sellerGroups[sellerName] = [];
       }
@@ -1015,19 +1023,7 @@ export const placeOrder = async (req, res, next) => {
       const groupSubtotal = groupItems.reduce((acc, curr) => acc + (curr.price * curr.quantity), 0);
 
       // Try to find matching seller in Seller model
-      let sellerDoc = null;
-      if (mongoose.Types.ObjectId.isValid(sellerName)) {
-        sellerDoc = await Seller.findById(sellerName).lean();
-      }
-      if (!sellerDoc) {
-        sellerDoc = await Seller.findOne({
-          $or: [
-            { phone: sellerName },
-            { businessName: sellerName },
-            { ownerName: sellerName },
-          ],
-        }).lean();
-      }
+      const sellerDoc = await findSellerForKey(sellerName);
 
       const assignedSellerId = sellerDoc ? String(sellerDoc._id) : sellerName;
       const actualSellerName = sellerDoc ? (sellerDoc.businessName || sellerDoc.ownerName || sellerName) : sellerName;

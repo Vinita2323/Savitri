@@ -17,6 +17,8 @@ const PortalNotifications = lazy(() => import('../pages/PortalNotifications'));
 const PortalProfile = lazy(() => import('../pages/PortalProfile'));
 const PortalSelfie = lazy(() => import('../pages/PortalSelfie'));
 const PortalSalary = lazy(() => import('../pages/PortalSalary'));
+const PortalDungPurchases = lazy(() => import('../pages/PortalDungPurchases'));
+const PortalDocuments = lazy(() => import('../pages/PortalDocuments'));
 
 /** Employee-only guard: an unauthenticated visitor is sent to the employee login. Other roles' tokens are never used here. */
 const EmployeeProtected = () => {
@@ -64,6 +66,8 @@ export default function EmployeeRoutes() {
               <Route path="profile" element={<PortalProfile />} />
               <Route path="selfie" element={<PortalSelfie />} />
               <Route path="salary" element={<PortalSalary />} />
+              <Route path="dung-purchase" element={<PortalDungPurchases />} />
+              <Route path="documents" element={<PortalDocuments />} />
               <Route index element={<Navigate to="dashboard" replace />} />
             </Route>
           </Route>

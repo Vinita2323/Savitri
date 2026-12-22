@@ -605,6 +605,10 @@ export const getTasks = async (req, res) => {
       query.priority = priority;
     }
 
+    if (req.query.source === 'SELF' || req.query.source === 'ADMIN') {
+      query.source = req.query.source === 'SELF' ? 'SELF' : { $ne: 'SELF' };
+    }
+
     if (employeeId && mongoose.Types.ObjectId.isValid(employeeId)) {
       query['assignedEmployees.employee'] = employeeId;
     }

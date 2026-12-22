@@ -261,7 +261,9 @@ const detailExtras = (p, forEmployee) => {
   const showCtc = Boolean(used.showCtc);
   const employer = !forEmployee || showCtc ? { pfPaise: p.employerPfPaise || 0, esiPaise: p.employerEsiPaise || 0 } : null;
   const ids = used.statutoryIds || {};
-  return { showCtc, employer, ctcPaise: employer ? p.grossPaise + employer.pfPaise + employer.esiPaise : null, statutoryIds: { pan: ids.pan || '', uan: ids.uan || '', pfNumber: ids.pfNumber || '', esiNumber: ids.esiNumber || '' } };
+  const [yy, mm] = String(p.periodTo || p.periodFrom || '2000-01').split('-').map(Number);
+  const basis = { salaryType: p.salaryType, monthlyBasis: used.monthlyBasis || null, baseAmountPaise: used.baseAmountPaise || 0, calendarDays: new Date(Date.UTC(yy, mm, 0)).getUTCDate() };
+  return { basis, showCtc, employer, ctcPaise: employer ? p.grossPaise + employer.pfPaise + employer.esiPaise : null, statutoryIds: { pan: ids.pan || '', uan: ids.uan || '', pfNumber: ids.pfNumber || '', esiNumber: ids.esiNumber || '' } };
 };
 
 export const getPayrollDetail = async ({ scope, id, forEmployee = null }) => {

@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { paymentSchema } from './purchasePayment.schema.js';
 
 /**
  * A stock purchase (restock) recorded by a seller: what they bought, how many, at what cost and from whom.
@@ -53,6 +54,11 @@ const sellerPurchaseSchema = new mongoose.Schema(
     previousStock: { type: Number, default: null },
     newStock: { type: Number, default: null },
     costPriceUpdated: { type: Boolean, default: false },
+
+    // Payment to the supplier, recorded by an admin
+    payments: { type: [paymentSchema], default: [] },
+    paidPaise: { type: Number, default: 0 },
+    paymentStatus: { type: String, enum: ['PAID', 'UNPAID', 'PARTIAL'], default: 'UNPAID' },
 
     status: { type: String, enum: ['RECORDED', 'CANCELLED'], default: 'RECORDED', index: true },
     cancelledAt: { type: Date, default: null },

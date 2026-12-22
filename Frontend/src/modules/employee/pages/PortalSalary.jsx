@@ -9,7 +9,7 @@ const qty = (i) => (i.unit === 'DAY_CENTI' ? `${fmtDays(i.quantity)} day(s)` : i
 /** Earnings or deductions, one line each, with a total row */
 const Lines = ({ items, total, title, tid, tone = 'emerald' }) => (
   <div className="rounded-xl border border-slate-200 overflow-hidden bg-white">
-    <p className={`m-0 px-3 py-2 text-xs font-extrabold uppercase tracking-wide ${tone === 'rose' ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-emerald-700'}`}>{title}</p>
+    <p className={`m-0 px-3 py-2 text-xs font-bold sm:uppercase sm:tracking-wide ${tone === 'rose' ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-emerald-700'}`}>{title}</p>
     <table className="w-full text-sm" data-testid={tid}>
       <tbody className="divide-y divide-slate-100">
         {items.length === 0 && <tr><td className="px-3 py-2 text-slate-400">None</td></tr>}
@@ -27,33 +27,33 @@ const Lines = ({ items, total, title, tid, tone = 'emerald' }) => (
 
 const NetBar = ({ gross, deductions, net, tid }) => (
   <div className="mt-3 grid grid-cols-3 gap-2 rounded-xl bg-slate-50 border border-slate-200 p-3 text-center" data-testid={tid}>
-    <div><p className="m-0 text-[11px] font-semibold uppercase tracking-wide text-slate-500">Gross</p><p className="m-0 mt-0.5 text-sm sm:text-base font-extrabold text-slate-900">{fmtMoney(gross)}</p></div>
-    <div><p className="m-0 text-[11px] font-semibold uppercase tracking-wide text-slate-500">Deductions</p><p className="m-0 mt-0.5 text-sm sm:text-base font-extrabold text-rose-600">{fmtMoney(deductions)}</p></div>
-    <div><p className="m-0 text-[11px] font-semibold uppercase tracking-wide text-slate-500">Net pay</p><p className="m-0 mt-0.5 text-sm sm:text-base font-extrabold text-emerald-700">{fmtMoney(net)}</p></div>
+    <div><p className="m-0 text-[11px] font-semibold sm:uppercase sm:tracking-wide text-slate-500">Gross</p><p className="m-0 mt-0.5 text-sm sm:text-base font-bold text-slate-900">{fmtMoney(gross)}</p></div>
+    <div><p className="m-0 text-[11px] font-semibold sm:uppercase sm:tracking-wide text-slate-500">Deductions</p><p className="m-0 mt-0.5 text-sm sm:text-base font-bold text-rose-600">{fmtMoney(deductions)}</p></div>
+    <div><p className="m-0 text-[11px] font-semibold sm:uppercase sm:tracking-wide text-slate-500">Net pay</p><p className="m-0 mt-0.5 text-sm sm:text-base font-bold text-emerald-700">{fmtMoney(net)}</p></div>
   </div>
 );
 
 const Employer = ({ employer, gross, ctc, tid }) => (
   <div className="mt-3 rounded-xl border border-indigo-200 bg-indigo-50/60 p-3 text-sm" data-testid={tid}>
-    <p className="m-0 text-xs font-extrabold uppercase tracking-wide text-indigo-700">Employer contribution and CTC</p>
+    <p className="m-0 text-xs font-bold sm:uppercase sm:tracking-wide text-indigo-700">Employer contribution and CTC</p>
     <p className="m-0 mt-0.5 text-[11px] text-indigo-700/70">The employer pays these on top of your salary. They are not deducted from you.</p>
     <div className="mt-2 grid grid-cols-2 sm:grid-cols-4 gap-2">
       <div><p className="m-0 text-[11px] text-slate-500">Gross salary</p><p className="m-0 font-bold">{fmtMoney(gross)}</p></div>
       <div><p className="m-0 text-[11px] text-slate-500">Employer PF</p><p className="m-0 font-bold">{fmtMoney(employer.pfPaise)}</p></div>
       <div><p className="m-0 text-[11px] text-slate-500">Employer ESI</p><p className="m-0 font-bold">{fmtMoney(employer.esiPaise)}</p></div>
-      <div><p className="m-0 text-[11px] text-slate-500">Cost to company (CTC)</p><p className="m-0 font-extrabold text-indigo-700">{fmtMoney(ctc)}</p></div>
+      <div><p className="m-0 text-[11px] text-slate-500">Cost to company (CTC)</p><p className="m-0 font-bold text-indigo-700">{fmtMoney(ctc)}</p></div>
     </div>
   </div>
 );
 
 const Fact = ({ label, value }) => (
-  <div className="min-w-0"><p className="m-0 text-xs text-slate-500">{label}</p><p className="m-0 font-bold text-slate-900 break-words">{value || '-'}</p></div>
+  <div className="min-w-0"><p className="m-0 text-xs text-slate-500 shrink-0">{label}</p><p className="m-0 font-bold text-slate-900 break-words">{value || '-'}</p></div>
 );
 
-const Summary = ({ icon: Icon, label, value, hint, tone = 'text-slate-900', testId }) => (
-  <div className="bg-white border border-slate-200 rounded-2xl p-3 sm:p-4 shadow-xs">
-    <div className="flex items-center gap-2 text-slate-500"><Icon className="w-4 h-4 shrink-0" /><p className="m-0 text-[11px] sm:text-xs font-semibold uppercase tracking-wide leading-tight">{label}</p></div>
-    <p data-testid={testId} className={`m-0 mt-1.5 text-xl sm:text-2xl font-extrabold ${tone}`}>{value}</p>
+const Summary = ({ icon: Icon, label, value, hint, tone = 'text-slate-900', testId, hero = false, wide = false }) => (
+  <div className={`bg-white border border-slate-200 rounded-2xl p-4 shadow-xs ${wide ? "col-span-2 sm:col-span-1" : ""} ${hero ? "col-span-2 sm:col-span-1 bg-gradient-to-br from-emerald-50 to-white border-emerald-100" : ""}`}>
+    <div className="flex items-center gap-2 text-slate-500"><Icon className="w-4 h-4 shrink-0" /><p className="m-0 text-[11px] sm:text-xs font-semibold sm:uppercase sm:tracking-wide leading-tight">{label}</p></div>
+    <p data-testid={testId} className={`m-0 mt-1.5 text-xl sm:text-2xl font-bold ${tone}`}>{value}</p>
     {hint && <p className="m-0 mt-0.5 text-xs text-slate-400">{hint}</p>}
   </div>
 );
@@ -103,7 +103,7 @@ export default function PortalSalary() {
   return (
     <div className="space-y-4 sm:space-y-6" data-testid="salary-page">
       <div>
-        <h1 className="text-lg sm:text-2xl font-extrabold text-slate-900 m-0">My Salary</h1>
+        <h1 className="text-lg sm:text-2xl font-bold text-slate-900 m-0">My Salary</h1>
         <p className="text-xs sm:text-sm text-slate-500 mt-0.5 mb-0">Your salary breakup, this period so far, and your salary slips. You can view them here but only your admin can change them.</p>
       </div>
       {error && <Notice type="error">{error}</Notice>}
@@ -112,14 +112,14 @@ export default function PortalSalary() {
       {st && (
         <>
           <div className="grid grid-cols-2 xl:grid-cols-4 gap-3" data-testid="ps-summary">
-            <Summary icon={Wallet} label="Last net pay" testId="ps-last-net" value={last ? fmtMoney(last.netPaise) : '-'} hint={last ? `${last.periodFrom} to ${last.periodTo}` : 'No approved salary yet'} tone="text-emerald-700" />
+            <Summary hero tone="text-emerald-700" icon={Wallet} label="Last net pay" testId="ps-last-net" value={last ? fmtMoney(last.netPaise) : '-'} hint={last ? `${last.periodFrom} to ${last.periodTo}` : 'No approved salary yet'} tone="text-emerald-700" />
             <Summary icon={TrendingUp} label="This period (estimate)" value={cp ? fmtMoney(cp.netPaise) : '-'} hint={cp ? `Up to ${cp.periodTo}` : 'Not available yet'} />
             <Summary icon={CalendarClock} label="Next payment" testId="ps-next" value={sal.nextPaymentDate || '-'} hint={FREQ_LABEL[st.paymentFrequency]} />
-            <Summary icon={Banknote} label={ytd?.label || 'This year'} testId="ps-ytd" value={fmtMoney(ytd?.netPaise)} hint={ytd ? `Net pay from ${ytd.payrolls} salary slip(s). Gross ${fmtMoney(ytd.grossPaise)}` : ''} />
+            <Summary wide icon={Banknote} label={ytd?.label || 'This year'} testId="ps-ytd" value={fmtMoney(ytd?.netPaise)} hint={ytd ? `Net pay from ${ytd.payrolls} salary slip(s). Gross ${fmtMoney(ytd.grossPaise)}` : ''} />
           </div>
 
           <Card title="Employee and payment details">
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-3 text-sm" data-testid="ps-config">
+            <div className="grid grid-cols-1 sm:grid-cols-4 sm:gap-x-4 sm:gap-y-3 text-sm [&>div]:flex [&>div]:items-baseline [&>div]:justify-between [&>div]:gap-4 [&>div]:py-2.5 [&>div]:border-b [&>div]:border-slate-100 last:[&>div]:border-0 sm:[&>div]:block sm:[&>div]:py-0 sm:[&>div]:border-0 [&>div>p:last-child]:text-right sm:[&>div>p:last-child]:text-left [&>div>p:last-child]:font-semibold" data-testid="ps-config">
               <Fact label="Employee" value={pr?.name} />
               <Fact label="Employee ID" value={pr?.employeeId} />
               <Fact label="Designation" value={pr?.designation} />

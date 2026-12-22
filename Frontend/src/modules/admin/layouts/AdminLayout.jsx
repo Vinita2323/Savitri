@@ -107,6 +107,7 @@ const EmployeeSelfieMonitoringPage = lazy(() => import('../employees/pages/Emplo
 const EmployeePayrollPage = lazy(() => import('../employees/pages/EmployeePayrollPage'));
 const AdminPurchasePage = lazy(() => import('../purchases/AdminPurchasePage'));
 const AdminDocumentsPage = lazy(() => import('../pages/AdminDocumentsPage'));
+const EmployeeDungPurchasesPage = lazy(() => import('../employees/pages/EmployeeDungPurchasesPage'));
 const EmployeeActivityPage = lazy(() => import('../employees/pages/EmployeeActivityPage'));
 
 const AdminLayoutContent = () => {
@@ -440,6 +441,9 @@ const AdminLayoutContent = () => {
       case 'employee_selfies':
       case 'employees/selfies':
         return <EmployeeSelfieMonitoringPage onNavigate={(tab) => setActiveTab(tab)} />;
+      case 'employee_dung_purchases':
+      case 'employees/dung-purchases':
+        return <EmployeeDungPurchasesPage onNavigate={(tab) => setActiveTab(tab)} />;
       case 'employee_activity':
       case 'employees/activity':
         return <EmployeeActivityPage onNavigate={(tab) => setActiveTab(tab)} />;

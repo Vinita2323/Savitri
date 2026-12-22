@@ -76,8 +76,8 @@ export const Stat = ({ label, value, hint, tone = 'slate' }) => {
   const colors = { slate: 'text-slate-900', green: 'text-emerald-600', amber: 'text-amber-600', red: 'text-rose-600', blue: 'text-blue-600', violet: 'text-violet-600' };
   return (
     <div className="bg-white border border-slate-200 rounded-2xl p-3 sm:p-4 shadow-xs">
-      <p className="text-[11px] sm:text-xs font-semibold text-slate-500 m-0 uppercase tracking-wide leading-tight">{label}</p>
-      <p className={`text-xl sm:text-2xl font-extrabold mt-1 sm:mt-1.5 mb-0 ${colors[tone]}`}>{value}</p>
+      <p className="text-[11px] sm:text-xs font-semibold text-slate-500 m-0 sm:uppercase sm:tracking-wide leading-tight">{label}</p>
+      <p className={`text-xl sm:text-2xl font-bold mt-1 sm:mt-1.5 mb-0 ${colors[tone]}`}>{value}</p>
       {hint && <p className="text-xs text-slate-400 mt-1 mb-0">{hint}</p>}
     </div>
   );

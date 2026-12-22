@@ -19,7 +19,7 @@ export const MODULES = [
 
   m('products', 'Products', 'Catalogue and stock', ['view', 'create', 'edit', 'delete', 'manage'], { labels: { manage: 'Block / activate' } }),
   m('inventory', 'Inventory', 'Catalogue and stock', ['view']),
-  m('purchases', 'Purchases', 'Catalogue and stock', ['view', 'create', 'edit', 'export'], { labels: { edit: 'Cancel purchase' } }),
+  m('purchases', 'Purchases', 'Catalogue and stock', ['view', 'create', 'edit', 'delete', 'manage', 'export'], { sensitive: ['delete', 'manage'], labels: { edit: 'Edit or cancel purchase', delete: 'Delete purchase', manage: 'Record payments' } }),
 
   m('orders', 'Orders', 'Sales', ['view', 'edit'], { labels: { edit: 'Update status / assign captain' } }),
   m('returns', 'Returns', 'Sales', ['view', 'edit', 'approve', 'reject']),

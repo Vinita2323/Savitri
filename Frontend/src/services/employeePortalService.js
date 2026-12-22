@@ -59,6 +59,8 @@ export const employeePortalService = {
   checkIn: () => unwrap(API.post(`${P}/attendance/check-in`), 'Check-in failed'),
   checkOut: () => unwrap(API.post(`${P}/attendance/check-out`), 'Check-out failed'),
 
+  taskBrief: () => unwrap(API.get(`${P}/tasks/brief`), 'Could not load your tasks'),
+  addSelfTask: (body) => unwrap(API.post(`${P}/tasks/self`, body), 'Could not add the task'),
   tasks: (params = {}) => unwrap(API.get(`${P}/tasks`, { params }), 'Could not load tasks'),
   task: (id) => unwrap(API.get(`${P}/tasks/${id}`), 'Could not load task'),
   startTask: (id) => unwrap(API.post(`${P}/tasks/${id}/start`), 'Could not start task'),
@@ -86,6 +88,30 @@ export const employeePortalService = {
   salaryPayrolls: () => unwrap(API.get(`${P}/salary/payrolls`), 'Could not load your salary history'),
   salaryPayroll: (id) => unwrap(API.get(`${P}/salary/payrolls/${id}`), 'Could not load this salary'),
   salaryPayments: () => unwrap(API.get(`${P}/salary/payments`), 'Could not load your payments'),
+  // Dung purchases from farmers
+  dungPurchases: (params) => unwrap(API.get(`${P}/dung-purchases`, { params }), 'Could not load dung purchases'),
+  dungFarmers: () => unwrap(API.get(`${P}/dung-purchases/farmers`), 'Could not load farmers'),
+  addDungPurchase: (body) => unwrap(API.post(`${P}/dung-purchases`, body), 'Could not save the purchase'),
+  settleDungPurchase: (id, body) => unwrap(API.post(`${P}/dung-purchases/${id}/settle`, body), 'Could not save the payment'),
+  cancelDungPurchase: (id, reason) => unwrap(API.put(`${P}/dung-purchases/${id}/cancel`, { reason }), 'Could not cancel the purchase'),
+  documents: () => unwrap(API.get(`${P}/documents`), 'Could not load your documents'),
+  addDocument: (fields, file, onProgress) => {
+    const fd = new FormData(); Object.entries(fields).forEach(([k, v]) => { if (v !== undefined && v !== null) fd.append(k, v); }); if (file) fd.append('file', file);
+    return unwrap(API.post(`${P}/documents`, fd, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 120000, onUploadProgress: (e) => onProgress?.(e.total ? Math.round((e.loaded * 100) / e.total) : 0) }), 'Could not save the document');
+  },
+  updateDocument: (id, fields, file, onProgress) => {
+    const fd = new FormData(); Object.entries(fields).forEach(([k, v]) => { if (v !== undefined && v !== null) fd.append(k, v); }); if (file) fd.append('file', file);
+    return unwrap(API.put(`${P}/documents/${id}`, fd, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 120000, onUploadProgress: (e) => onProgress?.(e.total ? Math.round((e.loaded * 100) / e.total) : 0) }), 'Could not update the document');
+  },
+  deleteDocument: (id) => unwrap(API.delete(`${P}/documents/${id}`), 'Could not delete the document'),
+  /** the file is fetched with the login token and opened from a temporary in-memory URL */
+  documentBlob: async (id, download = false) => {
+    try { return (await API.get(`${P}/documents/${id}/file`, { params: download ? { download: 1 } : {}, responseType: 'blob' })).data; } catch (err) {
+      let msg = 'Could not open the document';
+      try { msg = JSON.parse(await err.response.data.text()).message || msg; } catch { /* keep default */ }
+      throw new Error(msg);
+    }
+  },
   downloadReceipt: async (paymentId) => {
     let res;
     try { res = await API.get(`${P}/salary/payments/${paymentId}/receipt`, { responseType: 'blob' }); } catch (err) {

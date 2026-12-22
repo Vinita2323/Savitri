@@ -1,13 +1,14 @@
-import React from 'react';
+import DailyTaskBrief from '../components/DailyTaskBrief';
+import React, { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { Bell, CalendarCheck, CalendarDays, Camera, CheckSquare, Clock, LayoutDashboard, LogOut, User, Wallet } from 'lucide-react';
+import { Bell, CalendarCheck, CalendarDays, Camera, CheckSquare, Clock, LayoutDashboard, FolderOpen, Leaf, LogOut, MoreHorizontal, User, Wallet, X } from 'lucide-react';
 import { useEmployeeAuth } from '../context/EmployeeAuthContext';
 import useEmployeeNotifications from '../hooks/useEmployeeNotifications';
 import { PushPrompt } from '../components/PushWidgets';
 import { SelfieProvider, useSelfie } from '../context/SelfieContext';
 import { SelfieChecking, SelfieGate, SelfieReminderBanner } from '../components/SelfieWidgets';
 
-// Desktop sidebar shows everything; the phone's bottom bar keeps the five everyday tabs
+// Desktop sidebar shows everything; the phone's bottom bar keeps four everyday tabs plus a More menu
 // (notifications live behind the bell, the profile behind the avatar).
 const SIDEBAR_NAV = [
   { to: '/employee/dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -17,16 +18,19 @@ const SIDEBAR_NAV = [
   { to: '/employee/tasks', label: 'My Tasks', icon: CheckSquare },
   { to: '/employee/leaves', label: 'Leave', icon: CalendarCheck },
   { to: '/employee/holidays', label: 'Holidays', icon: CalendarDays },
+  { to: '/employee/dung-purchase', label: 'Dung Purchase', icon: Leaf },
+  { to: '/employee/documents', label: 'My Documents', icon: FolderOpen },
   { to: '/employee/notifications', label: 'Notifications', icon: Bell },
   { to: '/employee/profile', label: 'My Profile', icon: User },
 ];
 const TABS = [
   { to: '/employee/dashboard', label: 'Home', icon: LayoutDashboard },
   { to: '/employee/attendance', label: 'Attendance', icon: Clock },
+  { to: '/employee/salary', label: 'Salary', icon: Wallet },
   { to: '/employee/tasks', label: 'Tasks', icon: CheckSquare },
-  { to: '/employee/leaves', label: 'Leave', icon: CalendarCheck },
-  { to: '/employee/holidays', label: 'Holidays', icon: CalendarDays },
 ];
+// everything else on the phone lives behind "More"
+const MORE = SIDEBAR_NAV.filter((n) => !TABS.some((t) => t.to === n.to) && n.to !== '/employee/dashboard');
 
 export default function EmployeeLayout() {
   return (
@@ -40,6 +44,9 @@ function EmployeeLayoutInner() {
   const { employee, logout } = useEmployeeAuth();
   const navigate = useNavigate();
   const { pathname } = useLocation();
+  const [moreOpen, setMoreOpen] = useState(false);
+  useEffect(() => { setMoreOpen(false); }, [pathname]);
+  const moreActive = MORE.some((m) => pathname.startsWith(m.to));
   const unread = useEmployeeNotifications(employee?._id || employee?.id || employee?.employeeId);
   const { status: selfieStatus, loaded: selfieLoaded, error: selfieError, refresh: refreshSelfie, needsAction } = useSelfie();
   // The app stays closed until today's login selfie exists (or the server says none is needed)
@@ -47,6 +54,7 @@ function EmployeeLayoutInner() {
   const checking = !selfieLoaded || (selfieError && !selfieStatus);
 
   const handleLogout = async () => {
+    Object.keys(sessionStorage).filter((k) => k.startsWith('emp_brief_')).forEach((k) => sessionStorage.removeItem(k));
     await logout();
     navigate('/employee/login', { replace: true });
   };
@@ -94,20 +102,20 @@ function EmployeeLayoutInner() {
 
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Top bar: compact on phones */}
-        <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200 px-4 sm:px-6 h-14 flex items-center gap-3 pt-[env(safe-area-inset-top,0px)] box-content">
-          <div className="lg:hidden flex items-center gap-2.5 min-w-0">
-            <img src="/LogoSavitri.png" alt="" className="w-8 h-8 object-contain shrink-0" onError={(e) => (e.currentTarget.style.display = 'none')} />
+        <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200 px-3 min-[360px]:px-4 sm:px-6 h-14 flex items-center gap-1 min-[360px]:gap-3 pt-[env(safe-area-inset-top,0px)] box-content">
+          <div className="lg:hidden flex items-center gap-2 min-[360px]:gap-2.5 min-w-0">
+            <img src="/LogoSavitri.png" alt="" className="w-7 h-7 min-[360px]:w-8 min-[360px]:h-8 object-contain shrink-0" onError={(e) => (e.currentTarget.style.display = 'none')} />
             <div className="min-w-0 leading-tight">
-              <p className="text-[15px] font-extrabold text-slate-900 m-0 truncate">Employee Portal</p>
+              <p className="text-sm min-[400px]:text-[15px] font-bold text-slate-900 m-0 truncate">Employee Portal</p>
               <p className="text-xs text-slate-500 m-0 truncate">{employee?.brandName}</p>
             </div>
           </div>
           <div className="flex-1" />
-          <NavLink to="/employee/selfie" data-testid="header-selfie" className="relative w-11 h-11 rounded-full hover:bg-slate-100 text-slate-600 flex items-center justify-center" aria-label="Selfie verification">
+          <NavLink to="/employee/selfie" data-testid="header-selfie" className="relative w-10 h-10 min-[360px]:w-11 min-[360px]:h-11 rounded-full hover:bg-slate-100 text-slate-600 flex items-center justify-center" aria-label="Selfie verification">
             <Camera className="w-6 h-6" />
             {needsAction && <span data-testid="header-selfie-dot" className="absolute top-2 right-2 w-3 h-3 rounded-full bg-rose-500 border-2 border-white" />}
           </NavLink>
-          <NavLink to="/employee/notifications" className="relative w-11 h-11 -mr-1 rounded-full hover:bg-slate-100 text-slate-600 flex items-center justify-center" aria-label="Notifications">
+          <NavLink to="/employee/notifications" className="relative w-10 h-10 min-[360px]:w-11 min-[360px]:h-11 -mr-1 rounded-full hover:bg-slate-100 text-slate-600 flex items-center justify-center" aria-label="Notifications">
             <Bell className="w-6 h-6" />
             {unread > 0 && <span className="absolute top-2 right-2 min-w-4 h-4 px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center">{unread > 9 ? '9+' : unread}</span>}
           </NavLink>
@@ -125,6 +133,7 @@ function EmployeeLayoutInner() {
             <>
               {pathname !== '/employee/notifications' && <PushPrompt />}
               <SelfieReminderBanner />
+              <DailyTaskBrief employeeKey={employee?._id || employee?.id || employee?.employeeId} />
               <Outlet />
             </>
           )}
@@ -150,8 +159,34 @@ function EmployeeLayoutInner() {
                 </NavLink>
               </li>
             ))}
+            <li>
+              <button type="button" data-testid="tab-more" onClick={() => setMoreOpen(true)} className={`w-full bg-transparent border-0 cursor-pointer flex flex-col items-center justify-center gap-0.5 h-14 text-[10px] font-semibold ${moreActive ? 'text-emerald-700' : 'text-slate-500'}`}>
+                <span className={`w-11 h-6 rounded-full flex items-center justify-center ${moreActive ? 'bg-emerald-100' : ''}`}><MoreHorizontal className="w-5 h-5" /></span>
+                <span>More</span>
+              </button>
+            </li>
           </ul>
         </nav>
+
+        {moreOpen && (
+          <div className="lg:hidden fixed inset-0 z-50" data-testid="more-sheet" role="dialog" aria-label="More">
+            <button type="button" aria-label="Close" className="absolute inset-0 bg-black/40 border-0" onClick={() => setMoreOpen(false)} />
+            <div className="absolute bottom-0 inset-x-0 bg-white rounded-t-2xl p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] shadow-xl">
+              <div className="flex items-center justify-between mb-3">
+                <p className="m-0 font-extrabold text-slate-900">More</p>
+                <button type="button" aria-label="Close" className="w-9 h-9 rounded-full bg-slate-100 border-0 flex items-center justify-center" onClick={() => setMoreOpen(false)}><X className="w-5 h-5" /></button>
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                {MORE.map(({ to, label, icon: Icon }) => (
+                  <NavLink key={to} to={to} className={({ isActive }) => `flex flex-col items-center gap-1.5 rounded-xl p-3 no-underline text-xs font-semibold ${isActive ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-50 text-slate-700'}`}>
+                    <Icon className="w-6 h-6" /><span className="text-center leading-tight">{label}</span>
+                  </NavLink>
+                ))}
+              </div>
+              <button type="button" data-testid="more-logout" onClick={handleLogout} className="mt-3 w-full flex items-center justify-center gap-2 rounded-xl border border-rose-200 bg-rose-50 text-rose-600 font-semibold py-3 cursor-pointer"><LogOut className="w-5 h-5" />Logout</button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

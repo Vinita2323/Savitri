@@ -25,6 +25,7 @@ import { generateOtp, getMockOtp } from '../utils/generateOtp.js';
 import { sendOtpSMS } from '../services/smsIndiaHubService.js';
 import {
   istDateString,
+  addDays,
   istMidnight,
   isValidDateString,
   eachDate,
@@ -32,6 +33,7 @@ import {
   closeSessions,
   generateEmployeeCode,
   generateLeaveCode,
+  generateTaskCode,
   getRules,
   logActivity,
   notifyEmployee,
@@ -647,6 +649,61 @@ export const listMyTasks = async (req, res) => {
       .limit(limit)
       .lean();
     return res.json({ success: true, total, page, pages: Math.ceil(total / limit), tasks: tasks.map(withOverdue) });
+  } catch (err) {
+    return serverError(res, err);
+  }
+};
+
+const RUNNING_TASK = [...OPEN_TASK, 'In Progress', 'Blocked'];
+const briefShape = (t, todayStart) => ({
+  _id: String(t._id), taskId: t.taskId, title: t.title, description: (t.description || '').slice(0, 300), priority: t.priority, status: t.status, source: t.source || 'ADMIN',
+  assignedBy: t.source === 'SELF' ? 'You' : t.createdBy?.name || 'Admin', startDate: t.startDate, dueDate: t.dueDate, progressPercent: t.progressPercent || 0,
+  daysLate: t.dueDate && new Date(t.dueDate) < todayStart ? Math.max(1, Math.round((todayStart - new Date(t.dueDate)) / 86400000)) : 0,
+});
+
+/** What to show right after login: tasks still pending from before today, and today's tasks (given by the admin or added by the employee). */
+export const getTaskBrief = async (req, res) => {
+  try {
+    const todayStart = istMidnight(istDateString());
+    const todayEnd = new Date(todayStart.getTime() + 86400000);
+    const base = { ...mineFilter(req.employee), status: { $in: RUNNING_TASK } };
+    const [pending, today] = await Promise.all([
+      EmployeeTask.find({ ...base, dueDate: { $lt: todayStart } }).select('taskId title description priority status source createdBy startDate dueDate progressPercent').sort({ dueDate: -1 }).limit(30).lean(),
+      EmployeeTask.find({ ...base, dueDate: { $gte: todayStart }, startDate: { $lt: todayEnd } }).select('taskId title description priority status source createdBy startDate dueDate progressPercent').sort({ dueDate: 1 }).limit(50).lean(),
+    ]);
+    const mine = today.map((t) => briefShape(t, todayStart));
+    return res.json({
+      success: true, date: istDateString(),
+      pending: pending.map((t) => briefShape(t, todayStart)),
+      today: mine,
+      hasAdminTask: mine.some((t) => t.source !== 'SELF'),
+    });
+  } catch (err) {
+    return serverError(res, err);
+  }
+};
+
+/** The employee adds a task for themself (when nothing was assigned). It is a normal task in their brand, so admins see it on the Tasks page and in the activity log. */
+export const createSelfTask = async (req, res) => {
+  try {
+    const emp = req.employee;
+    const title = str(req.body?.title, 150);
+    if (title.length < 3) return fail(res, 400, 'Write what you will work on (at least 3 letters).');
+    const priority = ['Low', 'Medium', 'High', 'Urgent'].includes(req.body?.priority) ? req.body.priority : 'Medium';
+    const todayStr = istDateString();
+    const dueStr = req.body?.dueDate || todayStr;
+    if (!isValidDateString(dueStr) || dueStr < todayStr || dueStr > addDays(todayStr, 7)) return fail(res, 400, 'Choose a due date from today up to 7 days ahead.');
+    const dayStart = istMidnight(todayStr);
+    const already = await EmployeeTask.countDocuments({ source: 'SELF', 'createdBy.id': emp._id, createdAt: { $gte: dayStart } });
+    if (already >= 15) return fail(res, 429, 'You have added the most tasks allowed for one day (15).');
+    const task = await EmployeeTask.create({
+      taskId: await generateTaskCode(), title, description: str(req.body?.description, 1000), source: 'SELF',
+      brandId: emp.brandId, brandName: emp.brandName || '', department: emp.department || 'General', category: 'Other',
+      assignedEmployees: [{ employee: emp._id, employeeId: emp.employeeId, name: emp.fullName, designation: emp.designation || '', avatar: emp.avatar || '' }],
+      createdBy: { id: emp._id, name: emp.fullName, role: 'employee' }, priority, startDate: new Date(), dueDate: parseTaskDate(dueStr, { endOfDay: true }), status: 'Assigned',
+    });
+    await logActivity({ action: 'task_self_assigned', actor: { id: emp._id, name: emp.fullName, role: 'employee' }, employee: emp, brandId: emp.brandId, entity: 'EmployeeTask', entityId: task._id, details: { taskId: task.taskId, title } });
+    return res.status(201).json({ success: true, task: briefShape(task.toObject(), dayStart) });
   } catch (err) {
     return serverError(res, err);
   }

@@ -55,7 +55,7 @@ export default function PortalSelfie() {
   return (
     <div className="space-y-4 sm:space-y-6">
       <div>
-        <h1 className="text-lg sm:text-2xl font-extrabold text-slate-900 m-0">Selfie Verification</h1>
+        <h1 className="text-lg sm:text-2xl font-bold text-slate-900 m-0">Selfie Verification</h1>
         <p className="text-xs sm:text-sm text-slate-500 mt-0.5 mb-0">A live selfie at login and every few hours during the day. Your submissions are listed below.</p>
       </div>
 
@@ -73,7 +73,7 @@ export default function PortalSelfie() {
         <div className="space-y-5" data-testid="hist-days">
           {days.map(([ds, items]) => (
             <div key={ds} data-testid="hist-day">
-              <p className="text-sm font-extrabold text-slate-800 m-0 mb-2">{dayLabel(ds)}</p>
+              <p className="text-sm font-bold text-slate-800 m-0 mb-2">{dayLabel(ds)}</p>
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
                 {items.map((s) => (
                   <div key={s.id} data-testid="hist-item" data-status={s.status} className="rounded-xl border border-slate-200 overflow-hidden bg-white">

@@ -74,24 +74,24 @@ export default function PortalTaskDetail() {
   const pendingExt = task.extensionRequests?.some((r) => r.status === 'Pending');
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3 sm:space-y-5">
       <Link to="/employee/tasks" className="text-sm font-semibold text-emerald-700 inline-flex items-center gap-1 no-underline"><ArrowLeft className="w-4 h-4" /> My tasks</Link>
 
-      <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6">
+      <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="text-xs font-semibold text-slate-400 m-0">{task.taskId} · {task.category}</p>
-            <h1 className="text-xl font-extrabold text-slate-900 mt-1 mb-0 break-words">{task.title}</h1>
+            <h1 className="text-lg sm:text-xl font-bold text-slate-900 mt-1 mb-0 break-words leading-snug">{task.title}</h1>
           </div>
           <div className="flex gap-2 flex-wrap"><Badge status={task.priority} /><Badge status={task.isOverdue ? 'Overdue' : task.status} /></div>
         </div>
         {task.description && <p className="text-sm text-slate-700 mt-4 mb-0 whitespace-pre-wrap break-words">{task.description}</p>}
-        <div className="grid sm:grid-cols-3 gap-4 mt-5 text-sm">
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4 mt-4 sm:mt-5 text-sm [&>div:last-child]:col-span-2 sm:[&>div:last-child]:col-span-1">
           <div><p className="text-xs text-slate-500 font-semibold m-0">START</p><p className="m-0 mt-1 font-semibold text-slate-800">{fmtDate(task.startDate)}</p></div>
           <div><p className="text-xs text-slate-500 font-semibold m-0">DEADLINE</p><p className={`m-0 mt-1 font-semibold ${task.isOverdue ? 'text-rose-600' : 'text-slate-800'}`}>{fmtDate(task.dueDate)}</p></div>
-          <div><p className="text-xs text-slate-500 font-semibold m-0">ASSIGNED BY</p><p className="m-0 mt-1 font-semibold text-slate-800">{task.createdBy?.name || 'Admin'}</p></div>
+          <div><p className="text-xs text-slate-500 font-semibold m-0">ASSIGNED BY</p><p className="m-0 mt-1 font-semibold text-slate-800">{task.source === 'SELF' ? 'You (added by yourself)' : task.createdBy?.name || 'Admin'}</p></div>
         </div>
-        <div className="mt-5 flex items-center gap-3">
+        <div className="mt-4 sm:mt-5 flex items-center gap-3">
           <div className="flex-1 h-2.5 bg-slate-100 rounded-full overflow-hidden"><div className="h-full bg-emerald-500 rounded-full transition-all" style={{ width: `${task.progressPercent || 0}%` }} /></div>
           <span className="text-sm font-bold text-slate-700">{task.progressPercent || 0}%</span>
         </div>

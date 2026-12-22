@@ -37,6 +37,7 @@ import {
   listAdminAccess,
   updateAdminAccess,
 } from '../controllers/employeeAdminController.js';
+import * as dung from '../controllers/dungPurchaseController.js';
 import { getAutomation, saveAutomation, overtimeRecords, listPermissions, grantPermission, revokePermission } from '../controllers/overtimeController.js';
 import { adminOverview, adminEmployeeDetail, adminAlerts, adminAlertsRead, getSelfieSettings, saveSelfieSettings } from '../controllers/employeeSelfieController.js';
 
@@ -74,6 +75,9 @@ router.get('/registrations/:id', getRegistration);
 router.post('/registrations/:id/approve', approveRegistration);
 router.post('/registrations/:id/reject', rejectRegistration);
 router.post('/employees/:id/reset-password', resetEmployeePassword);
+router.get('/dung-purchases', dung.adminList);
+router.get('/dung-purchases/:id', dung.adminGet);
+router.put('/dung-purchases/:id/cancel', dung.adminCancel);
 router.get('/employees/:id/brand-change', superOnly, previewEmployeeBrand);
 router.post('/employees/:id/brand-change', superOnly, changeBrandOfEmployee);
 router.put('/employees/:id/department', assignEmployeeDepartment);

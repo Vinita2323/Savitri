@@ -851,4 +851,4 @@ export const superGetAdminPurchase = async (req, res) => {
   }
 };
 
-export { PAY_METHODS, PAY_STATUSES };
+export { PAY_METHODS, PAY_STATUSES, applyStock, record as recordStockMovement };

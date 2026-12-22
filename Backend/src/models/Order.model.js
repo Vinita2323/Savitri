@@ -13,6 +13,8 @@ const orderItemSchema = new mongoose.Schema({
   quantity: { type: Number, required: true, min: 1 },
   image: { type: String },
   seller: { type: String, default: 'Savitri Official Store' },
+  // The seller record that owns the product. Orders are routed by this id when it is known (the seller text can differ from the seller's business name).
+  sellerId: { type: String, default: '' },
   variantSku: { type: String, default: '' },
   variantId: { type: String, default: '' },
   sku: { type: String, default: '' },

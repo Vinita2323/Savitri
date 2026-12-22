@@ -5,7 +5,7 @@ import { useEmployeeAuth } from '../context/EmployeeAuthContext';
 import { Card, Field, Notice, btnPrimary, fmtDate, inputCls } from '../components/ui';
 
 const Row = ({ label, value }) => (
-  <div><p className="text-xs text-slate-500 font-semibold m-0 uppercase tracking-wide">{label}</p><p className="text-sm font-semibold text-slate-900 m-0 mt-1 break-words">{value || '—'}</p></div>
+  <div><p className="text-xs text-slate-500 font-semibold m-0 sm:uppercase sm:tracking-wide">{label}</p><p className="text-sm font-semibold text-slate-900 m-0 mt-1 break-words">{value || '—'}</p></div>
 );
 
 export default function PortalProfile() {
@@ -43,7 +43,7 @@ export default function PortalProfile() {
 
   return (
     <div className="space-y-5 max-w-3xl">
-      <h1 className="text-[22px] sm:text-2xl font-extrabold text-slate-900 m-0 leading-tight">My Profile</h1>
+      <h1 className="text-[22px] sm:text-2xl font-bold text-slate-900 m-0 leading-tight">My Profile</h1>
       <Card title="Employment details (managed by your administrator)">
         <div className="grid sm:grid-cols-3 gap-5">
           <Row label="Name" value={employee?.fullName} /><Row label="Employee ID" value={employee?.employeeId} /><Row label="Email" value={employee?.email} />

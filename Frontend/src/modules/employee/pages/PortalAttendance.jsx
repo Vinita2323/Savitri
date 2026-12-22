@@ -19,7 +19,7 @@ export default function PortalAttendance() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-[22px] sm:text-2xl font-extrabold text-slate-900 m-0 leading-tight">My Attendance</h1>
+          <h1 className="text-[22px] sm:text-2xl font-bold text-slate-900 m-0 leading-tight">My Attendance</h1>
           <p className="text-sm text-slate-500 mt-1 mb-0">Recorded automatically when you log in (India time).</p>
         </div>
         <input type="month" className={`${inputCls} !w-auto`} value={month} max={todayIST().slice(0, 7)} onChange={(e) => e.target.value && setMonth(e.target.value)} />
@@ -62,7 +62,7 @@ export default function PortalAttendance() {
             <div className="hidden sm:block -mx-5 -my-5 overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                  <tr className="bg-slate-50 text-left text-xs sm:uppercase sm:tracking-wide text-slate-500">
                     <th className="px-5 py-3 font-semibold">Date</th><th className="px-3 py-3 font-semibold">Status</th>
                     <th className="px-3 py-3 font-semibold">First login</th><th className="px-3 py-3 font-semibold">Last logout</th>
                     <th className="px-3 py-3 font-semibold">Hours</th><th className="px-3 py-3 font-semibold">Logins</th>

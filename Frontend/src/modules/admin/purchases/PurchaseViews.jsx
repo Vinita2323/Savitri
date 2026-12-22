@@ -3,6 +3,7 @@ import { Download, Eye, Lock } from 'lucide-react';
 import adminPurchaseService from '../../../services/adminPurchaseService';
 import BillLinks from '../../../components/BillLinks';
 import PurchaseHeadSelector from '../../../components/PurchaseHeadSelector';
+import PurchaseManageBar from './PurchaseManageBar';
 import { downloadPurchasePdf } from './purchasePdf';
 import { downloadTablePdf, pdfMoney } from '../../super-admin/utils/tablePdf';
 import { Card, Empty, Notice, Spinner, btnGhost, btnPrimary, btnDanger, inputCls } from '../../employee/components/ui';
@@ -186,6 +187,7 @@ export function PurchaseDetail({ id, onClose, onChanged, fetcher = adminPurchase
               </div>
             </div>
           )}
+          <PurchaseManageBar kind="admin" id={id} onChanged={() => onChanged?.()} onDeleted={() => { onChanged?.(); onClose(); }} />
           {p.status === 'CANCELLED' && <Notice type="warning">Cancelled {fmtDateTime(p.cancelledAt)} by {p.cancelledBy}: {p.cancelReason}. The stock was taken back out.</Notice>}
           {canCancel && p.status === 'RECORDED' && <button data-perm="purchases.edit" type="button" data-testid="pur-cancel" className={btnDanger} onClick={() => { setError(''); setAsk(true); }}>Cancel purchase and reverse stock</button>}
           {d.movements?.length > 0 && (

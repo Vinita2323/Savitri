@@ -5,6 +5,8 @@ import fs from 'fs';
 import crypto from 'crypto';
 import { protectEmployee } from '../middleware/employeeAuth.js';
 import { mySalaryH, myPayrollsH, myPayrollH, mySlipH, myPaymentsH, myReceiptH } from '../controllers/payrollController.js';
+import { uploadMiddleware as docUpload, listMine as docList, addMine as docAdd, updateMine as docUpdate, deleteMine as docDelete, fileMine as docFile } from '../controllers/employeeDocumentController.js';
+import * as dung from '../controllers/dungPurchaseController.js';
 import { simpleRateLimit } from '../middleware/simpleRateLimit.js';
 import { logPushRegistrationFailures } from '../middleware/logPushRegistration.js';
 import {
@@ -26,6 +28,8 @@ import {
   getMyAttendanceHistory,
   listMyHolidays,
   listMyTasks,
+  getTaskBrief,
+  createSelfTask,
   getMyTask,
   startMyTask,
   updateMyTaskProgress,
@@ -105,6 +109,8 @@ router.get('/attendance', getMyAttendance);
 router.get('/attendance/history', getMyAttendanceHistory);
 router.get('/holidays', listMyHolidays);
 
+router.get('/tasks/brief', getTaskBrief);
+router.post('/tasks/self', simpleRateLimit({ windowMs: 60_000, max: 20 }), createSelfTask);
 router.get('/tasks', listMyTasks);
 router.get('/tasks/:id', getMyTask);
 router.post('/tasks/:id/start', startMyTask);
@@ -146,6 +152,21 @@ router.get('/salary/payrolls', myPayrollsH);
 router.get('/salary/payrolls/:id', myPayrollH);
 router.get('/salary/payrolls/:id/slip', mySlipH);
 router.get('/salary/payments', myPaymentsH);
+
+// Dung purchases made by the employee from farmers
+router.get('/dung-purchases', dung.myList);
+router.get('/dung-purchases/farmers', dung.myFarmers);
+router.post('/dung-purchases', simpleRateLimit({ windowMs: 60_000, max: 60 }), dung.myCreate);
+router.get('/dung-purchases/:id', dung.myGet);
+router.post('/dung-purchases/:id/settle', simpleRateLimit({ windowMs: 60_000, max: 60 }), dung.mySettle);
+router.put('/dung-purchases/:id/cancel', simpleRateLimit({ windowMs: 60_000, max: 30 }), dung.myCancel);
+
+// My documents: the employee's own saved documents plus the ones the company uploaded for them
+router.get('/documents', docList);
+router.post('/documents', simpleRateLimit({ windowMs: 60_000, max: 20 }), docUpload, docAdd);
+router.put('/documents/:id', simpleRateLimit({ windowMs: 60_000, max: 20 }), docUpload, docUpdate);
+router.delete('/documents/:id', docDelete);
+router.get('/documents/:id/file', docFile);
 router.get('/salary/payments/:paymentId/receipt', myReceiptH);
 
 router.get('/notifications', listMyNotifications);

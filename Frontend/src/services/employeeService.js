@@ -127,6 +127,9 @@ export const employeeManagementService = {
   currentLeaves: (params = {}) => unwrap(API.get('/employee-management/leaves/current', { params }), 'Could not load leaves'),
   decideLeave: (id, status, notes = '') => unwrap(API.post(`/employee-management/leaves/${id}/decision`, { status, notes }), 'Could not save decision'),
 
+  dungPurchases: (params = {}) => unwrap(API.get('/employee-management/dung-purchases', { params }), 'Could not load dung purchases'),
+  cancelDungPurchase: (id, reason) => unwrap(API.put(`/employee-management/dung-purchases/${id}/cancel`, { reason }), 'Could not cancel the purchase'),
+
   activity: (params = {}) => unwrap(API.get('/employee-management/activity', { params }), 'Could not load activity'),
 
   // Live selfie verification monitoring

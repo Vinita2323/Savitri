@@ -121,6 +121,7 @@ const PersonGroup = ({ g, open, onToggle, onOpenTask, onGiveAnother }) => {
                         </p>
                       </div>
                       <div className="flex flex-wrap gap-2">
+                        {t.source === 'SELF' && <Pill label="Added by employee" tone="bg-violet-50 text-violet-700 border-violet-200" />}
                         <Pill label={`${t.priority} priority`} tone={PRIORITY_TONE[t.priority] || PRIORITY_TONE.Medium} />
                         <Pill label={label} tone={STATUS_TONE[label] || STATUS_TONE['Not started']} />
                       </div>
@@ -334,6 +335,7 @@ export const EmployeeTasksPage = ({ onNavigate }) => {
 
             <div className="flex flex-wrap gap-2">
               <Pill label={statusOf(selected)} tone={STATUS_TONE[statusOf(selected)] || STATUS_TONE['Not started']} />
+              {selected.source === 'SELF' && <Pill label="Added by employee" tone="bg-violet-50 text-violet-700 border-violet-200" />}
               <Pill label={`${selected.priority} priority`} tone={PRIORITY_TONE[selected.priority] || PRIORITY_TONE.Medium} />
             </div>
 

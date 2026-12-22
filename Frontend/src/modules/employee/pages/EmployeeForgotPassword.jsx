@@ -69,7 +69,7 @@ export default function EmployeeForgotPassword() {
       <div className="w-full max-w-md bg-white border border-slate-200 rounded-3xl shadow-lg p-7 sm:p-9" data-testid="emp-forgot">
         <div className="text-center mb-6">
           <img src="/LogoSavitri.png" alt="Savitri" className="h-12 mx-auto mb-3 object-contain" onError={(e) => (e.currentTarget.style.display = 'none')} />
-          <h1 className="text-2xl font-extrabold text-slate-900 m-0">Forgot password</h1>
+          <h1 className="text-2xl font-bold text-slate-900 m-0">Forgot password</h1>
           <p className="text-sm text-slate-500 mt-1.5 mb-0">
             {step === 'ask' ? 'We will send a 6-digit code by SMS to your registered mobile number.' : 'Enter the code from the SMS and choose a new password.'}
           </p>

@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { paymentSchema } from './purchasePayment.schema.js';
 
 export const PAY_STATUSES = ['PAID', 'UNPAID', 'PARTIAL'];
 export const PAY_METHODS = ['CASH', 'BANK_TRANSFER', 'UPI', 'CARD', 'CHEQUE', 'CREDIT', 'OTHER'];
@@ -63,6 +64,7 @@ const schema = new mongoose.Schema(
     paymentStatus: { type: String, enum: PAY_STATUSES, default: 'UNPAID', index: true },
     paidPaise: { type: Number, default: 0 },
     paymentMethod: { type: String, enum: [...PAY_METHODS, ''], default: '' },
+    payments: { type: [paymentSchema], default: [] }, // payments recorded later (what was paid at purchase stays in paidPaise)
 
     // Supplier bill. Stored privately and streamed to the owner (and Super Admin) only.
     invoiceFile: { key: { type: String, default: '' }, name: { type: String, default: '' }, mime: { type: String, default: '' }, size: { type: Number, default: 0 } },

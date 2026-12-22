@@ -1,4 +1,24 @@
 import PDFDocument from 'pdfkit';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const LOGO_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'assets', 'logo.png');
+let LOGO = null;
+try { LOGO = fs.readFileSync(LOGO_PATH); } catch { LOGO = null; }
+
+/** green banner with the company logo (in a white tile), name and contact line */
+export const drawHeader = (doc, d, L, W) => {
+  doc.rect(L, 36, W, 64).fill('#047857');
+  let tx = L + 14;
+  if (LOGO) {
+    doc.roundedRect(L + 10, 42, 52, 52, 8).fill('#ffffff');
+    try { doc.image(LOGO, L + 13, 45, { fit: [46, 46], align: 'center', valign: 'center' }); } catch { /* logo is optional */ }
+    tx = L + 74;
+  }
+  doc.fillColor('#fff').font('Helvetica-Bold').fontSize(17).text(d.company.name, tx, 47, { width: W - (tx - L) - 12, lineBreak: false });
+  doc.font('Helvetica').fontSize(8.5).text([d.company.address, d.company.contact, d.company.email, d.company.gst && `GSTIN ${d.company.gst}`].filter(Boolean).join('  |  '), tx, 70, { width: W - (tx - L) - 12 });
+};
 import ExcelJS from 'exceljs';
 import Payroll from '../models/Payroll.model.js';
 import PayrollItem from '../models/PayrollItem.model.js';
@@ -176,13 +196,26 @@ export const renderTablePdf = async (table) => {
 
 const UNIT = (l) => (l.unit === 'DAY_CENTI' ? `${(l.quantity / 100).toFixed(2).replace(/\.00$/, '')} day(s)` : l.unit === 'MINUTE' ? `${Math.floor(l.quantity / 60)}h ${l.quantity % 60}m` : l.unit === 'COUNT' && l.code === 'LATE' ? `${l.quantity} late` : '');
 
+/** Plain-words explanation of the day count and the day rate behind the figures */
+const calcNote = (d, money) => {
+  const b = d.basis || {}; const s = d.summary || {}; const lines = [];
+  const paidDays = ((s.paidDayCenti || 0) / 100).toFixed(2).replace(/\.00$/, '');
+  if (b.salaryType === 'MONTHLY' && b.baseAmountPaise) {
+    const absent = d.items.find((i) => i.code === 'ABSENT' || i.code === 'UNPAID_LEAVE');
+    if (b.monthlyBasis === 'CALENDAR_DAYS') lines.push(`Monthly salary ${money(b.baseAmountPaise)} is counted on ${b.calendarDays} calendar days (every day of the month, including weekly offs and holidays). One day = ${money(Math.round(b.baseAmountPaise / b.calendarDays))}.`);
+    else lines.push(`Monthly salary ${money(b.baseAmountPaise)} is divided by the working days of the month (weekly offs and holidays are not counted). Each working day has the same value.`);
+    if (absent) lines.push(`Absent and unpaid days are deducted at one day's value each. Paid days this period: ${paidDays}.`);
+  }
+  if ((d.items || []).some((i) => i.code === 'LATE')) lines.push('Late marks are deducted as set in the attendance rules.');
+  lines.push('Net salary = earnings (basic + allowances + bonus) minus deductions (absent days, PF/ESI, taxes, advances).');
+  return lines.join(' ');
+};
+
 export const renderSlipPdf = async (d) => {
   const doc = new PDFDocument({ size: 'A4', margin: 40 });
   const L = 40; const W = doc.page.width - 80;
   const money = (p) => `Rs. ${fmtPaise(p)}`;
-  doc.rect(L, 36, W, 64).fill('#047857');
-  doc.fillColor('#fff').font('Helvetica-Bold').fontSize(17).text(d.company.name, L + 14, 46);
-  doc.font('Helvetica').fontSize(8.5).text([d.company.address, d.company.contact, d.company.email, d.company.gst && `GSTIN ${d.company.gst}`].filter(Boolean).join('  |  '), L + 14, 68, { width: W - 28 });
+  drawHeader(doc, d, L, W);
   doc.fillColor('#000').font('Helvetica-Bold').fontSize(13).text('SALARY SLIP', L, 112, { width: W, align: 'center' });
   doc.font('Helvetica').fontSize(9).fillColor('#555').text(`Period: ${d.periodFrom} to ${d.periodTo}   |   Payroll no: ${d.payrollCode}   |   Status: ${d.status.replace('_', ' ')}`, L, 130, { width: W, align: 'center' }).fillColor('#000');
 
@@ -199,7 +232,7 @@ export const renderSlipPdf = async (d) => {
   const paidDays = ((s.paidDayCenti || 0) / 100).toFixed(2).replace(/\.00$/, '');
   box(222, 40);
   const stat = (x, k, v) => { doc.font('Helvetica').fontSize(8).fillColor('#64748b').text(k, x, 229); doc.font('Helvetica-Bold').fontSize(10).fillColor('#000').text(String(v), x, 241); };
-  stat(L + 12, 'Paid days', paidDays); stat(L + 92, 'Present', s.present ?? 0); stat(L + 160, 'Paid leave', s.paidLeave ?? 0); stat(L + 240, 'Unpaid leave', s.unpaidLeave ?? 0); stat(L + 330, 'Absent', s.absent ?? 0); stat(L + 392, 'Late', s.late ?? 0); stat(L + 438, 'Half days', s.halfDay ?? 0); stat(L + 496, 'OT approved', `${Math.floor((d.overtimeApprovedMinutes || 0) / 60)}h ${(d.overtimeApprovedMinutes || 0) % 60}m`);
+  stat(L + 12, 'Paid days', paidDays); stat(L + 76, 'Present', s.present ?? 0); stat(L + 133, 'Paid leave', s.paidLeave ?? 0); stat(L + 200, 'Unpaid leave', s.unpaidLeave ?? 0); stat(L + 275, 'Absent', s.absent ?? 0); stat(L + 328, 'Late', s.late ?? 0); stat(L + 372, 'Half days', s.halfDay ?? 0); stat(L + 436, 'Overtime', `${Math.floor((d.overtimeApprovedMinutes || 0) / 60)}h ${(d.overtimeApprovedMinutes || 0) % 60}m`);
 
   const earn = d.items.filter((i) => i.kind === 'EARNING'); const ded = d.items.filter((i) => i.kind === 'DEDUCTION');
   const colW = (W - 12) / 2;
@@ -223,14 +256,16 @@ export const renderSlipPdf = async (d) => {
   let y = Math.max(e1, e2) + 6;
 
   doc.rect(L, y, W, 50).fill('#f1f5f9').fillColor('#000');
-  const big = (x, k, v, color = '#000') => { doc.font('Helvetica').fontSize(8).fillColor('#64748b').text(k, x, y + 9); doc.font('Helvetica-Bold').fontSize(13).fillColor(color).text(v, x, y + 22); };
-  big(L + 14, 'Gross salary', money(d.grossPaise)); big(L + 150, 'Total deductions', money(d.deductionsPaise)); big(L + 290, 'Net salary', money(d.netPaise), '#047857'); big(L + 400, 'Paid', money(d.paidPaise)); big(L + 480 - 6, 'Balance', money(d.balancePaise), d.balancePaise > 0 ? '#b45309' : '#000');
+  const big = (x, k, v, color = '#000') => { doc.font('Helvetica').fontSize(8).fillColor('#64748b').text(k, x, y + 9); doc.font('Helvetica-Bold').fontSize(11).fillColor(color).text(v, x, y + 23, { width: 100, lineBreak: false }); };
+  big(L + 12, 'Gross salary', money(d.grossPaise)); big(L + 112, 'Total deductions', money(d.deductionsPaise)); big(L + 222, 'Net salary', money(d.netPaise), '#047857'); big(L + 332, 'Paid', money(d.paidPaise)); big(L + 428, 'Balance', money(d.balancePaise), d.balancePaise > 0 ? '#b45309' : '#000');
   doc.fillColor('#000');
   y += 64;
   if (d.employer && (d.employer.pfPaise || d.employer.esiPaise)) {
     doc.font('Helvetica').fontSize(8).fillColor('#475569').text(`Employer contributions (not deducted from your salary): PF ${money(d.employer.pfPaise)}   ESI ${money(d.employer.esiPaise)}   |   Total cost to company (CTC): ${money(d.grossPaise + d.employer.pfPaise + d.employer.esiPaise)}`, L, y - 8, { width: W }).fillColor('#000');
     y += 14;
   }
+  const how = calcNote(d, money);
+  if (how) { doc.font('Helvetica-Bold').fontSize(8.5).fillColor('#334155').text('How this salary was calculated', L, y); y += 12; doc.font('Helvetica').fontSize(7.8).fillColor('#475569').text(how, L, y, { width: W }); y += doc.heightOfString(how, { width: W }) + 10; doc.fillColor('#000'); }
   doc.font('Helvetica-Bold').fontSize(10).text('Payments', L, y); y += 16;
   const pays = (d.payments || []).filter((p) => p.status === 'RECORDED');
   if (!pays.length) { doc.font('Helvetica').fontSize(8.5).fillColor('#64748b').text('No payment has been recorded yet.', L, y).fillColor('#000'); y += 16; } else {
@@ -246,9 +281,7 @@ export const renderReceiptPdf = async ({ payment, slip: d }) => {
   const doc = new PDFDocument({ size: 'A4', margin: 40 });
   const L = 40; const W = doc.page.width - 80;
   const money = (p) => `Rs. ${fmtPaise(p)}`;
-  doc.rect(L, 36, W, 64).fill('#047857');
-  doc.fillColor('#fff').font('Helvetica-Bold').fontSize(17).text(d.company.name, L + 14, 46);
-  doc.font('Helvetica').fontSize(8.5).text([d.company.address, d.company.contact, d.company.email, d.company.gst && `GSTIN ${d.company.gst}`].filter(Boolean).join('  |  '), L + 14, 68, { width: W - 28 });
+  drawHeader(doc, d, L, W);
   doc.fillColor('#000').font('Helvetica-Bold').fontSize(14).text('SALARY PAYMENT RECEIPT', L, 118, { width: W, align: 'center' });
   doc.roundedRect(L + W / 2 - 80, 142, 160, 24, 12).fill('#d1fae5');
   doc.fillColor('#065f46').font('Helvetica-Bold').fontSize(11).text('PAYMENT SUCCESSFUL', L + W / 2 - 80, 149, { width: 160, align: 'center' });

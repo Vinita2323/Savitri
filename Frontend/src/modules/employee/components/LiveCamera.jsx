@@ -110,7 +110,7 @@ export default function LiveCamera({ onCaptured, disabled = false, confirmLabel 
     return (
       <div data-testid="cam-problem" data-problem={problem} className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-center">
         <CameraOff className="w-12 h-12 mx-auto text-rose-500" />
-        <h3 className="text-lg font-extrabold text-rose-900 mt-3 mb-1">{info.title}</h3>
+        <h3 className="text-lg font-bold text-rose-900 mt-3 mb-1">{info.title}</h3>
         <p className="text-[15px] text-rose-800 m-0">{info.text}</p>
         {exhausted && problem !== 'INSECURE' && problem !== 'NO_CAMERA' ? (
           <div className="mt-4 space-y-3">

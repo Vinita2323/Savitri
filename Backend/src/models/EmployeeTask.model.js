@@ -143,6 +143,8 @@ const employeeTaskSchema = new mongoose.Schema(
       name: { type: String, default: '' },
       reviewedAt: { type: Date, default: null },
     },
+    // ADMIN = given by an admin / super admin, SELF = the employee added it for themself (admins can see and filter these)
+    source: { type: String, enum: ['ADMIN', 'SELF'], default: 'ADMIN', index: true },
     // ── Employee portal workflow ──
     assignedDepartment: { type: String, default: '' },
     startedAt: { type: Date, default: null },

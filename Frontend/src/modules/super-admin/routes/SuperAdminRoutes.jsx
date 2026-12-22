@@ -74,6 +74,7 @@ const SuperAdminAdminPurchases = lazy(() => import('../pages/SuperAdminAdminPurc
 const SuperAdminPurchaseHeads = lazy(() => import('../pages/SuperAdminPurchaseHeads').then((m) => ({ default: m.SuperAdminPurchaseHeads })));
 const SuperAdminPurchaseReports = lazy(() => import('../pages/SuperAdminPurchaseReports').then((m) => ({ default: m.SuperAdminPurchaseReports })));
 const EmployeePayrollPage = lazy(() => import('../../admin/employees/pages/EmployeePayrollPage'));
+const EmployeeDungPurchasesPage = lazy(() => import('../../admin/employees/pages/EmployeeDungPurchasesPage'));
 const EmployeeActivityPage = lazy(() => import('../../admin/employees/pages/EmployeeActivityPage'));
 
 const SuperAdminEmployeeWrapper = ({ Component, currentTab }) => {
@@ -249,6 +250,7 @@ const SuperAdminRoutesContent = () => {
           <Route path="/employees/rules" element={<SuperAdminEmployeeWrapper Component={EmployeeRulesPage} currentTab="rules" />} />
           <Route path="/employees/payroll" element={<SuperAdminEmployeeWrapper Component={EmployeePayrollPage} currentTab="payroll" />} />
           <Route path="/employees/selfies" element={<SuperAdminEmployeeWrapper Component={EmployeeSelfieMonitoringPage} currentTab="selfies" />} />
+          <Route path="/employees/dung-purchases" element={<SuperAdminEmployeeWrapper Component={EmployeeDungPurchasesPage} currentTab="dung-purchases" />} />
           <Route path="/employees/activity" element={<SuperAdminEmployeeWrapper Component={EmployeeActivityPage} currentTab="activity" />} />
 
           <Route path="/captain-settlements" element={<Navigate to="/super-admin/dashboard" replace />} />

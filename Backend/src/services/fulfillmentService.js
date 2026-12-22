@@ -153,7 +153,7 @@ export const decideSellerFulfillment = ({ products = [], seller = null, customer
 const dedupe = (list) => { const seen = new Set(); return list.filter((r) => (seen.has(r.message) ? false : seen.add(r.message))); };
 
 /** Key that groups a product with the seller notification (same expression the order code stores in item.seller). */
-export const sellerKeyForProduct = (product) => String(product?.seller || DEFAULT_SELLER_KEY);
+export const sellerKeyForProduct = (product) => String(product?.sellerId || product?.seller || DEFAULT_SELLER_KEY);
 
 const resolveSeller = async (sellerKey, sellerIdHint, cache) => {
   const ck = `${sellerIdHint || ''}|${sellerKey}`;
