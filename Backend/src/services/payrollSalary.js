@@ -8,7 +8,8 @@ import SalaryAdjustment from '../models/SalaryAdjustment.model.js';
 import Payroll from '../models/Payroll.model.js';
 import PayrollItem from '../models/PayrollItem.model.js';
 import SalaryPayment from '../models/SalaryPayment.model.js';
-import { WEEKDAYS, PAYMENT_FREQUENCIES, SALARY_TYPES, PAYMENT_METHODS, LEAVE_TYPES } from '../models/salaryStructureFields.js';
+import { WEEKDAYS, PAYMENT_FREQUENCIES, SALARY_TYPES, PAYMENT_METHODS, LEAVE_TYPES, ALLOWANCE_BASES } from '../models/salaryStructureFields.js';
+import { ALLOWANCE_CODES, ALLOWANCE_LABEL } from './payrollComponents.js';
 import { toPaise, MoneyError, ratio } from '../utils/payrollMoney.js';
 import { istDateString, isValidDateString, addDays, logActivity, weekdayOfDateString } from './employeeCore.js';
 
@@ -171,6 +172,56 @@ export const normalizeStructure = (b) => {
     need(/^[A-Z]{4}0[A-Z0-9]{6}$/.test(out.bank.ifsc), 'Enter a valid IFSC code (for example HDFC0001234).');
   }
   if (out.paymentMethod === 'UPI') need(/^[\w.\-]{2,}@[\w.\-]{2,}$/.test(out.upiId), 'Enter a valid UPI ID (for example name@bank).');
+  Object.assign(out, normalizeComponents(b));
+  return out;
+};
+
+const money = (v, label, { allowZero = true } = {}) => {
+  if (v === undefined || v === null || v === '') return 0;
+  try { return toPaise(v, { allowZero }); } catch (e) { throw new PayrollError(400, `${label}: ${e.message}`); }
+};
+const percentX100 = (v, label, d) => {
+  const n = x100(v === undefined || v === null || v === '' ? d : v, label);
+  need(n <= 10000, `${label} must be between 0 and 100.`);
+  return n;
+};
+
+/** Allowances, optional PF / ESI / Professional Tax / TDS, CTC switch and statutory ids. Everything is optional. */
+export const normalizeComponents = (b) => {
+  const out = {};
+  const rows = Array.isArray(b.allowances) ? b.allowances : [];
+  need(rows.length <= 12, 'You can add at most 12 allowances.');
+  const seen = new Set();
+  out.allowances = rows.map((a) => {
+    const code = String(a?.code || '');
+    need(ALLOWANCE_CODES.includes(code), 'Choose a valid allowance type.');
+    if (code !== 'OTHER') { need(!seen.has(code), `${ALLOWANCE_LABEL[code]} is added twice.`); seen.add(code); }
+    const label = String(a?.label || '').trim().slice(0, 40);
+    if (code === 'OTHER') need(label, 'Enter a name for the other allowance.');
+    const basis = a?.basis || 'MONTHLY';
+    need(ALLOWANCE_BASES.includes(basis), 'Choose whether the allowance is monthly or per day.');
+    return { code, label, amountPaise: money(a?.amount, `${label || ALLOWANCE_LABEL[code]} amount`, { allowZero: false }), basis };
+  });
+  out.pfEnabled = bool(b.pfEnabled);
+  out.pfRateX100 = percentX100(b.pfRate, 'PF rate', 12);
+  out.pfWageCapPaise = money(b.pfWageCap, 'PF wage cap');
+  out.employerPfRateX100 = percentX100(b.employerPfRate, 'Employer PF rate', 12);
+  out.esiEnabled = bool(b.esiEnabled);
+  out.esiRateX100 = percentX100(b.esiRate, 'ESI rate', 0.75);
+  out.esiWageCeilingPaise = money(b.esiWageCeiling, 'ESI earnings ceiling');
+  out.employerEsiRateX100 = percentX100(b.employerEsiRate, 'Employer ESI rate', 3.25);
+  out.professionalTaxPaise = money(b.professionalTax, 'Professional Tax');
+  out.tdsPaise = money(b.tds, 'TDS');
+  out.showCtc = bool(b.showCtc);
+  const id = {
+    pan: String(b.pan || '').trim().toUpperCase(), uan: String(b.uan || '').replace(/\s/g, ''),
+    pfNumber: String(b.pfNumber || '').trim(), esiNumber: String(b.esiNumber || '').replace(/\s/g, ''),
+  };
+  if (id.pan) need(/^[A-Z]{5}\d{4}[A-Z]$/.test(id.pan), 'Enter a valid PAN (for example ABCDE1234F).');
+  if (id.uan) need(/^\d{12}$/.test(id.uan), 'The UAN must be 12 digits.');
+  if (id.pfNumber) need(/^[A-Za-z0-9/\- ]{3,30}$/.test(id.pfNumber), 'Enter a valid PF account number.');
+  if (id.esiNumber) need(/^\d{10,17}$/.test(id.esiNumber), 'The ESI number must be 10 to 17 digits.');
+  out.statutoryIds = id;
   return out;
 };
 
@@ -212,6 +263,11 @@ export const shapeStructure = (s, { full = false } = {}) => {
     paymentMethod: o.paymentMethod,
     bank: full ? o.bank : { ...o.bank, accountNumber: maskAccount(o.bank?.accountNumber) },
     upiId: o.upiId,
+    allowances: (o.allowances || []).map((a) => ({ code: a.code, label: a.label || ALLOWANCE_LABEL[a.code] || '', amountPaise: a.amountPaise, basis: a.basis || 'MONTHLY' })),
+    pfEnabled: Boolean(o.pfEnabled), pfRate: (o.pfRateX100 ?? 1200) / 100, pfWageCapPaise: o.pfWageCapPaise || 0, employerPfRate: (o.employerPfRateX100 ?? 1200) / 100,
+    esiEnabled: Boolean(o.esiEnabled), esiRate: (o.esiRateX100 ?? 75) / 100, esiWageCeilingPaise: o.esiWageCeilingPaise || 0, employerEsiRate: (o.employerEsiRateX100 ?? 325) / 100,
+    professionalTaxPaise: o.professionalTaxPaise || 0, tdsPaise: o.tdsPaise || 0, showCtc: Boolean(o.showCtc),
+    statutoryIds: { pan: o.statutoryIds?.pan || '', uan: o.statutoryIds?.uan || '', pfNumber: o.statutoryIds?.pfNumber || '', esiNumber: o.statutoryIds?.esiNumber || '' },
     reason: o.reason || '',
     createdAt: o.createdAt,
   };

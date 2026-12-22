@@ -217,6 +217,7 @@ rule('GET', '/employee-management/activity', ['employees.view']);
 
 // ── payroll (policy change, payment reversal and the audit log stay with the Super Admin) ──
 rule('GET', '/payroll/payrolls/:/slip', ['payroll.export']);
+rule('GET', '/payroll/payments/:/receipt', ['payroll.export']);
 rule('GET', '/payroll/reports/:', (req) => (['', 'json'].includes(word(req.query?.format)) ? ['payroll.view'] : ['payroll.export']));
 rule('GET', '/payroll/(policy|dashboard|next-period|salary(/:)?|adjustments|payrolls(/:)?|payments)', ['payroll.view']);
 rule('PUT', '/payroll/salary/:', ['payroll.edit']);
@@ -227,7 +228,7 @@ rule('PUT', '/payroll/payrolls/:/overtime', ['payroll.edit']);
 rule('DELETE', '/payroll/payrolls/:/adjustments/:', ['payroll.edit']);
 rule('POST', '/payroll/payrolls/:/approve', ['payroll.approve']);
 rule('POST', '/payroll/payrolls/:/reject', ['payroll.reject']);
-rule('POST', '/payroll/payrolls/:/payments', ['payroll.manage']);
+rule('POST', '/payroll/payrolls/:/(payments|pay-now)', ['payroll.manage']);
 
 // ── memberships, referrals, commissions, money ──
 rule('GET', '/membership/admin/(seller|captain)/(plans|subscriptions|stats)', ['memberships.view', 'settings.view']);

@@ -4,7 +4,7 @@ import path from 'path';
 import fs from 'fs';
 import crypto from 'crypto';
 import { protectEmployee } from '../middleware/employeeAuth.js';
-import { mySalaryH, myPayrollsH, myPayrollH, mySlipH, myPaymentsH } from '../controllers/payrollController.js';
+import { mySalaryH, myPayrollsH, myPayrollH, mySlipH, myPaymentsH, myReceiptH } from '../controllers/payrollController.js';
 import { simpleRateLimit } from '../middleware/simpleRateLimit.js';
 import { logPushRegistrationFailures } from '../middleware/logPushRegistration.js';
 import {
@@ -146,6 +146,7 @@ router.get('/salary/payrolls', myPayrollsH);
 router.get('/salary/payrolls/:id', myPayrollH);
 router.get('/salary/payrolls/:id/slip', mySlipH);
 router.get('/salary/payments', myPaymentsH);
+router.get('/salary/payments/:paymentId/receipt', myReceiptH);
 
 router.get('/notifications', listMyNotifications);
 router.post('/notifications/read-all', markAllNotificationsRead);

@@ -449,7 +449,7 @@ export const AdminSidebar = () => {
       </div>
 
       {/* Main Sidebar Scroll Area */}
-      <div className="flex-1 overflow-y-auto py-3 px-3 space-y-3 scrollbar-thin scrollbar-thumb-[#2A4515]">
+      <div className="flex-1 overflow-y-auto py-3 px-3 space-y-3 sidebar-scroll">
         {/* Search Menu Input */}
         {sidebarOpen ? (
           <div className="relative mb-2">
@@ -493,7 +493,7 @@ export const AdminSidebar = () => {
         {filteredSections.map((sec, secIdx) => (
           <div key={secIdx} className="space-y-1 pt-2">
             {sidebarOpen && (
-              <h4 className="text-[11.5px] font-bold text-[#F7941D] tracking-wider uppercase px-2 mb-1.5 font-mono">
+              <h4 className="text-[14px] leading-6 font-bold text-[#F7941D] tracking-wide uppercase px-2 mb-1.5 font-mono">
                 {sec.title}
               </h4>
             )}

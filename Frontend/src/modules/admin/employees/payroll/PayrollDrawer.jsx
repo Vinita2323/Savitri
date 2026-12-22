@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Download } from 'lucide-react';
+import { Download, CheckCircle2, Wallet } from 'lucide-react';
 import payrollService from '../../../../services/payrollService';
 import { Notice, Spinner, btnGhost, btnPrimary, btnDanger, inputCls } from '../../../employee/components/ui';
 import { Drawer, Labeled, Modal, StatusPill, TYPE_LABEL, METHOD_LABEL, fmtMoney, fmtMinutes, fmtDays, today } from './payrollUi';
@@ -18,6 +18,7 @@ export default function PayrollDrawer({ id, brandId, isSuper, onClose, onChanged
   const [ot, setOt] = useState('');
   const [pay, setPay] = useState({ amount: '', method: 'BANK_TRANSFER', reference: '', remarks: '', paidOn: today() });
   const [showDays, setShowDays] = useState(false);
+  const [payNow, setPayNow] = useState(null); // null | { form } | { done: payment }
 
   const load = useCallback(() => payrollService.payroll(brandId, id).then((r) => { setP(r.payroll); setOt(String(r.payroll.overtimeApprovedMinutes)); }).catch((e) => setError(e.message)), [brandId, id]);
   useEffect(() => { load(); }, [load]);
@@ -31,6 +32,18 @@ export default function PayrollDrawer({ id, brandId, isSuper, onClose, onChanged
   const editable = ['DRAFT', 'CALCULATED'].includes(p.status);
   const canApprove = p.status === 'PENDING_APPROVAL' && (isSuper || p.policy?.adminCanApprove);
   const canPay = ['APPROVED', 'PARTIALLY_PAID'].includes(p.status) && (isSuper || p.policy?.adminCanRecordPayments);
+  const canPayNow = !busy && p.balancePaise > 0 && (
+    (['APPROVED', 'PARTIALLY_PAID'].includes(p.status) && (isSuper || p.policy?.adminCanRecordPayments))
+    || (['CALCULATED', 'PENDING_APPROVAL'].includes(p.status) && (isSuper || (p.policy?.adminCanApprove && p.policy?.adminCanRecordPayments))));
+  const showSubmit = p.status === 'CALCULATED' && !canPayNow;
+  const doPayNow = async () => {
+    setBusy(true); setError(''); setMsg('');
+    try {
+      const r = await payrollService.payNow(brandId, p.id, { ...payNow.form, amount: payNow.form.amount, idempotencyKey: payNow.key });
+      setP(r.payroll); onChanged?.();
+      setPayNow({ done: r.payment, paid: r.payroll.status === 'PAID' });
+    } catch (e) { setPayNow((x) => ({ ...x, error: e.message })); } finally { setBusy(false); }
+  };
   const earn = p.items.filter((i) => i.kind === 'EARNING');
   const ded = p.items.filter((i) => i.kind === 'DEDUCTION');
   const s = p.summary || {};
@@ -110,7 +123,8 @@ export default function PayrollDrawer({ id, brandId, isSuper, onClose, onChanged
         )}
 
         <div className="flex flex-wrap gap-2" data-testid="pr-actions">
-          {p.status === 'CALCULATED' && <button data-perm="payroll.edit" type="button" data-testid="pr-submit" className={btnPrimary} disabled={busy} onClick={() => run(() => payrollService.submit(brandId, p.id), 'Submitted for approval.')}>Submit for approval</button>}
+          {(canPayNow || (busy && payNow)) && p.status !== 'PAID' && <button data-perm="payroll.manage" type="button" data-testid="pr-paynow" className={btnPrimary} disabled={busy} onClick={() => setPayNow({ key: `${p.id}-${Date.now()}`, form: { amount: (p.balancePaise / 100).toFixed(2), method: 'BANK_TRANSFER', reference: '', remarks: '', paidOn: today() } })}><Wallet size={14} className="inline mr-1.5 -mt-0.5" />Pay now</button>}
+          {showSubmit && <button data-perm="payroll.edit" type="button" data-testid="pr-submit" className={btnPrimary} disabled={busy} onClick={() => run(() => payrollService.submit(brandId, p.id), 'Submitted for approval.')}>Submit for approval</button>}
           {canApprove && <button data-perm="payroll.approve" type="button" data-testid="pr-approve" className={btnPrimary} disabled={busy} onClick={() => run(() => payrollService.approve(brandId, p.id), 'Approved. Attendance for this period is locked.')}>Approve payroll</button>}
           {p.status === 'PENDING_APPROVAL' && (isSuper || p.policy?.adminCanApprove) && <button data-perm="payroll.reject" type="button" data-testid="pr-reject" className={btnGhost} disabled={busy} onClick={() => setAsk({ kind: 'reject' })}>Send back</button>}
           {p.status === 'PENDING_APPROVAL' && !canApprove && <span className="text-xs text-slate-500 self-center" data-testid="pr-needs-super">Waiting for a Super Admin to approve.</span>}
@@ -138,7 +152,7 @@ export default function PayrollDrawer({ id, brandId, isSuper, onClose, onChanged
                   {p.payments.map((x) => (
                     <tr key={x.id} data-testid="pay-row" data-status={x.status} className={x.status === 'REVERSED' ? 'text-slate-400 line-through' : ''}>
                       <td className="py-1.5">{x.paidOn}</td><td>{METHOD_LABEL[x.method]}</td><td>{x.reference || '-'}</td><td className="text-right font-semibold">{fmtMoney(x.amountPaise)}</td><td>{x.recordedBy?.name}</td>
-                      <td className="text-right">{isSuper && x.status === 'RECORDED' && <button data-perm="super.only" type="button" data-testid="pay-reverse" className="text-xs text-rose-600 bg-transparent border-0 cursor-pointer" onClick={() => setAsk({ kind: 'reverse', paymentId: x.id })}>Reverse</button>}</td>
+                      <td className="text-right whitespace-nowrap">{x.status === 'RECORDED' && <button data-perm="payroll.export" type="button" data-testid="pay-receipt" className="text-xs text-emerald-700 bg-transparent border-0 cursor-pointer mr-2 font-semibold" onClick={() => run(() => payrollService.downloadReceipt(brandId, x.id))}>Receipt</button>}{isSuper && x.status === 'RECORDED' && <button data-perm="super.only" type="button" data-testid="pay-reverse" className="text-xs text-rose-600 bg-transparent border-0 cursor-pointer" onClick={() => setAsk({ kind: 'reverse', paymentId: x.id })}>Reverse</button>}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -168,6 +182,33 @@ export default function PayrollDrawer({ id, brandId, isSuper, onClose, onChanged
           </div>
         )}
       </div>
+      {payNow && (
+        <Modal title={payNow.done ? 'Payment successful' : 'Pay salary now'} onClose={() => setPayNow(null)} testId="paynow-modal"
+          footer={payNow.done
+            ? <><button type="button" className={btnGhost} onClick={() => setPayNow(null)}>Close</button><button type="button" data-testid="paynow-receipt" className={btnPrimary} onClick={() => run(() => payrollService.downloadReceipt(brandId, payNow.done.id))}><Download size={14} className="inline mr-1.5 -mt-0.5" />Download receipt</button></>
+            : <><button type="button" className={btnGhost} onClick={() => setPayNow(null)}>Back</button><button type="button" data-testid="paynow-confirm" className={btnPrimary} disabled={busy} onClick={doPayNow}>{busy ? 'Paying...' : `Pay ${fmtMoney(Math.round(Number(payNow.form.amount || 0) * 100))}`}</button></>}>
+          {payNow.done ? (
+            <div className="text-center space-y-2 py-2" data-testid="paynow-done">
+              <CheckCircle2 size={44} className="mx-auto text-emerald-600" />
+              <p className="m-0 font-bold text-slate-900">{fmtMoney(payNow.done.amountPaise)} paid to {p.employeeName}</p>
+              <p className="m-0 text-sm text-slate-500">Receipt {payNow.done.paymentCode} · salary status: {payNow.paid ? 'Paid' : 'Partially paid'}. The employee has been notified and can download the receipt from My Salary.</p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <p className="m-0 text-sm text-slate-600">{p.employeeName} · net salary {fmtMoney(p.netPaise)}{p.paidPaise ? `, already paid ${fmtMoney(p.paidPaise)}` : ''}. {['CALCULATED', 'PENDING_APPROVAL'].includes(p.status) ? 'The payroll is approved automatically and attendance for the period is locked.' : ''}</p>
+              {payNow.error && <Notice type="error">{payNow.error}</Notice>}
+              <div className="grid sm:grid-cols-2 gap-3">
+                <Labeled label={`Amount (balance ${fmtMoney(p.balancePaise)})`}><input data-testid="paynow-amount" inputMode="decimal" className={inputCls} value={payNow.form.amount} onChange={(e) => setPayNow({ ...payNow, form: { ...payNow.form, amount: e.target.value } })} /></Labeled>
+                <Labeled label="Paid on"><input data-testid="paynow-date" type="date" max={today()} className={inputCls} value={payNow.form.paidOn} onChange={(e) => setPayNow({ ...payNow, form: { ...payNow.form, paidOn: e.target.value } })} /></Labeled>
+                <Labeled label="Method"><select data-testid="paynow-method" className={inputCls} value={payNow.form.method} onChange={(e) => setPayNow({ ...payNow, form: { ...payNow.form, method: e.target.value } })}>{Object.entries(METHOD_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Labeled>
+                <Labeled label={['BANK_TRANSFER', 'UPI'].includes(payNow.form.method) ? 'Transaction reference / UTR *' : 'Reference (optional)'}><input data-testid="paynow-ref" className={inputCls} value={payNow.form.reference} onChange={(e) => setPayNow({ ...payNow, form: { ...payNow.form, reference: e.target.value } })} /></Labeled>
+              </div>
+              <Labeled label="Remarks (optional)"><input data-testid="paynow-remarks" className={inputCls} value={payNow.form.remarks} onChange={(e) => setPayNow({ ...payNow, form: { ...payNow.form, remarks: e.target.value } })} /></Labeled>
+              <p className="m-0 text-[11px] text-slate-400">This records the salary as paid. No money is moved from here, so pay the employee first and enter the details above.</p>
+            </div>
+          )}
+        </Modal>
+      )}
       {ask && (
         <Modal title={ask.kind === 'reject' ? 'Send back to the preparer' : ask.kind === 'cancel' ? 'Cancel this payroll' : 'Reverse this payment'} onClose={() => { setAsk(null); setAskText(''); }} testId="pr-ask"
           footer={<><button type="button" className={btnGhost} onClick={() => { setAsk(null); setAskText(''); }}>Back</button><button type="button" data-testid="pr-ask-ok" className={btnPrimary} onClick={submitAsk}>Confirm</button></>}>

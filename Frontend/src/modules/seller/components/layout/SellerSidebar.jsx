@@ -87,7 +87,7 @@ const SellerSidebar = ({ isOpen: isOpenProp, isCompact = false, mobileOpen = fal
 
       {/* Navigation List */}
       <nav
-        className="flex-1 overflow-y-auto overscroll-contain py-4 px-3 space-y-1.5 [&::-webkit-scrollbar]:hidden"
+        className="flex-1 overflow-y-auto overscroll-contain py-4 px-3 space-y-1.5 sidebar-scroll"
         onClick={(e) => { if (isCompact && e.target.closest && e.target.closest('a')) onMobileClose?.(); }}
       >
         

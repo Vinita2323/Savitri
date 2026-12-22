@@ -314,11 +314,11 @@ export const SuperAdminSidebar = () => {
       </div>
 
       {/* Navigation Scrollable Body */}
-      <div className="flex-1 overflow-y-auto py-4 px-3 space-y-5 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+      <div className="flex-1 overflow-y-auto py-4 px-3 space-y-5 sidebar-scroll">
         {navigationItems.map((sec, idx) => (
-          <div key={idx} className="space-y-1">
+          <div key={idx} className={`space-y-1 ${idx > 0 ? 'border-t border-white/10 pt-4' : ''}`}>
             {sidebarOpen && (
-              <h4 className="text-xs font-normal text-teal-300/60 tracking-wider uppercase px-3 mb-2">
+              <h4 className="m-0 mb-2 rounded-r-lg border-l-4 border-[#F7941D] bg-[#F7941D]/10 px-3 py-1.5 text-sm font-bold uppercase leading-snug tracking-wide text-[#F7941D]">
                 {sec.group}
               </h4>
             )}

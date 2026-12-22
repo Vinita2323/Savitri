@@ -73,7 +73,7 @@ export const buildReport = async ({ scope, type, filters = {} }) => {
     const q = { ...baseQuery(scope, f), ...live, ...range() };
     const ps = await Payroll.find(q).select('_id payrollCode employeeCode employeeName department periodFrom periodTo').sort({ periodFrom: -1 }).limit(3000).lean();
     const items = await PayrollItem.find({ payroll: { $in: ps.map((p) => p._id) }, kind: 'DEDUCTION' }).lean();
-    const codes = ['ABSENT', 'UNPAID_LEAVE', 'HALF_DAY', 'LATE', 'OTHER_DEDUCTION', 'ADVANCE_RECOVERY'];
+    const codes = ['ABSENT', 'UNPAID_LEAVE', 'HALF_DAY', 'LATE', 'PF', 'ESI', 'PROFESSIONAL_TAX', 'TDS', 'OTHER_DEDUCTION', 'ADVANCE_RECOVERY'];
     const rows = ps.map((p) => {
       const mine = items.filter((i) => String(i.payroll) === String(p._id));
       const r = { payrollCode: p.payrollCode, employeeCode: p.employeeCode, employeeName: p.employeeName, department: p.department, period: `${p.periodFrom} to ${p.periodTo}` };
@@ -84,7 +84,7 @@ export const buildReport = async ({ scope, type, filters = {} }) => {
     }).filter((r) => r.total > 0);
     return {
       title: 'Deduction report', subtitle,
-      columns: [{ key: 'payrollCode', label: 'Payroll', type: 'text' }, { key: 'employeeCode', label: 'Emp ID', type: 'text' }, { key: 'employeeName', label: 'Employee', type: 'text' }, { key: 'department', label: 'Department', type: 'text' }, { key: 'period', label: 'Period', type: 'text' }, { key: 'ABSENT', label: 'Absent', type: 'money' }, { key: 'UNPAID_LEAVE', label: 'Unpaid leave', type: 'money' }, { key: 'HALF_DAY', label: 'Half day', type: 'money' }, { key: 'LATE', label: 'Late', type: 'money' }, { key: 'OTHER_DEDUCTION', label: 'Other', type: 'money' }, { key: 'ADVANCE_RECOVERY', label: 'Advance recovery', type: 'money' }, { key: 'total', label: 'Total', type: 'money' }],
+      columns: [{ key: 'payrollCode', label: 'Payroll', type: 'text' }, { key: 'employeeCode', label: 'Emp ID', type: 'text' }, { key: 'employeeName', label: 'Employee', type: 'text' }, { key: 'department', label: 'Department', type: 'text' }, { key: 'period', label: 'Period', type: 'text' }, { key: 'ABSENT', label: 'Absent', type: 'money' }, { key: 'UNPAID_LEAVE', label: 'Unpaid leave', type: 'money' }, { key: 'HALF_DAY', label: 'Half day', type: 'money' }, { key: 'LATE', label: 'Late', type: 'money' }, { key: 'PF', label: 'PF', type: 'money' }, { key: 'ESI', label: 'ESI', type: 'money' }, { key: 'PROFESSIONAL_TAX', label: 'Prof. tax', type: 'money' }, { key: 'TDS', label: 'TDS', type: 'money' }, { key: 'OTHER_DEDUCTION', label: 'Other', type: 'money' }, { key: 'ADVANCE_RECOVERY', label: 'Advance recovery', type: 'money' }, { key: 'total', label: 'Total', type: 'money' }],
       rows, totals: totalsOf(rows, [...codes, 'total']),
     };
   }
@@ -192,6 +192,9 @@ export const renderSlipPdf = async (d) => {
   kv(L + 12, 160, 'Employee', d.employeeName); kv(L + 182, 160, 'Employee ID', d.employeeCode); kv(L + 352, 160, 'Salary type', `${d.salaryType} (${d.paymentFrequency.toLowerCase()})`);
   kv(L + 12, 186, 'Department', d.department); kv(L + 182, 186, 'Designation', d.designation); kv(L + 352, 186, 'Payment due', d.paymentDueDate);
 
+  const ids = d.statutoryIds || {};
+  const idText = [['PAN', ids.pan], ['UAN', ids.uan], ['PF No', ids.pfNumber], ['ESI No', ids.esiNumber]].filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join('    ');
+  if (idText) doc.font('Helvetica').fontSize(7.5).fillColor('#64748b').text(idText, L + 12, 205, { width: W - 24 }).fillColor('#000');
   const s = d.summary || {};
   const paidDays = ((s.paidDayCenti || 0) / 100).toFixed(2).replace(/\.00$/, '');
   box(222, 40);
@@ -224,6 +227,10 @@ export const renderSlipPdf = async (d) => {
   big(L + 14, 'Gross salary', money(d.grossPaise)); big(L + 150, 'Total deductions', money(d.deductionsPaise)); big(L + 290, 'Net salary', money(d.netPaise), '#047857'); big(L + 400, 'Paid', money(d.paidPaise)); big(L + 480 - 6, 'Balance', money(d.balancePaise), d.balancePaise > 0 ? '#b45309' : '#000');
   doc.fillColor('#000');
   y += 64;
+  if (d.employer && (d.employer.pfPaise || d.employer.esiPaise)) {
+    doc.font('Helvetica').fontSize(8).fillColor('#475569').text(`Employer contributions (not deducted from your salary): PF ${money(d.employer.pfPaise)}   ESI ${money(d.employer.esiPaise)}   |   Total cost to company (CTC): ${money(d.grossPaise + d.employer.pfPaise + d.employer.esiPaise)}`, L, y - 8, { width: W }).fillColor('#000');
+    y += 14;
+  }
   doc.font('Helvetica-Bold').fontSize(10).text('Payments', L, y); y += 16;
   const pays = (d.payments || []).filter((p) => p.status === 'RECORDED');
   if (!pays.length) { doc.font('Helvetica').fontSize(8.5).fillColor('#64748b').text('No payment has been recorded yet.', L, y).fillColor('#000'); y += 16; } else {
@@ -233,4 +240,34 @@ export const renderSlipPdf = async (d) => {
   if (d.warnings?.length) { y += 6; doc.font('Helvetica-Oblique').fontSize(7.5).fillColor('#64748b').text(`Notes: ${d.warnings.join(' ')}`, L, y, { width: W }).fillColor('#000'); }
   doc.font('Helvetica').fontSize(7.5).fillColor('#94a3b8').text('This is a computer generated salary slip. Attendance-based amounts were calculated from approved attendance records.', L, doc.page.height - 50, { width: W, align: 'center' });
   return toBuffer(doc);
+};
+
+export const renderReceiptPdf = async ({ payment, slip: d }) => {
+  const doc = new PDFDocument({ size: 'A4', margin: 40 });
+  const L = 40; const W = doc.page.width - 80;
+  const money = (p) => `Rs. ${fmtPaise(p)}`;
+  doc.rect(L, 36, W, 64).fill('#047857');
+  doc.fillColor('#fff').font('Helvetica-Bold').fontSize(17).text(d.company.name, L + 14, 46);
+  doc.font('Helvetica').fontSize(8.5).text([d.company.address, d.company.contact, d.company.email, d.company.gst && `GSTIN ${d.company.gst}`].filter(Boolean).join('  |  '), L + 14, 68, { width: W - 28 });
+  doc.fillColor('#000').font('Helvetica-Bold').fontSize(14).text('SALARY PAYMENT RECEIPT', L, 118, { width: W, align: 'center' });
+  doc.roundedRect(L + W / 2 - 80, 142, 160, 24, 12).fill('#d1fae5');
+  doc.fillColor('#065f46').font('Helvetica-Bold').fontSize(11).text('PAYMENT SUCCESSFUL', L + W / 2 - 80, 149, { width: 160, align: 'center' });
+  const kv = (x, y, k, v) => { doc.font('Helvetica').fontSize(8).fillColor('#64748b').text(k, x, y); doc.font('Helvetica-Bold').fontSize(10).fillColor('#000').text(String(v || '-'), x, y + 11, { width: 160 }); };
+  doc.roundedRect(L, 184, W, 150, 4).lineWidth(0.6).strokeColor('#cbd5e1').stroke();
+  const METHOD = { CASH: 'Cash', BANK_TRANSFER: 'Bank transfer', UPI: 'UPI', OTHER: 'Other' };
+  kv(L + 14, 194, 'Receipt no', payment.paymentCode); kv(L + 190, 194, 'Payment date', payment.paidOn); kv(L + 366, 194, 'Payment method', METHOD[payment.method] || payment.method);
+  kv(L + 14, 232, 'Employee', d.employeeName); kv(L + 190, 232, 'Employee ID', d.employeeCode); kv(L + 366, 232, 'Reference / UTR', payment.reference || '-');
+  kv(L + 14, 270, 'Salary period', `${d.periodFrom} to ${d.periodTo}`); kv(L + 190, 270, 'Payroll no', d.payrollCode); kv(L + 366, 270, 'Salary status', d.status.replace('_', ' '));
+  kv(L + 14, 308, 'Department', d.department); kv(L + 190, 308, 'Designation', d.designation); kv(L + 366, 308, 'Remarks', payment.remarks || '-');
+  doc.rect(L, 350, W, 46).fill('#ecfdf5');
+  doc.fillColor('#065f46').font('Helvetica').fontSize(9).text('Amount paid', L + 14, 358);
+  doc.font('Helvetica-Bold').fontSize(18).text(money(payment.amountPaise), L + 14, 372);
+  const bal = Math.max(0, d.netPaise - d.paidPaise);
+  doc.fillColor('#000').font('Helvetica').fontSize(9.5);
+  const rows = [['Gross earnings', money(d.grossPaise ?? 0)], ['Total deductions', money(d.deductionsPaise ?? 0)], ['Net salary', money(d.netPaise)], ['Total paid so far', money(d.paidPaise)], ['Balance due', money(bal)]];
+  let y = 416;
+  rows.forEach(([k, v], i) => { doc.font(i === 2 ? 'Helvetica-Bold' : 'Helvetica').fillColor('#000').text(k, L + 14, y); doc.text(v, L + 14, y, { width: W - 28, align: 'right' }); y += 20; doc.moveTo(L, y - 5).lineTo(L + W, y - 5).lineWidth(0.3).strokeColor('#e2e8f0').stroke(); });
+  doc.fillColor('#64748b').font('Helvetica').fontSize(8).text(`This is a computer generated receipt confirming the salary payment recorded on ${payment.paidOn}. It does not need a signature.`, L, y + 30, { width: W, align: 'center' });
+  doc.end();
+  return new Promise((resolve, reject) => { const chunks = []; doc.on('data', (c) => chunks.push(c)); doc.on('end', () => resolve(Buffer.concat(chunks))); doc.on('error', reject); });
 };

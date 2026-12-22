@@ -299,3 +299,9 @@
 .sa-full-width .mx-auto:is([class*="max-w-7xl"], [class*="max-w-6xl"], [class*="max-w-5xl"], [class*="max-w-[1400px]"], [class*="max-w-[1280px]"], [class*="max-w-[1200px]"]):not(.fixed *, .fixed) {
   max-width: none;
 }
+
+/* Visible scroll bar for the Admin, Seller and Super Admin sidebars */
+.sidebar-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(247, 148, 29, 0.7) rgba(255, 255, 255, 0.08);
+}

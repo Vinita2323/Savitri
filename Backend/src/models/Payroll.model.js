@@ -37,6 +37,8 @@ const payrollSchema = new mongoose.Schema(
     netPaise: { type: Number, default: 0 },
     shortfallPaise: { type: Number, default: 0 }, // deductions that exceeded earnings (not recovered; net is never negative)
     paidPaise: { type: Number, default: 0 },
+    employerPfPaise: { type: Number, default: 0 }, // the employer's share: reported (CTC), never deducted from the employee
+    employerEsiPaise: { type: Number, default: 0 },
 
     calculatedAt: { type: Date, default: null },
     calculatedBy: { type: actorSchema, default: null },

@@ -6,7 +6,15 @@ import { Labeled, Modal, TYPE_LABEL, FREQ_LABEL, METHOD_LABEL, fmtMoney, paiseTo
 const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const LEAVE_TYPES = ['Casual Leave', 'Sick Leave', 'Earned Leave', 'Maternity/Paternity', 'Compensatory Off'];
 
+const ALLOWANCE_OPTIONS = [['HRA', 'House Rent Allowance (HRA)'], ['DA', 'Duty Allowance (DA)'], ['TA', 'Travel Allowance (TA)'], ['CONVEYANCE', 'Conveyance Allowance'], ['MEDICAL', 'Medical Allowance'], ['SPECIAL', 'Special Allowance'], ['OTHER', 'Other (type a name)']];
+const COMPONENT_DEFAULTS = {
+  allowances: [], pfEnabled: false, pfRate: '12', pfWageCap: '', employerPfRate: '12', esiEnabled: false, esiRate: '0.75', esiWageCeiling: '', employerEsiRate: '3.25',
+  professionalTax: '', tds: '', showCtc: false, pan: '', uan: '', pfNumber: '', esiNumber: '',
+};
+const optionalMoney = (paise) => (paise ? paiseToInput(paise) : '');
+
 export const emptySalary = () => ({
+  ...COMPONENT_DEFAULTS,
   salaryType: 'MONTHLY', baseAmount: '', paymentFrequency: 'MONTHLY', customPeriodDays: '', paymentDay: '', effectiveFrom: monthStart(), effectiveTo: '',
   weeklyOffDays: ['Sunday'], workingHoursPerDay: '8', monthlyBasis: 'CALENDAR_DAYS', weeklyMode: 'FIXED_WEEKLY',
   overtimeEnabled: false, overtimeRateType: 'MULTIPLIER', overtimeRate: '1.5',
@@ -27,6 +35,11 @@ export const salaryToForm = (s) => ({
   halfDayDeductionEnabled: s.halfDayDeductionEnabled, unpaidLeaveDeductionEnabled: s.unpaidLeaveDeductionEnabled, absentDeductionEnabled: s.absentDeductionEnabled,
   paidLeaveTypes: [...(s.paidLeaveTypes || [])], paidWeeklyOffs: s.paidWeeklyOffs, paidHolidays: s.paidHolidays, paymentMethod: s.paymentMethod,
   bank: { accountHolder: s.bank?.accountHolder || '', accountNumber: s.bank?.accountNumber || '', ifsc: s.bank?.ifsc || '', bankName: s.bank?.bankName || '' }, upiId: s.upiId || '', reason: '',
+  allowances: (s.allowances || []).map((a) => ({ code: a.code, label: a.code === 'OTHER' ? a.label : '', amount: paiseToInput(a.amountPaise), basis: a.basis })),
+  pfEnabled: Boolean(s.pfEnabled), pfRate: String(s.pfRate ?? 12), pfWageCap: optionalMoney(s.pfWageCapPaise), employerPfRate: String(s.employerPfRate ?? 12),
+  esiEnabled: Boolean(s.esiEnabled), esiRate: String(s.esiRate ?? 0.75), esiWageCeiling: optionalMoney(s.esiWageCeilingPaise), employerEsiRate: String(s.employerEsiRate ?? 3.25),
+  professionalTax: optionalMoney(s.professionalTaxPaise), tds: optionalMoney(s.tdsPaise), showCtc: Boolean(s.showCtc),
+  pan: s.statutoryIds?.pan || '', uan: s.statutoryIds?.uan || '', pfNumber: s.statutoryIds?.pfNumber || '', esiNumber: s.statutoryIds?.esiNumber || '',
 });
 
 export const formToBody = (f, extra = {}) => ({
@@ -86,6 +99,57 @@ export const SalaryFormFields = ({ form, setForm }) => {
             <Check testId="sal-paidhol" label="Pay public holidays" checked={form.paidHolidays} onChange={(v) => set({ paidHolidays: v })} />
           </div>
         )}
+      </Section>
+
+      <Section title="Allowances (optional)">
+        <p className="m-0 text-[11px] text-slate-400">Added on top of the base salary. A monthly allowance is reduced the same way as the salary when days are unpaid. A per-day allowance is paid for each day worked.</p>
+        {form.allowances.map((a, i) => {
+          const upd = (patch) => set({ allowances: form.allowances.map((x, k) => (k === i ? { ...x, ...patch } : x)) });
+          return (
+            <div key={i} className="grid gap-2 sm:grid-cols-[1.4fr_1fr_1fr_auto] items-end" data-testid="sal-allow-row">
+              <Labeled label="Allowance"><select data-testid="sal-allow-code" className={inputCls} value={a.code} onChange={(e) => upd({ code: e.target.value })}>{ALLOWANCE_OPTIONS.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Labeled>
+              <Labeled label="Amount (₹)"><input data-testid="sal-allow-amount" inputMode="decimal" className={inputCls} placeholder="e.g. 500" value={a.amount} onChange={(e) => upd({ amount: e.target.value })} /></Labeled>
+              <Labeled label="Paid"><select data-testid="sal-allow-basis" className={inputCls} value={a.basis} onChange={(e) => upd({ basis: e.target.value })}><option value="MONTHLY">Monthly</option><option value="PER_DAY">Per day worked</option></select></Labeled>
+              <button type="button" data-testid="sal-allow-remove" className={`${btnGhost} !px-3`} onClick={() => set({ allowances: form.allowances.filter((_, k) => k !== i) })}>Remove</button>
+              {a.code === 'OTHER' && <Labeled label="Name" className="sm:col-span-4"><input data-testid="sal-allow-label" className={inputCls} maxLength={40} placeholder="e.g. Night shift allowance" value={a.label} onChange={(e) => upd({ label: e.target.value })} /></Labeled>}
+            </div>
+          );
+        })}
+        <button type="button" data-testid="sal-allow-add" className={btnGhost} disabled={form.allowances.length >= 12} onClick={() => set({ allowances: [...form.allowances, { code: ALLOWANCE_OPTIONS.map(([k]) => k).find((k) => k === 'OTHER' || !form.allowances.some((x) => x.code === k)), label: '', amount: '', basis: 'MONTHLY' }] })}>+ Add allowance</button>
+      </Section>
+
+      <Section title="PF, ESI and taxes (optional)">
+        <p className="m-0 text-[11px] text-slate-400">Switch on only what applies to this employee. These are deducted from the salary and shown on the salary slip.</p>
+        <Check testId="sal-pf" label="Provident Fund (PF)" hint="A percentage of the earned basic salary" checked={form.pfEnabled} onChange={(v) => set({ pfEnabled: v })} />
+        {form.pfEnabled && (
+          <div className="grid sm:grid-cols-3 gap-3">
+            <Labeled label="Employee PF (% of basic)"><input data-testid="sal-pfrate" inputMode="decimal" className={inputCls} value={form.pfRate} onChange={(e) => set({ pfRate: e.target.value })} /></Labeled>
+            <Labeled label="Basic limit for PF (₹, optional)" hint="e.g. 15000. Leave empty for no limit."><input data-testid="sal-pfcap" inputMode="decimal" className={inputCls} value={form.pfWageCap} onChange={(e) => set({ pfWageCap: e.target.value })} /></Labeled>
+            <Labeled label="Employer PF (% of basic)" hint="Shown in CTC, not deducted"><input data-testid="sal-epfrate" inputMode="decimal" className={inputCls} value={form.employerPfRate} onChange={(e) => set({ employerPfRate: e.target.value })} /></Labeled>
+          </div>
+        )}
+        <Check testId="sal-esi" label="ESI" hint="A percentage of the earnings (overtime is left out)" checked={form.esiEnabled} onChange={(v) => set({ esiEnabled: v })} />
+        {form.esiEnabled && (
+          <div className="grid sm:grid-cols-3 gap-3">
+            <Labeled label="Employee ESI (% of earnings)"><input data-testid="sal-esirate" inputMode="decimal" className={inputCls} value={form.esiRate} onChange={(e) => set({ esiRate: e.target.value })} /></Labeled>
+            <Labeled label="Only if earnings are up to (₹, optional)" hint="e.g. 21000. Leave empty to always apply."><input data-testid="sal-esiceil" inputMode="decimal" className={inputCls} value={form.esiWageCeiling} onChange={(e) => set({ esiWageCeiling: e.target.value })} /></Labeled>
+            <Labeled label="Employer ESI (% of earnings)" hint="Shown in CTC, not deducted"><input data-testid="sal-eesirate" inputMode="decimal" className={inputCls} value={form.employerEsiRate} onChange={(e) => set({ employerEsiRate: e.target.value })} /></Labeled>
+          </div>
+        )}
+        <div className="grid sm:grid-cols-2 gap-3">
+          <Labeled label="Professional Tax (₹ per payroll, optional)"><input data-testid="sal-pt" inputMode="decimal" className={inputCls} placeholder="e.g. 200" value={form.professionalTax} onChange={(e) => set({ professionalTax: e.target.value })} /></Labeled>
+          <Labeled label="TDS (₹ per payroll, optional)"><input data-testid="sal-tds" inputMode="decimal" className={inputCls} value={form.tds} onChange={(e) => set({ tds: e.target.value })} /></Labeled>
+        </div>
+      </Section>
+
+      <Section title="CTC and identity numbers (optional)">
+        <Check testId="sal-showctc" label="Show employer contributions and CTC to the employee" hint="Employer PF and ESI are never deducted from the salary. This only decides whether the employee sees them." checked={form.showCtc} onChange={(v) => set({ showCtc: v })} />
+        <div className="grid sm:grid-cols-2 gap-3">
+          <Labeled label="PAN"><input data-testid="sal-pan" className={inputCls} placeholder="ABCDE1234F" maxLength={10} value={form.pan} onChange={(e) => set({ pan: e.target.value.toUpperCase() })} /></Labeled>
+          <Labeled label="UAN (12 digits)"><input data-testid="sal-uan" inputMode="numeric" className={inputCls} maxLength={12} value={form.uan} onChange={(e) => set({ uan: e.target.value })} /></Labeled>
+          <Labeled label="PF account number"><input data-testid="sal-pfno" className={inputCls} value={form.pfNumber} onChange={(e) => set({ pfNumber: e.target.value })} /></Labeled>
+          <Labeled label="ESI number"><input data-testid="sal-esino" inputMode="numeric" className={inputCls} value={form.esiNumber} onChange={(e) => set({ esiNumber: e.target.value })} /></Labeled>
+        </div>
       </Section>
 
       <Section title="Overtime">

@@ -68,6 +68,10 @@ export const payrollService = {
   approve: (b, id) => unwrap(API.post(`${P}/payrolls/${id}/approve`, {}, scope(b)), 'Could not approve'),
   reject: (b, id, reason) => unwrap(API.post(`${P}/payrolls/${id}/reject`, { reason }, scope(b)), 'Could not send back'),
   cancel: (b, id, reason) => unwrap(API.post(`${P}/payrolls/${id}/cancel`, { reason }, scope(b)), 'Could not cancel'),
+  payNow: (b, id, body) => unwrap(API.post(`${P}/payrolls/${id}/pay-now`, body, scope(b)), 'Could not pay the salary'),
+  downloadReceipt: async (b, paymentId) => {
+    try { saveBlob(await API.get(`${P}/payments/${paymentId}/receipt`, { ...scope(b), responseType: 'blob' }), 'salary-receipt.pdf'); } catch (e) { throw await blobError(e); }
+  },
   pay: (b, id, body) => unwrap(API.post(`${P}/payrolls/${id}/payments`, body, scope(b)), 'Could not record the payment'),
   reversePayment: (b, paymentId, reason) => unwrap(API.post(`${P}/payments/${paymentId}/reverse`, { reason }, scope(b)), 'Could not reverse the payment'),
   payments: (b, params) => unwrap(API.get(`${P}/payments`, scope(b, params)), 'Could not load payments'),

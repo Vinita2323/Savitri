@@ -120,7 +120,7 @@ function EmployeeLayoutInner() {
           </NavLink>
         </header>
 
-        <main className="flex-1 w-full max-w-6xl mx-auto px-4 pt-4 sm:p-6 pb-[calc(4.75rem+env(safe-area-inset-bottom,0px))] lg:pb-6">
+        <main className="flex-1 w-full px-4 pt-4 sm:p-6 pb-[calc(4.75rem+env(safe-area-inset-bottom,0px))] lg:pb-6">
           {!checking && !gateOpen && (
             <>
               {pathname !== '/employee/notifications' && <PushPrompt />}

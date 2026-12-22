@@ -86,6 +86,20 @@ export const employeePortalService = {
   salaryPayrolls: () => unwrap(API.get(`${P}/salary/payrolls`), 'Could not load your salary history'),
   salaryPayroll: (id) => unwrap(API.get(`${P}/salary/payrolls/${id}`), 'Could not load this salary'),
   salaryPayments: () => unwrap(API.get(`${P}/salary/payments`), 'Could not load your payments'),
+  downloadReceipt: async (paymentId) => {
+    let res;
+    try { res = await API.get(`${P}/salary/payments/${paymentId}/receipt`, { responseType: 'blob' }); } catch (err) {
+      let msg = 'Could not download the receipt';
+      try { msg = JSON.parse(await err.response.data.text()).message || msg; } catch { /* keep default */ }
+      throw new Error(msg);
+    }
+    const m = /filename="?([^";]+)"?/i.exec(res.headers?.['content-disposition'] || '');
+    const url = URL.createObjectURL(res.data);
+    const a = document.createElement('a');
+    a.href = url; a.download = m ? m[1] : 'salary-receipt.pdf';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  },
   downloadSlip: async (id) => {
     let res;
     try { res = await API.get(`${P}/salary/payrolls/${id}/slip`, { responseType: 'blob' }); } catch (err) {

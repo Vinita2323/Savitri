@@ -12,6 +12,7 @@ import SalaryPayment from '../models/SalaryPayment.model.js';
 import SalaryAdjustment from '../models/SalaryAdjustment.model.js';
 import Brand from '../models/Brand.model.js';
 import { calculateAttendancePay, totalsFromLines, eachDay } from './payrollEngine.js';
+import { calculateAllowances, calculateStatutory, monthlyBreakup } from './payrollComponents.js';
 import {
   PayrollError, toActor, brandFilter, assertInScope, withTxn, getPolicy, loadStructures, structureInForce, shapeStructure, shapeAdjustment,
   paymentDueFor, nextPaymentDate, monthlyEstimatePaise, newCode,
@@ -69,6 +70,9 @@ export const computePayroll = async ({ emp, periodFrom, periodTo, overtimeMinute
   const joining = emp.joiningDate ? istDateString(emp.joiningDate) : null;
   const r = calculateAttendancePay({ periodFrom, periodTo, structures: inputs.structures, joiningDate: joining, records: inputs.records, leaves: inputs.leaves, holidays: inputs.holidays, overtime });
   const lines = r.lines.map((l) => ({ ...l }));
+  const inForceAtEnd = structureInForce(inputs.structures, periodTo) || inputs.structures[inputs.structures.length - 1];
+  // allowances (HRA, Duty allowance, TA ...) from the structure in force at the end of the period; none when it has none
+  lines.push(...calculateAllowances({ structure: inForceAtEnd, summary: r.summary }));
 
   // bonuses / incentives / other deductions: unattached ones dated up to the period end, plus those already attached to this payroll
   const adjQ = { employee: emp._id, type: { $in: ['BONUS', 'INCENTIVE', 'DEDUCTION'] }, $or: [{ status: 'ACTIVE', date: { $lte: periodTo } }, ...(payrollId ? [{ payroll: payrollId, status: 'ATTACHED' }] : [])] };
@@ -81,6 +85,10 @@ export const computePayroll = async ({ emp, periodFrom, periodTo, overtimeMinute
       quantity: 1, unit: 'COUNT', amountPaise: a.amountPaise, source: 'ADJUSTMENT', refId: a._id,
     });
   }
+
+  // optional PF / ESI / Professional Tax / TDS, then the employer's share (reported only)
+  const statutory = calculateStatutory({ structure: inForceAtEnd, lines });
+  lines.push(...statutory.lines);
 
   // advance recovery, limited to what is left after the other deductions (net pay never goes below zero because of an advance)
   const before = totalsFromLines(lines);
@@ -105,7 +113,7 @@ export const computePayroll = async ({ emp, periodFrom, periodTo, overtimeMinute
   const missedSelfies = await EmployeeSelfie.countDocuments({ employee: emp._id, workDate: { $gte: periodFrom, $lte: periodTo }, missedAt: { $ne: null } });
   const used = [...new Set(r.days.filter((d) => d.cls !== 'NO_STRUCTURE' && d.cls !== 'NOT_JOINED').map((d) => structureInForce(inputs.structures, d.date)?.version))].filter(Boolean);
   return {
-    lines, totals, summary: r.summary, days: r.days, warnings, adjustments: adjustments.map((a) => a._id), recoveries,
+    lines, totals, employer: statutory.employer, summary: r.summary, days: r.days, warnings, adjustments: adjustments.map((a) => a._id), recoveries,
     overtimeCandidateMinutes: r.overtimeCandidateMinutes, overtimeApprovedMinutes: r.overtimeApprovedMinutes, selfieMissedCount: missedSelfies,
     structures: inputs.structures.filter((s) => used.includes(s.version)).map((s) => ({ ...s, _id: undefined, createdBy: undefined, closedBy: undefined })),
     structure: structureInForce(inputs.structures, periodTo) || inputs.structures[inputs.structures.length - 1],
@@ -162,6 +170,8 @@ const applyCalcToDoc = (p, calc) => {
   p.advanceRecoveryPaise = calc.totals.advanceRecoveryPaise;
   p.netPaise = calc.totals.netPaise;
   p.shortfallPaise = calc.totals.shortfallPaise;
+  p.employerPfPaise = calc.employer?.pfPaise || 0;
+  p.employerEsiPaise = calc.employer?.esiPaise || 0;
   p.salaryType = calc.structure.salaryType;
   p.paymentFrequency = calc.structure.paymentFrequency;
   p.paymentDueDate = paymentDueFor(calc.structure, p.periodTo);
@@ -245,6 +255,15 @@ export const shapePayroll = (p, extra = {}) => {
   };
 };
 
+/** Employer contributions / CTC (employees see them only when the structure allows) and the identity numbers for the slip */
+const detailExtras = (p, forEmployee) => {
+  const used = (p.structures || [])[(p.structures || []).length - 1] || {};
+  const showCtc = Boolean(used.showCtc);
+  const employer = !forEmployee || showCtc ? { pfPaise: p.employerPfPaise || 0, esiPaise: p.employerEsiPaise || 0 } : null;
+  const ids = used.statutoryIds || {};
+  return { showCtc, employer, ctcPaise: employer ? p.grossPaise + employer.pfPaise + employer.esiPaise : null, statutoryIds: { pan: ids.pan || '', uan: ids.uan || '', pfNumber: ids.pfNumber || '', esiNumber: ids.esiNumber || '' } };
+};
+
 export const getPayrollDetail = async ({ scope, id, forEmployee = null }) => {
   const p = await loadPayroll(id, scope);
   if (forEmployee && String(p.employee) !== String(forEmployee)) throw new PayrollError(404, 'Payroll not found.');
@@ -256,6 +275,7 @@ export const getPayrollDetail = async ({ scope, id, forEmployee = null }) => {
   return {
     ...shapePayroll(p),
     summary: p.summary, days: p.days, structures: (p.structures || []).map((s) => shapeStructure(s)),
+    ...detailExtras(p, forEmployee),
     items: items.map((i) => ({ id: String(i._id), kind: i.kind, code: i.code, label: i.label, quantity: i.quantity, unit: i.unit, amountPaise: i.amountPaise, source: i.source, refId: i.refId ? String(i.refId) : null })),
     payments: payments.map(shapePayment),
     history: forEmployee ? undefined : p.history,
@@ -449,8 +469,37 @@ export const recordPayment = async ({ scope, id, body, actor }) => {
   await Payroll.updateOne({ _id: p._id }, { $push: { history: hist('PAYMENT', actor, `${(amountPaise / 100).toFixed(2)} by ${method}`, { payment: payment.paymentCode, reference }) } });
   await logActivity({ action: 'payroll_payment_recorded', actor, brandId: p.brandId, entity: 'SalaryPayment', entityId: payment._id, details: { payrollCode: p.payrollCode, amountPaise, method, reference, status } });
   const emp = await Employee.findById(p.employee).select('_id employeeId brandId').lean();
-  if (emp) await notifyEmployee(emp, { type: 'general', title: 'Salary payment recorded', message: `A salary payment of Rs ${(amountPaise / 100).toFixed(2)} was recorded for ${p.periodFrom} to ${p.periodTo}.`, link: '/employee/salary' }).catch(() => {});
+  if (emp) await notifyEmployee(emp, { type: 'general', title: status === 'PAID' ? 'Salary paid' : 'Salary payment received', message: `Rs ${(amountPaise / 100).toFixed(2)} was paid for ${p.periodFrom} to ${p.periodTo} (${p.payrollCode}). ${status === 'PAID' ? 'Your salary is fully paid. ' : ''}Open My Salary to download the payment receipt.`, link: '/employee/salary' }).catch(() => {});
   return { duplicate: false, payment: shapePayment(payment), payroll: await getPayrollDetail({ scope, id }) };
+};
+
+
+/** One click: (submit +) approve + pay the whole balance. Money checks are made BEFORE any status is changed. */
+export const payNow = async ({ scope, id, body = {}, actor }) => {
+  const p = await loadPayroll(id, scope);
+  const policy = await getPolicy(p.brandId);
+  if (!isSuper(actor)) {
+    if (!policy.adminCanRecordPayments) throw new PayrollError(403, 'You are not allowed to record salary payments.');
+    if (p.status !== 'APPROVED' && p.status !== 'PARTIALLY_PAID' && !policy.adminCanApprove) throw new PayrollError(403, 'Only a Super Admin can pay a payroll that is not approved yet.');
+  }
+  if (!['CALCULATED', 'PENDING_APPROVAL', 'APPROVED', 'PARTIALLY_PAID'].includes(p.status)) throw new PayrollError(409, p.status === 'PAID' ? 'This payroll is already fully paid.' : `A ${p.status.toLowerCase().replace('_', ' ')} payroll cannot be paid.`);
+  const method = String(body.method || '');
+  if (!['CASH', 'BANK_TRANSFER', 'UPI', 'OTHER'].includes(method)) throw new PayrollError(400, 'Choose how it was paid.');
+  if ((method === 'BANK_TRANSFER' || method === 'UPI') && !String(body.reference || '').trim()) throw new PayrollError(400, 'Enter the transaction reference. It is how the payment is traced later.');
+  const paidOn = body.paidOn || istDateString();
+  if (!isValidDateString(paidOn) || paidOn > istDateString()) throw new PayrollError(400, 'Enter a valid payment date (not in the future).');
+  const amount = body.amount === undefined || body.amount === '' || body.amount === null ? ((p.netPaise - p.paidPaise) / 100).toFixed(2) : body.amount;
+  if (p.status === 'CALCULATED') await submitPayroll({ scope, id, actor });
+  if (['CALCULATED', 'PENDING_APPROVAL'].includes((await Payroll.findById(p._id).select('status').lean()).status)) await approvePayroll({ scope, id, actor });
+  return recordPayment({ scope, id, body: { ...body, amount, paidOn, method }, actor });
+};
+
+/** Everything the payment receipt PDF needs; an employee only ever gets their own */
+export const buildReceiptData = async ({ scope, paymentId, forEmployee = null }) => {
+  const pay = await SalaryPayment.findById(paymentId).lean();
+  if (!pay || pay.status !== 'RECORDED' || (forEmployee && String(pay.employee) !== String(forEmployee))) throw new PayrollError(404, 'Payment not found.');
+  const slip = await buildSlipData({ scope: forEmployee ? null : scope, id: pay.payroll, forEmployee });
+  return { payment: shapePayment(pay), slip };
 };
 
 export const reversePayment = async ({ scope, paymentId, reason, actor }) => {
@@ -594,6 +643,12 @@ export const getMySalary = async (emp) => {
   const shown = inForce || latest;
   const out = { configured: Boolean(shown), structure: shown ? shapeStructure(shown, { full: false }) : null, nextPaymentDate: shown ? nextPaymentDate(shown, today) : null };
   if (!shown) return out;
+  const full = await Employee.findById(emp._id).select('employeeId fullName department designation joiningDate brandName').lean();
+  out.profile = { employeeId: full?.employeeId || '', name: full?.fullName || '', department: full?.department || '', designation: full?.designation || '', joiningDate: full?.joiningDate ? istDateString(full.joiningDate) : '', brandName: full?.brandName || '' };
+  // what a full month looks like with this structure (monthly salaries only); the CTC part only when the admin allows it
+  const breakup = monthlyBreakup(shown);
+  if (breakup) out.breakup = shown.showCtc ? breakup : { ...breakup, employer: null, ctcPaise: null };
+  out.ytd = await financialYearTotals(emp._id, today);
 
   // current period estimate: from the period start up to yesterday, from attendance only (never final until approved)
   const f = shown.paymentFrequency;
@@ -616,6 +671,18 @@ export const getMySalary = async (emp) => {
   const adv = await SalaryAdjustment.find({ employee: emp._id, type: 'ADVANCE', status: 'ACTIVE' }).lean();
   out.advances = adv.map((a) => ({ id: String(a._id), date: a.date, description: a.description, amountPaise: a.amountPaise, recoveredPaise: a.recoveredPaise, outstandingPaise: Math.max(0, a.amountPaise - a.recoveredPaise), recoveryMode: a.recoveryMode, installmentPaise: a.installmentPaise }));
   return out;
+};
+
+/** Totals of the approved payrolls of the current financial year (1 April to 31 March) */
+const financialYearTotals = async (employeeId, today) => {
+  const y = Number(today.slice(0, 4));
+  const startYear = Number(today.slice(5, 7)) >= 4 ? y : y - 1;
+  const from = `${startYear}-04-01`;
+  const to = `${startYear + 1}-03-31`;
+  const rows = await Payroll.find({ employee: employeeId, status: { $in: FINAL }, periodTo: { $gte: from, $lte: to } }).select('_id grossPaise deductionsPaise netPaise').lean();
+  const pf = rows.length ? await PayrollItem.aggregate([{ $match: { payroll: { $in: rows.map((r) => r._id) }, code: 'PF' } }, { $group: { _id: null, t: { $sum: '$amountPaise' } } }]) : [];
+  const sum = (k) => rows.reduce((t, r) => t + (r[k] || 0), 0);
+  return { label: `FY ${startYear}-${String(startYear + 1).slice(2)}`, from, to, payrolls: rows.length, grossPaise: sum('grossPaise'), deductionsPaise: sum('deductionsPaise'), netPaise: sum('netPaise'), pfPaise: pf[0]?.t || 0 };
 };
 
 export const listMyPayrolls = async (emp) => {

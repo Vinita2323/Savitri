@@ -5,9 +5,9 @@ import { actorFromReq } from '../services/employeeCore.js';
 import { PayrollError, ensurePayrollIndexes, getSalary, saveSalary, getPolicy, savePolicy, createAdjustment, cancelAdjustment, listAdjustments, suggestPeriod, brandFilter } from '../services/payrollSalary.js';
 import {
   previewPayroll, generatePayrolls, getPayrollDetail, recalculatePayroll, setOvertime, addPayrollAdjustment, removePayrollAdjustment, submitPayroll, rejectPayroll, approvePayroll, cancelPayroll,
-  recordPayment, reversePayment, listPayrolls, listPayments, listSalaryEmployees, getDashboard, buildSlipData, getMySalary, listMyPayrolls, listMyPayments,
+  recordPayment, payNow, buildReceiptData, reversePayment, listPayrolls, listPayments, listSalaryEmployees, getDashboard, buildSlipData, getMySalary, listMyPayrolls, listMyPayments,
 } from '../services/payrollService.js';
-import { buildReport, renderXlsx, renderTablePdf, renderSlipPdf, REPORT_TYPES } from '../services/payrollReports.js';
+import { buildReport, renderXlsx, renderTablePdf, renderSlipPdf, renderReceiptPdf, REPORT_TYPES } from '../services/payrollReports.js';
 
 const fail = (res, status, message, extra = {}) => res.status(status).json({ success: false, message, ...extra });
 const handle = (res, err) => {
@@ -92,6 +92,10 @@ export const recordPaymentH = wrap(async (req, res) => {
   const r = await recordPayment({ scope: req.scope, id: req.params.id, body: req.body || {}, actor: actorFromReq(req) });
   return res.status(r.duplicate ? 200 : 201).json({ success: true, ...r });
 });
+export const payNowH = wrap(async (req, res) => {
+  const r = await payNow({ scope: req.scope, id: req.params.id, body: req.body || {}, actor: actorFromReq(req) });
+  return res.status(r.duplicate ? 200 : 201).json({ success: true, ...r });
+});
 export const reversePaymentH = wrap(async (req, res) => {
   if (!mongoose.Types.ObjectId.isValid(req.params.paymentId)) return fail(res, 404, 'Payment not found.');
   return res.json({ success: true, payroll: await reversePayment({ scope: req.scope, paymentId: req.params.paymentId, reason: req.body?.reason, actor: actorFromReq(req) }) });
@@ -103,6 +107,11 @@ const sendPdf = (res, buf, name) => { res.setHeader('Content-Type', 'application
 export const slipH = wrap(async (req, res) => {
   const d = await buildSlipData({ scope: req.scope, id: req.params.id });
   return sendPdf(res, await renderSlipPdf(d), `salary-slip-${d.employeeCode}-${d.periodFrom}.pdf`);
+});
+export const receiptH = wrap(async (req, res) => {
+  if (!mongoose.Types.ObjectId.isValid(req.params.paymentId)) return fail(res, 404, 'Payment not found.');
+  const d = await buildReceiptData({ scope: req.scope, paymentId: req.params.paymentId });
+  return sendPdf(res, await renderReceiptPdf(d), `salary-receipt-${d.payment.paymentCode}.pdf`);
 });
 export const reportH = wrap(async (req, res) => {
   const type = req.params.type;
@@ -134,6 +143,11 @@ export const auditH = wrap(async (req, res) => {
 export const mySalaryH = wrap(async (req, res) => res.json({ success: true, ...(await getMySalary(req.employee)) }));
 export const myPayrollsH = wrap(async (req, res) => res.json({ success: true, payrolls: await listMyPayrolls(req.employee) }));
 export const myPaymentsH = wrap(async (req, res) => res.json({ success: true, payments: await listMyPayments(req.employee) }));
+export const myReceiptH = wrap(async (req, res) => {
+  if (!mongoose.Types.ObjectId.isValid(req.params.paymentId)) return fail(res, 404, 'Payment not found.');
+  const d = await buildReceiptData({ scope: null, paymentId: req.params.paymentId, forEmployee: req.employee._id });
+  return sendPdf(res, await renderReceiptPdf(d), `salary-receipt-${d.payment.paymentCode}.pdf`);
+});
 export const myPayrollH = wrap(async (req, res) => res.json({ success: true, payroll: await getPayrollDetail({ scope: null, id: req.params.id, forEmployee: req.employee._id }) }));
 export const mySlipH = wrap(async (req, res) => {
   const d = await buildSlipData({ scope: null, id: req.params.id, forEmployee: req.employee._id });

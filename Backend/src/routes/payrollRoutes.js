@@ -44,6 +44,8 @@ router.post('/payrolls/:id/approve', c.approveH);
 router.post('/payrolls/:id/reject', c.rejectH);
 router.post('/payrolls/:id/cancel', c.cancelH);
 router.post('/payrolls/:id/payments', c.recordPaymentH);
+router.post('/payrolls/:id/pay-now', c.payNowH);
+router.get('/payments/:paymentId/receipt', c.receiptH);
 router.get('/payrolls/:id/slip', c.slipH);
 
 router.get('/payments', c.listPaymentsH);
