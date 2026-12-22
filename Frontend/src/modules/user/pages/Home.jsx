@@ -134,7 +134,7 @@ const Home = () => {
           id: p._id || p.id || p.sku || `p_${Math.random()}`,
           _id: p._id || p.id,
           name: p.name,
-          seller: p.seller || 'Verified Seller',
+          seller: p.sellerName || p.seller || 'Verified Seller',
           price: salePrice,
           originalPrice: mrp,
           discount: discountStr || '',
@@ -319,7 +319,7 @@ const Home = () => {
       id: p._id || p.id || p.sku || `p_${Math.random()}`,
       _id: p._id || p.id,
       name: p.name,
-      seller: p.seller || 'Verified Seller',
+      seller: p.sellerName || p.seller || 'Verified Seller',
       price: salePrice,
       originalPrice: mrp,
       discount: discountStr || '',
@@ -754,7 +754,7 @@ const Home = () => {
                   <div>
                     <h4 className="text-[13px] md:text-[15px] font-bold m-0 mb-0.5 text-slate-800 whitespace-nowrap overflow-hidden text-ellipsis">{prod.name}</h4>
                     <p className="text-[11px] md:text-[13px] text-slate-400 m-0">{prod.unit}</p>
-                    <p className="text-[10px] md:text-[12px] font-medium text-slate-500 m-0 mt-0.5 truncate">by:- <span className="font-bold text-slate-700">{prod.seller || 'Fashion Hub'}</span></p>
+                    <p className="text-[10px] md:text-[12px] font-medium text-slate-500 m-0 mt-0.5 truncate">by:- <span className="font-bold text-slate-700">{prod.sellerName || prod.seller || 'Fashion Hub'}</span></p>
                   </div>
                   
                   <div className="flex flex-wrap items-baseline justify-between gap-x-1 gap-y-0.5">
@@ -911,7 +911,7 @@ const Home = () => {
                   <div>
                     <h4 className="text-[13px] md:text-[15px] font-bold m-0 mb-0.5 text-slate-800 whitespace-nowrap overflow-hidden text-ellipsis">{prod.name}</h4>
                     <p className="text-[11px] md:text-[13px] text-slate-400 m-0">{prod.unit}</p>
-                    <p className="text-[10px] md:text-[12px] font-medium text-slate-500 m-0 mt-0.5 truncate">by:- <span className="font-bold text-slate-700">{prod.seller || 'Fashion Hub'}</span></p>
+                    <p className="text-[10px] md:text-[12px] font-medium text-slate-500 m-0 mt-0.5 truncate">by:- <span className="font-bold text-slate-700">{prod.sellerName || prod.seller || 'Fashion Hub'}</span></p>
                   </div>
                   
                   <div className="flex flex-wrap items-baseline justify-between gap-x-1 gap-y-0.5">

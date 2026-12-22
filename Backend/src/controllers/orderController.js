@@ -730,6 +730,13 @@ export const placeOrder = async (req, res, next) => {
         });
       }
 
+      // The price always comes from the product itself. A product with no price set can not be bought (the app's own price is never trusted).
+      const listedPrice = chosen.matched
+        ? Number(chosen.matched.price || product.salePrice || product.price || 0)
+        : Number(product.salePrice || product.price || 0);
+      if (!(listedPrice > 0)) {
+        return res.status(400).json({ success: false, message: `"${product.name}" can not be ordered right now because its price is not set.` });
+      }
       const unitPrice = chosen.matched
         ? Number(chosen.matched.price || product.salePrice || product.price || item.price || 0)
         : Number(product.salePrice || product.price || item.price || 0);

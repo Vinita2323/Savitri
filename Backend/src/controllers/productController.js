@@ -512,6 +512,15 @@ export const getProducts = async (req, res) => {
         visibleProducts.map((p) => evaluateProductSellerEligibility(p))
       );
       visibleProducts = visibleProducts.filter((_, idx) => checks[idx]?.eligible);
+      // A product with no price set (draft-like listing) is never shown to customers
+      visibleProducts = visibleProducts.filter((p) => (Array.isArray(p.variants) && p.variants.length ? p.variants.some((v) => Number(v?.price) > 0 || Number(p.salePrice) > 0) : Number(p.salePrice) > 0));
+    }
+
+    // Show the store's CURRENT name (the seller text on a product can be an old name)
+    const sellerIdList = [...new Set(visibleProducts.map((p) => (p.sellerId ? String(p.sellerId) : '')).filter(Boolean))];
+    const sellerNameById = new Map();
+    if (sellerIdList.length) {
+      (await Seller.find({ _id: { $in: sellerIdList } }).select('businessName').lean()).forEach((s) => sellerNameById.set(String(s._id), s.businessName));
     }
 
     // Expose effective stock (variant sum) so seller/user panels never show a stale root count
@@ -519,6 +528,7 @@ export const getProducts = async (req, res) => {
       ...p,
       stock: getEffectiveStock(p),
       mainImage: isPlaceholderImage(p.mainImage) ? '' : p.mainImage,
+      sellerName: (p.sellerId && sellerNameById.get(String(p.sellerId))) || undefined,
     }));
 
     const responsePayload = {

@@ -231,7 +231,7 @@ const BestSelling = () => {
                       {product.name}
                     </h4>
                     <p className="text-[11px] md:text-xs text-slate-400 m-0 mb-0.5">{product.unit}</p>
-                    <p className="text-[10px] md:text-[11px] font-medium text-slate-500 m-0 mb-2 truncate">by:- <span className="font-bold text-slate-700">{product.seller || 'Fashion Hub'}</span></p>
+                    <p className="text-[10px] md:text-[11px] font-medium text-slate-500 m-0 mb-2 truncate">by:- <span className="font-bold text-slate-700">{product.sellerName || product.seller || 'Fashion Hub'}</span></p>
                   </div>
 
                   <div className="flex justify-between items-end mt-1 pt-2 border-t border-slate-50">
