@@ -842,6 +842,7 @@ export const reviewTask = async (req, res) => {
       if (sub) sub.status = 'Rejected';
     }
     task.reviewNotes = notes;
+    task.adminChange = { summary: decision === 'approve' ? 'Approved' : decision === 'changes' ? 'Changes requested' : 'Rejected', by: actor.name || 'Admin', at: new Date() };
     task.reviewedBy = { id: actor.id, name: actor.name, reviewedAt: new Date() };
     await task.save();
     if (sub) {

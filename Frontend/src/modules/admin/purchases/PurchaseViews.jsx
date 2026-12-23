@@ -363,7 +363,7 @@ export function StockUpdates({ version }) {
 
 // ───────────────────────── associated seller purchases (read only) ─────────────────────────
 
-const SellerPurchaseDetail = ({ id, onClose }) => {
+const SellerPurchaseDetail = ({ id, onClose, payNow = false }) => {
   const [d, setD] = useState(null);
   const [error, setError] = useState('');
   useEffect(() => { adminPurchaseService.sellerPurchase(id).then(setD).catch((e) => setError(e.message)); }, [id]);
@@ -386,6 +386,7 @@ const SellerPurchaseDetail = ({ id, onClose }) => {
             <tbody>{p.products.map((x, i) => <tr key={i}><td className="px-3 py-2 font-semibold">{x.productName}{x.variantTitle && ` (${x.variantTitle})`}</td><td className="px-3 py-2">{x.sku || '-'}</td><td className="px-3 py-2 text-right">{x.quantity}</td><td className="px-3 py-2 text-right">{fmtMoney(x.unitPricePaise)}</td><td className="px-3 py-2 text-right font-semibold">{fmtMoney(x.amountPaise)}</td></tr>)}</tbody></table>
           <p className="m-0 text-right font-extrabold" data-testid="sp-total">Total {fmtMoney(p.totalAmountPaise)}</p>
           {p.stockUpdated && <p className="m-0 text-xs text-slate-500">Seller stock: {p.previousStock} to {p.newStock}</p>}
+          {p.status === 'RECORDED' && <PurchaseManageBar kind="seller" id={p.id} payOnly autoOpen={payNow ? 'pay' : ''} onChanged={() => adminPurchaseService.sellerPurchase(id).then(setD).catch(() => {})} />}
           {p.notes && <p className="m-0 text-sm text-slate-600">Notes: {p.notes}</p>}
           {p.status === 'CANCELLED' && <Notice type="warning">Cancelled by the seller. {p.cancelReason}</Notice>}
           {p.invoices?.length || p.invoice ? (
@@ -404,13 +405,15 @@ export function SellerPurchases({ showSummary = false }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [open, setOpen] = useState(null);
+  const [payNow, setPayNow] = useState(false);
+  const [tick, setTick] = useState(0); // bumped when the detail closes so a payment shows in the list
   const search = useDebounced(f.search);
   useEffect(() => { adminPurchaseService.sellers().then((r) => setSellers(r.sellers)).catch(() => {}); }, []);
-  useEffect(() => { setError(''); adminPurchaseService.sellerPurchases({ ...f, search, page, limit: 20 }).then(setData).catch((e) => setError(e.message)); }, [f.sellerId, f.paymentStatus, f.status, f.purchaseHeadId, f.purchaseSubHeadId, f.from, f.to, search, page]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setError(''); adminPurchaseService.sellerPurchases({ ...f, search, page, limit: 20 }).then(setData).catch((e) => setError(e.message)); }, [f.sellerId, f.paymentStatus, f.status, f.purchaseHeadId, f.purchaseSubHeadId, f.from, f.to, search, page, tick]); // eslint-disable-line react-hooks/exhaustive-deps
   const set = (p) => { setF({ ...f, ...p }); setPage(1); };
   return (
     <div className="space-y-4" data-testid="sellers">
-      <Notice type="info"><span className="inline-flex items-center gap-1.5"><Lock size={13} /> Purchases made by your associated sellers. This is a read-only view: you can look at them but not edit, cancel or delete them.</span></Notice>
+      <Notice type="info"><span className="inline-flex items-center gap-1.5"><Lock size={13} /> Purchases made by your associated sellers. This view lets you look at them and record payments (if you have been given that access). You cannot edit, cancel or delete them.</span></Notice>
       <Card>
         <div className="flex flex-wrap items-end gap-3">
           <label className="text-xs font-semibold text-slate-500 flex-1 min-w-[180px]">Search<input data-testid="sp-search" className={`${inputCls} mt-1`} placeholder="Seller name or purchase ID" value={f.search} onChange={(e) => set({ search: e.target.value })} /></label>
@@ -431,7 +434,7 @@ export function SellerPurchases({ showSummary = false }) {
           <label className="text-xs font-semibold text-slate-500">From<input data-testid="sp-from" type="date" className={`${inputCls} mt-1`} value={f.from} onChange={(e) => set({ from: e.target.value })} /></label>
           <label className="text-xs font-semibold text-slate-500">To<input data-testid="sp-to" type="date" className={`${inputCls} mt-1`} value={f.to} onChange={(e) => set({ to: e.target.value })} /></label>
         </div>
-        <p className="m-0 mt-2 text-[11px] text-slate-400">Sellers do not enter a payment status when they record a purchase, so it shows as "Not recorded".</p>
+        <p className="m-0 mt-2 text-[11px] text-slate-400">Sellers record what they bought. A purchase starts as Unpaid, and you can record the payment from "Pay" once it is paid.</p>
       </Card>
       <SellerWiseSummary
         defaultOpen={showSummary}
@@ -461,7 +464,7 @@ export function SellerPurchases({ showSummary = false }) {
                       <td className="px-3 py-3">{p.productName}</td><td className="px-3 py-3">{p.sku || '-'}</td><td className="px-3 py-3">{p.supplierName}</td>
                       <td className="px-3 py-3 whitespace-nowrap">{fmtDate(p.purchaseDate)}</td><td className="px-3 py-3 text-right">{p.quantity}</td><td className="px-3 py-3 text-right font-semibold">{fmtMoney(p.amountPaise)}</td>
                       <td className="px-3 py-3"><PayChip status={p.paymentStatus} /></td><td className="px-3 py-3"><StatusChip status={p.status} /></td>
-                      <td className="px-3 py-3 text-right"><button type="button" data-testid="sp-open" className={btnGhost} onClick={() => setOpen(p.id)}>View</button></td>
+                      <td className="px-3 py-3 text-right"><button type="button" data-testid="sp-open" className={btnGhost} onClick={() => { setPayNow(false); setOpen(p.id); }}>View</button>{p.status === 'RECORDED' && p.paymentStatus !== 'PAID' && <button type="button" data-perm="purchases.manage" data-testid="sp-pay" className="ml-2 cursor-pointer rounded-lg border-0 bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white" onClick={() => { setPayNow(true); setOpen(p.id); }}>Pay</button>}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -471,7 +474,7 @@ export function SellerPurchases({ showSummary = false }) {
           <Pager page={data.page} pages={data.pages} onPage={setPage} />
         </>
       )}
-      {open && <SellerPurchaseDetail id={open} onClose={() => setOpen(null)} />}
+      {open && <SellerPurchaseDetail id={open} payNow={payNow} onClose={() => { setOpen(null); setPayNow(false); setTick((n) => n + 1); }} />}
     </div>
   );
 }

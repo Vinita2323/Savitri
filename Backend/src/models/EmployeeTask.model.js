@@ -138,6 +138,12 @@ const employeeTaskSchema = new mongoose.Schema(
       type: String,
       default: '',
     },
+    // The latest change an admin made to this task (shown to the employee on their task list)
+    adminChange: {
+      summary: { type: String, default: '' },
+      by: { type: String, default: '' },
+      at: { type: Date, default: null },
+    },
     reviewedBy: {
       id: { type: mongoose.Schema.Types.ObjectId, default: null },
       name: { type: String, default: '' },

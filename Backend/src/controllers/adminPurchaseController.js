@@ -17,6 +17,8 @@ import { emitToRoom } from '../socket/socket.js';
 import { toPaise, ratio, MoneyError } from '../utils/payrollMoney.js';
 import { istStart, istEnd, isValidDay, rollUp, PERIODS } from '../utils/reportPeriods.js';
 import { buildSupplierBook, SUPPLIER_BOOK_SCAN } from '../utils/supplierBook.js';
+import Vendor from '../models/Vendor.model.js';
+import { vendorFilter, nameKey } from './vendorController.js';
 import { BILL_TYPES_TEXT, MAX_BILL_FILES, billsOf, shortName, sniffBill } from '../utils/billFiles.js';
 
 /**
@@ -530,7 +532,16 @@ export const listMySuppliers = async (req, res) => {
       .sort({ purchaseDate: -1, createdAt: -1 }).limit(SUPPLIER_BOOK_SCAN)
       .select('supplierName supplierPhone supplierEmail supplierAddress purchaseDate createdAt').lean();
     const suppliers = buildSupplierBook(rows).map((s) => ({ name: s.name, phone: s.supplierPhone, email: s.supplierEmail, address: s.supplierAddress, lastPurchaseAt: s.lastPurchaseAt, purchases: s.purchases }));
-    return res.json({ success: true, suppliers });
+    // vendors saved on the Vendors page come first and fill in their saved details
+    const vendors = await Vendor.find({ status: 'ACTIVE', ...vendorFilter(req) }).sort({ isImportant: -1, name: 1 }).limit(500).lean();
+    const byKey = new Map(suppliers.map((s) => [nameKey(s.name), s]));
+    for (const v of vendors) {
+      const old = byKey.get(v.nameKey);
+      const merged = { name: v.name, phone: v.phone || old?.phone || '', email: v.email || old?.email || '', address: [v.address, v.city].filter(Boolean).join(', ') || old?.address || '', lastPurchaseAt: old?.lastPurchaseAt || null, purchases: old?.purchases || 0, vendor: true, important: v.isImportant };
+      byKey.set(v.nameKey, merged);
+    }
+    const out = [...byKey.values()].sort((a, b) => Number(Boolean(b.vendor)) - Number(Boolean(a.vendor)));
+    return res.json({ success: true, suppliers: out });
   } catch (err) {
     console.error('[AdminPurchase] suppliers', err);
     return fail(res, 500, 'Could not load your suppliers.');
@@ -707,9 +718,10 @@ const associatedFilter = async (req) => {
   if (q.purchaseSubHeadId && isId(q.purchaseSubHeadId)) f.purchaseSubHead = new mongoose.Types.ObjectId(String(q.purchaseSubHeadId));
   const from = day(q.from); const to = day(q.to, true);
   if (from || to) f.purchaseDate = { ...(from ? { $gte: from } : {}), ...(to ? { $lte: to } : {}) };
-  // sellers record no payment status: every seller purchase counts as "NOT_RECORDED"
+  // payment status: seller purchases start unpaid; an admin records the payments
   const ps = String(q.paymentStatus || '').toUpperCase();
-  if (ps && ps !== 'ALL' && ps !== 'NOT_RECORDED') f.sellerId = { $in: [] };
+  if (ps === 'UNPAID') f.paymentStatus = { $in: ['UNPAID', null] };
+  else if (ps === 'PAID' || ps === 'PARTIAL') f.paymentStatus = ps;
   const s = String(q.search || '').trim().slice(0, 80);
   if (s) {
     const rx = new RegExp(esc(s), 'i');
@@ -749,7 +761,7 @@ export const listAssociatedSellerPurchases = async (req, res) => {
         return {
           id: String(r._id), purchaseId: r.purchaseId, sellerId: String(r.sellerId), sellerName: s ? s.ownerName || s.businessName : '', storeName: s?.businessName || '', productName: r.productName, sku: r.sku, supplierName: r.supplierName,
           purchaseHead: r.purchaseHead ? String(r.purchaseHead) : '', purchaseHeadName: r.purchaseHeadName || '', purchaseSubHead: r.purchaseSubHead ? String(r.purchaseSubHead) : '', purchaseSubHeadName: r.purchaseSubHeadName || '',
-          purchaseDate: r.purchaseDate, quantity: r.quantity, amountPaise: rupeesToPaise(r.totalAmount), paymentStatus: 'NOT_RECORDED', status: r.status, hasInvoice: Boolean(r.invoiceFile?.url),
+          purchaseDate: r.purchaseDate, quantity: r.quantity, amountPaise: rupeesToPaise(r.totalAmount), paymentStatus: r.paymentStatus || 'UNPAID', paidPaise: r.paidPaise || 0, balancePaise: Math.max(0, rupeesToPaise(r.totalAmount) - (r.paidPaise || 0)), status: r.status, hasInvoice: Boolean(r.invoiceFile?.url),
         };
       }),
     });
@@ -771,7 +783,7 @@ export const getAssociatedSellerPurchase = async (req, res) => {
       purchase: {
         id: String(r._id), purchaseId: r.purchaseId, seller: s ? sellerShape(s) : { id: String(r.sellerId) }, supplierName: r.supplierName, supplierPhone: r.supplierPhone, invoiceNumber: r.invoiceNumber, notes: r.notes, purchaseDate: r.purchaseDate, status: r.status, cancelReason: r.cancelReason,
         purchaseHead: r.purchaseHead ? String(r.purchaseHead) : '', purchaseHeadName: r.purchaseHeadName || '', purchaseSubHead: r.purchaseSubHead ? String(r.purchaseSubHead) : '', purchaseSubHeadName: r.purchaseSubHeadName || '',
-        paymentStatus: 'NOT_RECORDED', stockUpdated: r.stockUpdated, previousStock: r.previousStock, newStock: r.newStock,
+        paymentStatus: r.paymentStatus || 'UNPAID', paidPaise: r.paidPaise || 0, balancePaise: Math.max(0, rupeesToPaise(r.totalAmount) - (r.paidPaise || 0)), stockUpdated: r.stockUpdated, previousStock: r.previousStock, newStock: r.newStock,
         products: [{ productName: r.productName, sku: r.sku, variantTitle: r.variantTitle, unit: r.unit, quantity: r.quantity, unitPricePaise: rupeesToPaise(r.unitPrice), amountPaise: rupeesToPaise(r.totalAmount) }],
         totalAmountPaise: rupeesToPaise(r.totalAmount), invoice: r.invoiceFile?.url ? { url: r.invoiceFile.url, name: r.invoiceFile.name, mime: r.invoiceFile.mime, size: r.invoiceFile.size } : null,
         invoices: billsOf(r, 'url').map((x) => ({ url: x.url, name: x.name, mime: x.mime, size: x.size })),

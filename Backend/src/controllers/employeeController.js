@@ -795,6 +795,7 @@ export const updateTaskStatus = async (req, res) => {
 
     const previous = task.status;
     task.status = status;
+    if (previous !== status) task.adminChange = { summary: `Status changed to "${status}"`, by: actorFromReq(req).name || 'Admin', at: new Date() };
     if (progressPercent !== undefined) {
       task.progressPercent = Math.min(100, Math.max(0, Number(progressPercent) || 0));
     }
@@ -824,6 +825,12 @@ export const updateTask = async (req, res) => {
     const task = await EmployeeTask.findById(req.params.id);
     if (!task || !inBrand(req, task)) return res.status(404).json({ success: false, message: 'Task not found.' });
     const b = req.body || {};
+    const changes = [];
+    if (b.title !== undefined && String(b.title).trim() && String(b.title).trim() !== task.title) changes.push('title');
+    if (b.description !== undefined && String(b.description) !== (task.description || '')) changes.push('description');
+    if (['Low', 'Medium', 'High', 'Urgent'].includes(b.priority) && b.priority !== task.priority) changes.push(`priority set to ${b.priority}`);
+    if (b.dueDate) { const nd = parseTaskDate(b.dueDate, { endOfDay: true }); if (!Number.isNaN(nd.getTime()) && (!task.dueDate || nd.getTime() !== new Date(task.dueDate).getTime())) changes.push(`deadline moved to ${nd.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })}`); }
+    if (changes.length) task.adminChange = { summary: `Admin updated: ${changes.join(', ')}`, by: actorFromReq(req).name || 'Admin', at: new Date() };
     if (b.title !== undefined) task.title = String(b.title).trim().slice(0, 200) || task.title;
     if (b.description !== undefined) task.description = String(b.description).slice(0, 5000);
     if (b.category !== undefined) task.category = b.category;
@@ -845,6 +852,10 @@ export const updateTask = async (req, res) => {
       await Promise.all(emps.filter((e) => !had.has(String(e._id))).map((e) => notifyEmployee(e, { type: 'task_assigned', title: `New task: ${task.title}`, link: `/employee/tasks/${task._id}` })));
     } else {
       await task.save();
+    }
+    if (changes.length) {
+      const emps = await Employee.find({ _id: { $in: task.assignedEmployees.map((a) => a.employee) } }).select('_id brandId').lean();
+      await Promise.all(emps.map((e) => notifyEmployee(e, { type: 'task_updated', title: `Task updated: ${task.title}`, message: task.adminChange.summary, link: `/employee/tasks/${task._id}` })));
     }
     await logActivity({ action: 'task_updated', actor: actorFromReq(req), brandId: task.brandId, entity: 'EmployeeTask', entityId: task._id });
     return res.status(200).json({ success: true, task });

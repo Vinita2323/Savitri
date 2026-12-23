@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { SuperAdminHeader } from '../components/SuperAdminHeader';
+import { LineMonths, Empty, inr } from '../components/dashboard/DashCharts';
+import { DashboardOverview } from '../components/dashboard/DashboardOverview';
 import { superAdminService } from '../../../services/superAdminService';
 import {
   DollarSign,
@@ -15,6 +17,7 @@ import {
   Percent,
   Wallet,
   Building2,
+  Landmark,
   Calendar,
   Layers,
   ArrowRight,
@@ -26,10 +29,13 @@ import { useSuperAdmin } from '../context/SuperAdminContext';
 
 export const SuperAdminDashboard = () => {
   const navigate = useNavigate();
-  const { selectedBrandId, selectedBrand } = useSuperAdmin();
+  const { selectedBrandId, selectedBrand, superAdmin } = useSuperAdmin();
+  const hour = new Date().getHours();
+  const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [data, setData] = useState(null);
+  const [overview, setOverview] = useState(null);
   const [error, setError] = useState(null);
 
   const fetchData = useCallback(async (isManual = false) => {
@@ -37,14 +43,18 @@ export const SuperAdminDashboard = () => {
     else {
       setLoading(true);
       setData(null); // Prevent previous brand's data from flashing
+      setOverview(null);
     }
     setError(null);
 
     try {
-      const res = await superAdminService.getDashboardMetrics({ brandId: selectedBrandId });
-      if (res.success) {
-        setData(res);
-      }
+      const [res, ov] = await Promise.allSettled([
+        superAdminService.getDashboardMetrics({ brandId: selectedBrandId }),
+        superAdminService.getDashboardOverview({ brandId: selectedBrandId }),
+      ]);
+      if (res.status === 'fulfilled' && res.value.success) setData(res.value);
+      if (ov.status === 'fulfilled' && ov.value.success) setOverview(ov.value);
+      if (res.status === 'rejected' && ov.status === 'rejected') throw res.reason;
     } catch (err) {
       console.error('Super Admin Metrics Error:', err);
       setError(err.response?.data?.message || err.message || 'Failed to load financial metrics');
@@ -62,16 +72,32 @@ export const SuperAdminDashboard = () => {
   const monthlyChartData = data?.monthlyChartData || [];
   const recentLedger = data?.recentLedger || [];
 
+  const rs = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const financeCards = [
+    { label: 'Platform commission', value: rs(metrics.totalPlatformCommission), hint: 'Net platform realized revenue', Icon: Percent, bg: 'bg-emerald-50 border-emerald-200', icon: 'bg-emerald-200/70 text-emerald-800', to: '/super-admin/transactions' },
+    { label: 'Seller earnings', value: rs(metrics.totalSellerEarnings), hint: 'Cumulative seller share', Icon: Store, bg: 'bg-blue-50 border-blue-200', icon: 'bg-blue-200/70 text-blue-800', to: '/super-admin/payouts/sellers' },
+    { label: 'Captain earnings', value: rs(metrics.totalCaptainEarnings), hint: 'Delivery & transport fees', Icon: Truck, bg: 'bg-amber-50 border-amber-200', icon: 'bg-amber-200/70 text-amber-800', to: '/super-admin/payouts/captains' },
+    { label: 'Outstanding liabilities', value: rs(metrics.totalOutstandingLiabilities), hint: 'Held in seller & captain wallets', Icon: Wallet, bg: 'bg-orange-50 border-orange-200', icon: 'bg-orange-200/70 text-orange-800', to: '/super-admin/cash-bank' },
+    { label: 'Pending seller payouts', value: rs(metrics.totalPendingSellerPayouts), hint: `${metrics.pendingSellerPayoutsCount || 0} requests awaiting review`, Icon: Clock, bg: 'bg-purple-50 border-purple-200', icon: 'bg-purple-200/70 text-purple-800', to: '/super-admin/payouts/sellers' },
+    { label: 'Pending captain payouts', value: rs(metrics.totalPendingCaptainPayouts), hint: `${metrics.pendingCaptainPayoutsCount || 0} requests awaiting review`, Icon: Clock, bg: 'bg-indigo-50 border-indigo-200', icon: 'bg-indigo-200/70 text-indigo-800', to: '/super-admin/payouts/captains' },
+    { label: 'Completed payouts', value: rs(metrics.totalCompletedPayouts), hint: `${metrics.totalCompletedPayoutsCount || 0} successfully settled`, Icon: CheckCircle, bg: 'bg-teal-50 border-teal-200', icon: 'bg-teal-200/70 text-teal-800', to: '/super-admin/payouts/sellers' },
+    { label: 'Pending settlements', value: rs(metrics.totalPendingSettlements), hint: `${metrics.pendingSettlementsCount || 0} orders in delivery transit`, Icon: Layers, bg: 'bg-yellow-50 border-yellow-200', icon: 'bg-yellow-200/70 text-yellow-800', to: '/super-admin/seller-settlements' },
+    { label: "Today's transactions", value: rs(metrics.todayTransactionsVolume), hint: `${metrics.todayTransactionsCount || 0} orders processed today`, Icon: Calendar, bg: 'bg-sky-50 border-sky-200', icon: 'bg-sky-200/70 text-sky-800', to: '/super-admin/transactions' },
+    { label: "Today's payouts settled", value: rs(metrics.todayPayoutsAmount), hint: `${metrics.todayPayoutsCount || 0} payouts completed today`, Icon: CheckCircle, bg: 'bg-lime-50 border-lime-200', icon: 'bg-lime-200/70 text-lime-800', to: '/super-admin/payouts/sellers' },
+    { label: 'Total refunds', value: rs(metrics.totalRefundsAmount), hint: `${metrics.totalRefundsCount || 0} completed refund requests`, Icon: RotateCcw, bg: 'bg-rose-50 border-rose-200', icon: 'bg-rose-200/70 text-rose-800', to: '/super-admin/refunds' },
+    { label: 'Liability split', value: rs(metrics.sellerOutstandingLiability), hint: `Sellers · Captains ${rs(metrics.captainOutstandingLiability)}`, Icon: Building2, bg: 'bg-cyan-50 border-cyan-200', icon: 'bg-cyan-200/70 text-cyan-800', to: '/super-admin/cash-bank' },
+  ];
+
   const maxChartVolume = Math.max(
     ...(monthlyChartData.map((d) => Number(d.volume) || 0)),
     1
   );
 
   return (
-    <div className="flex min-h-full w-full min-w-0 flex-1 flex-col bg-[#f8fafc] font-sans text-slate-800">
+    <div className="flex min-h-full w-full min-w-0 flex-1 flex-col bg-gradient-to-b from-[#eef4ff] via-[#f6f9ff] to-[#f8fafc] font-sans text-slate-800">
       <SuperAdminHeader
-        title="Financial Dashboard"
-        subtitle="Single-authority platform treasury, settlements, and liability governance"
+        title="Dashboard"
+        subtitle="Sales, people, stock, purchases and finance at a glance"
         onRefresh={() => fetchData(true)}
         refreshing={refreshing}
       />
@@ -89,254 +115,74 @@ export const SuperAdminDashboard = () => {
           </div>
         )}
 
-        {/* 1. Hero Treasury Banner */}
-        <div className="bg-gradient-to-r from-[#1A2E0A] via-[#003837] to-[#043d3a] rounded-lg p-6 sm:p-7 shadow-md relative overflow-hidden flex flex-col md:flex-row items-start md:items-center justify-between gap-6 text-white border border-[#355A1C]">
-          <div className="relative z-10 min-w-0 flex-1 space-y-2">
-            <span className="text-[10.5px] font-mono font-extrabold tracking-widest uppercase bg-[#79B433] text-white px-3 py-1 rounded-full shadow-xs">
-              CENTRAL TREASURY OVERVIEW
-            </span>
-            <h2 className="text-2xl sm:text-3xl font-black text-white tracking-tight m-0">
-              Platform Gross Revenue: ₹{Number(metrics.totalPlatformRevenue || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-            </h2>
-            <p className="text-xs sm:text-sm text-teal-100/90 font-medium m-0 leading-relaxed">
-              Recorded across {metrics.totalCustomerTransactions || 0} customer orders. Total platform commission realized:{' '}
-              <span className="text-emerald-300 font-extrabold">₹{Number(metrics.totalPlatformCommission || 0).toFixed(2)}</span>.
-            </p>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="m-0 text-2xl font-extrabold text-slate-900">{greeting}{superAdmin?.name ? `, ${superAdmin.name.split(' ')[0]}` : ''}!</h2>
+            <p className="m-0 text-[13.5px] text-slate-500">Here is what is happening across {selectedBrand?.name || 'all brands'} today.</p>
           </div>
+          <span className="inline-flex items-center gap-2 rounded-xl border border-white bg-white/90 px-3.5 py-2 text-[13px] font-semibold text-slate-700 shadow-[0_2px_14px_rgba(30,64,120,0.07)]"><Calendar size={15} className="text-blue-600" />{new Date().toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}</span>
+        </div>
+        {overview && <DashboardOverview overview={overview} metrics={metrics} ledger={recentLedger} brandName={selectedBrand?.name} />}
+        <h2 className="m-0 pt-4 text-lg font-extrabold text-slate-900">Finance details</h2>
 
-          <div className="flex flex-wrap gap-3 relative z-10">
-            <button
-              onClick={() => navigate('/super-admin/payouts/sellers')}
-              className="px-4 py-2.5 bg-[#79B433] hover:bg-[#ea4e00] text-white font-extrabold text-xs rounded-xl border-none cursor-pointer flex items-center gap-2 shadow-md transition-all active:scale-95"
-            >
-              <ArrowUpRight size={16} />
-              <span>Seller Payouts</span>
-            </button>
+        {/* 1. Treasury banner */}
+        <div className="rounded-xl bg-gradient-to-r from-sky-100 via-indigo-100 to-violet-100 border border-white shadow-[0_2px_10px_rgba(30,64,120,0.08)] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0 flex items-center gap-3">
+            <span className="w-10 h-10 shrink-0 rounded-xl bg-white/80 text-indigo-600 flex items-center justify-center"><Landmark size={19} /></span>
+            <div className="min-w-0">
+              <p className="m-0 text-[11px] font-bold uppercase tracking-wide text-indigo-700">Central treasury</p>
+              <h2 className="m-0 text-[19px] leading-tight font-extrabold text-slate-900 truncate">
+                Platform gross revenue: {inr(metrics.totalPlatformRevenue)}
+              </h2>
+              <p className="m-0 text-[12px] text-slate-600">
+                {metrics.totalCustomerTransactions || 0} customer orders · commission realized <b className="text-emerald-700">{inr(metrics.totalPlatformCommission)}</b>
+              </p>
+            </div>
           </div>
+          <button
+            onClick={() => navigate('/super-admin/payouts/sellers')}
+            className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-lg border-none cursor-pointer flex items-center gap-1.5 shadow-sm transition active:scale-95"
+          >
+            <ArrowUpRight size={15} />
+            <span>Seller payouts</span>
+          </button>
         </div>
 
         {/* 2. Key Metrics Grid (12 Primary Cards) */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {/* Card 1: Platform Commission */}
-          <div className="bg-white border border-slate-200/80 hover:border-emerald-500/50 p-4.5 rounded-md shadow-xs hover:shadow-sm transition-all space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-extrabold text-slate-500 uppercase tracking-wider">Platform Commission</span>
-              <div className="p-2 rounded-md bg-emerald-50 text-emerald-700">
-                <Percent size={18} />
-              </div>
-            </div>
-            <p className="text-2xl font-black text-slate-900 m-0">
-              ₹{Number(metrics.totalPlatformCommission || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-            </p>
-            <p className="text-[11px] text-emerald-700 font-semibold m-0">Net platform realized revenue</p>
-          </div>
-
-          {/* Card 2: Total Seller Earnings */}
-          <div className="bg-white border border-slate-200/80 hover:border-blue-500/50 p-4.5 rounded-md shadow-xs hover:shadow-sm transition-all space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-extrabold text-slate-500 uppercase tracking-wider">Total Seller Earnings</span>
-              <div className="p-2 rounded-md bg-blue-50 text-blue-700">
-                <Store size={18} />
-              </div>
-            </div>
-            <p className="text-2xl font-black text-slate-900 m-0">
-              ₹{Number(metrics.totalSellerEarnings || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-            </p>
-            <p className="text-[11px] text-slate-500 font-medium m-0">Cumulative seller share</p>
-          </div>
-
-          {/* Card 3: Total Captain Earnings */}
-          <div className="bg-white border border-slate-200/80 hover:border-amber-500/50 p-4.5 rounded-md shadow-xs hover:shadow-sm transition-all space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-extrabold text-slate-500 uppercase tracking-wider">Total Captain Earnings</span>
-              <div className="p-2 rounded-md bg-amber-50 text-amber-700">
-                <Truck size={18} />
-              </div>
-            </div>
-            <p className="text-2xl font-black text-slate-900 m-0">
-              ₹{Number(metrics.totalCaptainEarnings || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-            </p>
-            <p className="text-[11px] text-slate-500 font-medium m-0">Delivery & transport fees</p>
-          </div>
-
-          {/* Card 4: Outstanding Liabilities */}
-          <div className="bg-white border border-amber-200 hover:border-amber-400 p-4.5 rounded-md shadow-xs hover:shadow-sm transition-all space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-extrabold text-slate-500 uppercase tracking-wider">Outstanding Liabilities</span>
-              <div className="p-2 rounded-md bg-amber-50 text-amber-700">
-                <Wallet size={18} />
-              </div>
-            </div>
-            <p className="text-2xl font-black text-amber-700 m-0">
-              ₹{Number(metrics.totalOutstandingLiabilities || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-            </p>
-            <p className="text-[11px] text-slate-500 font-medium m-0">Held in seller & captain wallets</p>
-          </div>
-
-          {/* Card 5: Pending Seller Payouts */}
-          <div className="bg-white border border-slate-200/80 hover:border-purple-500/50 p-4.5 rounded-md shadow-xs hover:shadow-sm transition-all space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-extrabold text-slate-500 uppercase tracking-wider">Pending Seller Payouts</span>
-              <div className="p-2 rounded-md bg-purple-50 text-purple-700">
-                <Clock size={18} />
-              </div>
-            </div>
-            <p className="text-2xl font-black text-purple-800 m-0">
-              ₹{Number(metrics.totalPendingSellerPayouts || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-            </p>
-            <p className="text-[11px] text-purple-700 font-semibold m-0">
-              {metrics.pendingSellerPayoutsCount || 0} requests awaiting review
-            </p>
-          </div>
-
-          {/* Card 6: Pending Captain Payouts */}
-          <div className="bg-white border border-slate-200/80 hover:border-indigo-500/50 p-4.5 rounded-md shadow-xs hover:shadow-sm transition-all space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-extrabold text-slate-500 uppercase tracking-wider">Pending Captain Payouts</span>
-              <div className="p-2 rounded-md bg-indigo-50 text-indigo-700">
-                <Clock size={18} />
-              </div>
-            </div>
-            <p className="text-2xl font-black text-indigo-800 m-0">
-              ₹{Number(metrics.totalPendingCaptainPayouts || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-            </p>
-            <p className="text-[11px] text-indigo-700 font-semibold m-0">
-              {metrics.pendingCaptainPayoutsCount || 0} requests awaiting review
-            </p>
-          </div>
-
-          {/* Card 7: Completed Payouts */}
-          <div className="bg-white border border-slate-200/80 hover:border-emerald-500/50 p-4.5 rounded-md shadow-xs hover:shadow-sm transition-all space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-extrabold text-slate-500 uppercase tracking-wider">Completed Payouts</span>
-              <div className="p-2 rounded-md bg-emerald-50 text-emerald-700">
-                <CheckCircle size={18} />
-              </div>
-            </div>
-            <p className="text-2xl font-black text-emerald-700 m-0">
-              ₹{Number(metrics.totalCompletedPayouts || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-            </p>
-            <p className="text-[11px] text-slate-500 font-medium m-0">
-              {metrics.totalCompletedPayoutsCount || 0} successfully settled
-            </p>
-          </div>
-
-          {/* Card 8: Pending Settlements */}
-          <div className="bg-white border border-slate-200/80 hover:border-amber-500/50 p-4.5 rounded-md shadow-xs hover:shadow-sm transition-all space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-extrabold text-slate-500 uppercase tracking-wider">Pending Settlements</span>
-              <div className="p-2 rounded-md bg-amber-50 text-amber-700">
-                <Layers size={18} />
-              </div>
-            </div>
-            <p className="text-2xl font-black text-slate-900 m-0">
-              ₹{Number(metrics.totalPendingSettlements || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-            </p>
-            <p className="text-[11px] text-slate-500 font-medium m-0">
-              {metrics.pendingSettlementsCount || 0} orders in delivery transit
-            </p>
-          </div>
-
-          {/* Card 9: Today's Transactions Volume */}
-          <div className="bg-white border border-slate-200/80 hover:border-emerald-500/50 p-4.5 rounded-md shadow-xs hover:shadow-sm transition-all space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-extrabold text-slate-500 uppercase tracking-wider">Today's Transactions</span>
-              <div className="p-2 rounded-md bg-emerald-50 text-emerald-700">
-                <Calendar size={18} />
-              </div>
-            </div>
-            <p className="text-2xl font-black text-slate-900 m-0">
-              ₹{Number(metrics.todayTransactionsVolume || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-            </p>
-            <p className="text-[11px] text-slate-500 font-medium m-0">
-              {metrics.todayTransactionsCount || 0} orders processed today
-            </p>
-          </div>
-
-          {/* Card 10: Today's Payouts Settled */}
-          <div className="bg-white border border-slate-200/80 hover:border-blue-500/50 p-4.5 rounded-md shadow-xs hover:shadow-sm transition-all space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-extrabold text-slate-500 uppercase tracking-wider">Today's Payouts Settled</span>
-              <div className="p-2 rounded-md bg-blue-50 text-blue-700">
-                <CheckCircle size={18} />
-              </div>
-            </div>
-            <p className="text-2xl font-black text-slate-900 m-0">
-              ₹{Number(metrics.todayPayoutsAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-            </p>
-            <p className="text-[11px] text-slate-500 font-medium m-0">
-              {metrics.todayPayoutsCount || 0} payouts completed today
-            </p>
-          </div>
-
-          {/* Card 11: Total Refunds */}
-          <div className="bg-white border border-rose-200 hover:border-rose-400 p-4.5 rounded-md shadow-xs hover:shadow-sm transition-all space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-extrabold text-slate-500 uppercase tracking-wider">Total Refunds</span>
-              <div className="p-2 rounded-md bg-rose-50 text-rose-700">
-                <RotateCcw size={18} />
-              </div>
-            </div>
-            <p className="text-2xl font-black text-rose-700 m-0">
-              ₹{Number(metrics.totalRefundsAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-            </p>
-            <p className="text-[11px] text-slate-500 font-medium m-0">
-              {metrics.totalRefundsCount || 0} completed refund requests
-            </p>
-          </div>
-
-          {/* Card 12: Seller vs Captain Liabilities */}
-          <div className="bg-white border border-slate-200/80 hover:border-teal-500/50 p-4.5 rounded-md shadow-xs hover:shadow-sm transition-all space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-extrabold text-slate-500 uppercase tracking-wider">Liability Distribution</span>
-              <div className="p-2 rounded-md bg-teal-50 text-[#1A2E0A]">
-                <Building2 size={18} />
-              </div>
-            </div>
-            <div className="flex items-baseline justify-between text-xs pt-1">
-              <span className="text-slate-500 font-bold">Sellers:</span>
-              <span className="font-extrabold text-slate-900">₹{Number(metrics.sellerOutstandingLiability || 0).toFixed(2)}</span>
-            </div>
-            <div className="flex items-baseline justify-between text-xs">
-              <span className="text-slate-500 font-bold">Captains:</span>
-              <span className="font-extrabold text-slate-900">₹{Number(metrics.captainOutstandingLiability || 0).toFixed(2)}</span>
-            </div>
-          </div>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+          {financeCards.map((c) => (
+            <button
+              key={c.label}
+              type="button"
+              onClick={() => navigate(c.to)}
+              className={`text-left rounded-xl border px-3 py-2.5 flex items-center gap-3 min-w-0 cursor-pointer shadow-xs hover:shadow-md hover:-translate-y-px transition ${c.bg}`}
+            >
+              <span className={`w-9 h-9 shrink-0 rounded-lg flex items-center justify-center ${c.icon}`}><c.Icon size={17} /></span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[11px] font-bold uppercase tracking-wide text-slate-600 truncate">{c.label}</span>
+                <span className="block text-[18px] leading-tight font-extrabold text-slate-900 truncate">{c.value}</span>
+                <span className="block text-[11px] text-slate-600 truncate">{c.hint}</span>
+              </span>
+              <ArrowRight size={14} className="text-slate-400 shrink-0" />
+            </button>
+          ))}
         </div>
 
         {/* 3. Monthly Volume Visual & Liabilities Split */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Monthly Transaction Volume Chart */}
-          <div className="lg:col-span-2 bg-white border border-slate-200/80 rounded-lg p-6 shadow-xs space-y-4">
-            <div className="flex items-center justify-between">
+          <div className="lg:col-span-2 bg-white border border-white rounded-2xl p-5 shadow-[0_2px_14px_rgba(30,64,120,0.07)]">
+            <div className="flex items-start justify-between gap-3 mb-2">
               <div>
-                <h3 className="text-base font-black text-[#1A2E0A] m-0">Monthly Transaction Volume</h3>
-                <p className="text-xs text-slate-500 m-0">Gross order volume processed by platform (past 6 months)</p>
+                <h3 className="text-[15px] font-extrabold text-slate-900 m-0">Monthly transaction volume</h3>
+                <p className="text-[12.5px] text-slate-500 m-0 mt-0.5">Order value processed by the platform, last 6 months</p>
               </div>
-              <span className="text-xs font-mono font-bold text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-200">
-                Audited
-              </span>
+              <div className="text-right shrink-0">
+                <p className="m-0 text-[11.5px] text-slate-500">6-month total</p>
+                <p className="m-0 text-[18px] font-extrabold text-slate-900">{inr(monthlyChartData.reduce((t, d) => t + (Number(d.volume) || 0), 0))}</p>
+              </div>
             </div>
-
-            <div className="h-48 flex items-end justify-between gap-3 pt-6 px-2">
-              {monthlyChartData.map((item, idx) => {
-                const heightPct = Math.max(8, Math.round((item.volume / maxChartVolume) * 100));
-                return (
-                  <div key={idx} className="flex-1 flex flex-col items-center gap-2 group h-full justify-end">
-                    <div className="text-[11px] font-bold text-[#F7941D] opacity-0 group-hover:opacity-100 transition-opacity font-mono">
-                      ₹{Number(item.volume).toFixed(0)}
-                    </div>
-                    <div
-                      style={{ height: `${heightPct}%` }}
-                      className="w-full bg-gradient-to-t from-[#1A2E0A] to-[#79B433] rounded-xl transition-all duration-500 group-hover:brightness-110 shadow-xs"
-                    />
-                    <span className="text-[11px] font-bold text-slate-600 font-mono truncate max-w-[60px]">
-                      {item.month}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
+            {monthlyChartData.length ? <LineMonths rows={monthlyChartData.map((d) => ({ label: d.month, value: d.volume }))} /> : <Empty>No data yet</Empty>}
           </div>
 
           {/* Quick Payout Approval Direct Action */}

@@ -308,6 +308,7 @@ export const SuperAdminTransactions = ({ fixedCategory, pageTitle } = {}) => {
   return (
     <div className="flex min-h-screen flex-col bg-[#f8fafc] font-sans text-slate-800">
       <SuperAdminHeader
+        showBack
         title={`${pageTitle || 'Seller Payments'} — ${brandName}`}
         subtitle={`Money movements for ${brandName} only. Change the brand in the sidebar to see another brand.`}
         onRefresh={() => {

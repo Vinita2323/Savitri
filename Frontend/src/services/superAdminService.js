@@ -24,6 +24,11 @@ export const superAdminService = {
     return response.data;
   },
 
+  getDashboardOverview: async (params = {}) => {
+    const response = await API.get('/super-admin/dashboard/overview', { params });
+    return response.data;
+  },
+
   // Central Ledger Transactions
   getTransactions: async (params = {}) => {
     const response = await API.get('/super-admin/transactions', { params });

@@ -15,7 +15,7 @@ export default function SupplierNameInput({ value, onChange, onPick, suppliers =
   const matches = useMemo(() => {
     const q = String(value || '').trim().toLowerCase();
     const list = q ? suppliers.filter((s) => s.name.toLowerCase().includes(q) || String(s.phone || '').includes(q)) : suppliers;
-    return list.slice(0, 8);
+    return list.slice(0, 20);
   }, [suppliers, value]);
 
   useEffect(() => {
@@ -54,7 +54,7 @@ export default function SupplierNameInput({ value, onChange, onPick, suppliers =
         className={className}
         value={value}
         maxLength={maxLength}
-        placeholder={suppliers.length ? `${placeholder} (type or choose a previous supplier)` : placeholder}
+        placeholder={suppliers.length ? `${placeholder} (type or choose a vendor)` : placeholder}
         autoComplete="off"
         role="combobox"
         aria-expanded={open && matches.length > 0}
@@ -66,7 +66,7 @@ export default function SupplierNameInput({ value, onChange, onPick, suppliers =
       />
       {open && matches.length > 0 && (
         <ul role="listbox" data-testid={`${testId}-list`} className="absolute left-0 right-0 top-full z-30 mt-1 max-h-72 overflow-auto rounded-xl border border-slate-200 bg-white p-1 shadow-lg list-none m-0">
-          <li className="px-3 pt-1.5 pb-1 text-[11px] font-bold uppercase tracking-wide text-slate-400">Previous suppliers</li>
+          <li className="px-3 pt-1.5 pb-1 text-[11px] font-bold uppercase tracking-wide text-slate-400">Your vendors &amp; previous suppliers</li>
           {matches.map((s, i) => (
             <li
               key={s.name}
@@ -77,7 +77,7 @@ export default function SupplierNameInput({ value, onChange, onPick, suppliers =
               onMouseEnter={() => setActive(i)}
               className={`cursor-pointer rounded-lg px-3 py-2 ${i === active ? 'bg-emerald-50' : 'hover:bg-slate-50'}`}
             >
-              <span className="block text-sm font-semibold text-slate-900">{s.name}</span>
+              <span className="flex items-center gap-2 text-sm font-semibold text-slate-900">{s.name}{s.vendor && <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-700">Registered vendor</span>}</span>
               <span className="block text-xs text-slate-500">
                 {[s.phone, s.email].filter(Boolean).join(' · ') || 'No contact saved'}
                 {s.lastPurchaseAt ? ` · last purchase ${when(s.lastPurchaseAt)}` : ''}

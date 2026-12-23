@@ -16,9 +16,10 @@ import {
 } from '../components/seller-purchases/purchaseUi';
 import ProofPhotoThumbs from '../../../components/ProofPhotoThumbs';
 import PurchaseManageBar from '../../admin/purchases/PurchaseManageBar';
+import { PayChip } from '../../admin/purchases/purchaseUi';
 
 const PAGE_SIZE = 20;
-const EMPTY_FILTERS = { search: '', sellerId: '', supplier: '', category: '', purchaseHeadId: '', purchaseSubHeadId: '', status: 'RECORDED', from: '', to: '' };
+const EMPTY_FILTERS = { search: '', sellerId: '', supplier: '', category: '', purchaseHeadId: '', purchaseSubHeadId: '', status: 'RECORDED', paymentStatus: '', from: '', to: '' };
 
 const formatINR = (v) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 }).format(Number(v) || 0);
 const formatDay = (iso) => {
@@ -43,6 +44,7 @@ export const SuperAdminSellerPurchases = () => {
   const [exporting, setExporting] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
   const [open, setOpen] = useState(null);
+  const [autoMode, setAutoMode] = useState(''); // '' | 'pay' | 'edit': the drawer was opened with a Pay / Edit button
   const silent = useRef(false);
   // Purchases list or the weekly/monthly reports; kept in the address (?view=reports) so it survives a refresh
   const [view, setView] = useState(() => (new URLSearchParams(window.location.search).get('view') === 'reports' ? 'reports' : 'purchases'));
@@ -108,6 +110,7 @@ export const SuperAdminSellerPurchases = () => {
     { label: 'Units Purchased', value: s ? s.units.toLocaleString('en-IN') : '—', hint: 'Total quantity bought', icon: Boxes },
     { label: 'Sellers Buying', value: s ? String(s.sellers) : '—', hint: 'Sellers with purchases', icon: Store },
     { label: 'Suppliers', value: s ? String(s.suppliers) : '—', hint: 'Unique suppliers', icon: Truck },
+    { label: 'Still to pay', value: s ? formatINR(s.dueAmount || 0) : '—', hint: s ? `${formatINR(s.paidAmount || 0)} already paid` : 'Unpaid balance', icon: IndianRupee },
   ];
 
   const exportCsv = async () => {
@@ -221,6 +224,12 @@ export const SuperAdminSellerPurchases = () => {
               subHeadTestId="sp-subhead"
               onChange={({ purchaseHeadId, purchaseSubHeadId }) => set({ purchaseHeadId, purchaseSubHeadId })}
             />
+            <select data-testid="sp-payment" className={selectClass} value={filters.paymentStatus} onChange={(e) => set({ paymentStatus: e.target.value })}>
+              <option value="">Any payment</option>
+              <option value="UNPAID">Unpaid</option>
+              <option value="PARTIAL">Part paid</option>
+              <option value="PAID">Paid</option>
+            </select>
             <select data-testid="sp-status" className={selectClass} value={filters.status} onChange={(e) => set({ status: e.target.value })}>
               <option value="RECORDED">Recorded</option>
               <option value="CANCELLED">Cancelled</option>
@@ -255,22 +264,22 @@ export const SuperAdminSellerPurchases = () => {
           <div className="overflow-x-auto">
             <table className={tableClass} style={{ minWidth: 1100 }}>
               <thead>
-                <tr>{['Purchase', 'Date', 'Seller', 'Head / Sub-Head', 'Product', 'Qty', 'Unit Price', 'Total', 'Supplier', 'Invoice', 'Status'].map((h) => <th key={h} className={thClass}>{h}</th>)}</tr>
+                <tr>{['Purchase', 'Date', 'Seller', 'Head / Sub-Head', 'Product', 'Qty', 'Unit Price', 'Total', 'Supplier', 'Invoice', 'Payment', 'Status', 'Actions'].map((h) => <th key={h} className={thClass}>{h}</th>)}</tr>
               </thead>
               <tbody className="divide-y divide-slate-100" data-testid="sp-rows">
                 {loading ? (
-                  <tr><td colSpan={11} className="px-4 py-14 text-center text-sm font-medium text-slate-600"><span className="inline-flex items-center gap-2"><Loader2 size={16} className="animate-spin" /> Loading purchases...</span></td></tr>
+                  <tr><td colSpan={13} className="px-4 py-14 text-center text-sm font-medium text-slate-600"><span className="inline-flex items-center gap-2"><Loader2 size={16} className="animate-spin" /> Loading purchases...</span></td></tr>
                 ) : error ? (
-                  <tr><td colSpan={11} className="px-4 py-14 text-center">
+                  <tr><td colSpan={13} className="px-4 py-14 text-center">
                     <p className="m-0 inline-flex items-center gap-2 text-sm font-medium text-rose-700"><AlertCircle size={16} /> {error}</p>
                     <div className="mt-3"><button type="button" onClick={() => setReload((n) => n + 1)} className="cursor-pointer rounded-lg border border-rose-200 bg-white px-3 py-1.5 text-sm font-medium text-rose-700">Retry</button></div>
                   </td></tr>
                 ) : data.purchases.length === 0 ? (
-                  <tr><td colSpan={11} className="px-4 py-14 text-center text-sm font-medium text-slate-500">{dirty ? 'No purchases match these filters.' : `No seller purchases recorded yet for ${brandName}. They appear here as soon as a seller records a restock.`}</td></tr>
+                  <tr><td colSpan={13} className="px-4 py-14 text-center text-sm font-medium text-slate-500">{dirty ? 'No purchases match these filters.' : `No seller purchases recorded yet for ${brandName}. They appear here as soon as a seller records a restock.`}</td></tr>
                 ) : (
                   data.purchases.map((p) => (
                     <tr key={p._id} data-testid="sp-row" className="hover:bg-slate-50/70">
-                      <td className={`${tdClass} font-mono text-xs`}><button type="button" className={textButtonClass} onClick={() => setOpen(p)}>{p.purchaseId}</button></td>
+                      <td className={`${tdClass} font-mono text-xs`}><button type="button" className={textButtonClass} onClick={() => { setAutoMode(''); setOpen(p); }}>{p.purchaseId}</button></td>
                       <td className={`${tdClass} whitespace-nowrap text-xs`}>{formatDay(p.purchaseDate)}</td>
                       <td className={tdClass}>{p.seller?.name || '—'}</td>
                       <td className={`${tdClass} text-xs`}>
@@ -286,7 +295,18 @@ export const SuperAdminSellerPurchases = () => {
                       <td className={tdClass}>{p.supplierName}</td>
                       <td className={tdClass}><BillLinks files={billsOf(p)} linkTestId="sp-invoice-link" /></td>
                       <td className={tdClass}>
+                        <PayChip status={p.paymentStatus || 'UNPAID'} />
+                        {p.status !== 'CANCELLED' && (p.paymentStatus || 'UNPAID') !== 'PAID' && <div className="mt-1 text-xs font-semibold text-amber-700">Due {formatINR(Math.max(0, (Number(p.totalAmount) || 0) - (p.paidPaise || 0) / 100))}</div>}
+                      </td>
+                      <td className={tdClass}>
                         <span className={`rounded-full border px-2.5 py-0.5 text-xs ${p.status === 'CANCELLED' ? 'border-rose-200 bg-rose-50 text-rose-700' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}>{p.status === 'CANCELLED' ? 'Cancelled' : 'Recorded'}</span>
+                      </td>
+                      <td className={tdClass}>
+                        <div className="flex gap-1.5">
+                          <button type="button" data-testid="sp-view" onClick={() => { setAutoMode(''); setOpen(p); }} className="cursor-pointer whitespace-nowrap rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50">View</button>
+                          {p.status !== 'CANCELLED' && <button type="button" data-perm="purchases.edit" data-testid="sp-edit" onClick={() => { setAutoMode('edit'); setOpen(p); }} className="cursor-pointer whitespace-nowrap rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1.5 text-xs font-bold text-sky-700 hover:bg-sky-100">Edit</button>}
+                          {p.status !== 'CANCELLED' && (p.paymentStatus || 'UNPAID') !== 'PAID' && <button type="button" data-perm="purchases.manage" data-testid="sp-pay" onClick={() => { setAutoMode('pay'); setOpen(p); }} className="cursor-pointer whitespace-nowrap rounded-lg border-none bg-[#79B433] px-2.5 py-1.5 text-xs font-bold text-white hover:bg-[#6aa12a]">Pay</button>}
+                        </div>
                       </td>
                     </tr>
                   ))
@@ -307,11 +327,12 @@ export const SuperAdminSellerPurchases = () => {
       </div>
 
       {sel && (
-        <DetailDrawer eyebrow="Seller purchase" title={sel.purchaseId} subtitle={`${sel.seller?.name || 'Seller'} · ${formatDay(sel.purchaseDate)}`} onClose={() => setOpen(null)}>
+        <DetailDrawer eyebrow="Seller purchase" title={sel.purchaseId} subtitle={`${sel.seller?.name || 'Seller'} · ${formatDay(sel.purchaseDate)}`} onClose={() => { setOpen(null); setAutoMode(''); }}>
           <div data-testid="sp-detail">
             <Fact label="Product" value={sel.productName} />
             {sel.variantTitle ? <Fact label="Variant" value={sel.variantTitle} /> : null}
             <Fact label="SKU" value={sel.sku || '—'} />
+            <Fact label="HSN code" value={sel.hsnCode || '—'} />
             <Fact label="Purchase Head" value={sel.purchaseHeadName || 'Uncategorized'} />
             <Fact label="Purchase Sub-Head" value={sel.purchaseSubHeadName || 'Uncategorized'} />
             <Fact label="Category" value={sel.category || '—'} />
@@ -329,7 +350,7 @@ export const SuperAdminSellerPurchases = () => {
             <Fact label="Recorded on" value={formatWhen(sel.createdAt)} />
             {sel.notes ? <Fact label="Notes" value={sel.notes} /> : null}
           </div>
-          <div className="mt-4"><PurchaseManageBar kind="seller" id={sel._id || sel.id} onChanged={() => setReload((n) => n + 1)} onDeleted={() => { setReload((n) => n + 1); setOpen(null); }} /></div>
+          <div className="mt-4"><PurchaseManageBar kind="seller" id={sel._id || sel.id} autoOpen={autoMode} onChanged={() => setReload((n) => n + 1)} onDeleted={() => { setReload((n) => n + 1); setOpen(null); }} /></div>
         </DetailDrawer>
       )}
     </div>

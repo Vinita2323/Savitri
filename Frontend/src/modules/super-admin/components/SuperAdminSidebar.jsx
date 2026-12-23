@@ -38,6 +38,7 @@ import {
   Phone,
   FolderOpen,
   FolderTree,
+  PackagePlus,
   Leaf,
 } from 'lucide-react';
 import { DOCUMENT_PAGES } from '../../../utils/documentPages';
@@ -103,6 +104,11 @@ export const SuperAdminSidebar = () => {
           icon: ShoppingBag,
         },
         {
+          to: '/super-admin/add-purchase',
+          label: 'Add Purchase / Stock',
+          icon: PackagePlus,
+        },
+        {
           to: '/super-admin/admin-purchases',
           label: 'Admin Purchases',
           icon: ShoppingBag,
@@ -111,6 +117,11 @@ export const SuperAdminSidebar = () => {
           to: '/super-admin/employees/dung-purchases',
           label: 'Employee Purchases',
           icon: Leaf,
+        },
+        {
+          to: '/super-admin/vendors',
+          label: 'Vendors',
+          icon: Building2,
         },
         {
           to: '/super-admin/purchase-heads',
@@ -136,6 +147,11 @@ export const SuperAdminSidebar = () => {
           to: '/super-admin/admin-configuration',
           label: 'Admin Configuration',
           icon: UserCog,
+        },
+        {
+          to: '/super-admin/people',
+          label: 'Sellers & Captains',
+          icon: Users,
         },
         {
           to: '/super-admin/stores',

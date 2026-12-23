@@ -164,6 +164,17 @@ export const editPurchase = async ({ req, kind, id, body }) => {
       if (body.supplierAddress !== undefined) set.supplierAddress = text(body.supplierAddress, 250);
     }
     const heads = await headFields(body); if (heads) Object.assign(set, heads);
+    if (kind === 'seller') {
+      if (body.hsnCode !== undefined) { const h = String(body.hsnCode || '').replace(/\s+/g, ''); if (h && !/^\d{4,8}$/.test(h)) throw bad('HSN code must be 4 to 8 digits.'); set.hsnCode = h; }
+      if (body.unitPrice !== undefined && String(body.unitPrice).trim() !== '') {
+        const newPaise = money(body.unitPrice, 'Price per unit');
+        if (newPaise !== Math.round(Number(doc.unitPrice) * 100)) {
+          if ((doc.paidPaise || 0) > 0 || (doc.payments || []).some((p) => !p.reversed)) throw new ManageError(409, 'The price can not be changed after a payment was recorded. Reverse the payments first.');
+          set.unitPrice = newPaise / 100;
+          set.totalAmount = Math.round(doc.quantity * newPaise) / 100;
+        }
+      }
+    }
   }
   if (!Object.keys(set).length) throw bad('Nothing was changed.');
   const changed = Object.keys(set).filter((k) => JSON.stringify(k.split('.').reduce((o, p) => o?.[p], before)) !== JSON.stringify(set[k]));
@@ -232,6 +243,7 @@ const summarize = (kind, d) => {
   const L = ledger(kind, o);
   return {
     kind, id: String(o._id), code: o.purchaseId, status: o.status,
+    hsnCode: o.hsnCode || '', unitPrice: o.unitPrice ?? null, quantity: o.quantity ?? null,
     supplierName: o.supplierName, supplierPhone: o.supplierPhone || '', supplierEmail: o.supplierEmail || '', supplierAddress: o.supplierAddress || '', invoiceNumber: o.invoiceNumber || '', notes: o.notes || '',
     purchaseDate: o.purchaseDate instanceof Date ? istDateString(o.purchaseDate) : String(o.purchaseDate || '').slice(0, 10), purchaseHeadId: o.purchaseHead ? String(o.purchaseHead) : '', purchaseSubHeadId: o.purchaseSubHead ? String(o.purchaseSubHead) : '', purchaseHeadName: o.purchaseHeadName || '', purchaseSubHeadName: o.purchaseSubHeadName || '', totalPaise: L.total, paidPaise: L.paid, balancePaise: Math.max(0, L.total - L.paid), payStatus: payStatusOf(L.paid, L.total),
     payments: (o.payments || []).map((p) => ({ id: String(p._id), code: p.code, paidOn: p.paidOn, amountPaise: p.amountPaise, method: p.method, reference: p.reference, note: p.note, by: p.by?.name || '', reversed: Boolean(p.reversed), reverseReason: p.reverseReason || '' })),

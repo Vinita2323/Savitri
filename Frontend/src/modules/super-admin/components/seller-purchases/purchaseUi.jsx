@@ -14,7 +14,7 @@ export const selectClass =
   'w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-800 outline-none focus:border-[#F7941D]';
 
 export const PurchaseSummaryCards = ({ cards }) => (
-  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
+  <div className={`grid grid-cols-1 gap-3 sm:grid-cols-2 ${cards.length >= 6 ? 'xl:grid-cols-6' : 'xl:grid-cols-5'}`}>
     {cards.map((card) => {
       const Icon = card.icon;
       return (
