@@ -62,6 +62,7 @@ import employeeRoutes from './routes/employeeRoutes.js';
 import employeePortalRoutes from './routes/employeePortalRoutes.js';
 import employeeManagementRoutes from './routes/employeeManagementRoutes.js';
 import purchaseManageRoutes from './routes/purchaseManageRoutes.js';
+import vendorRoutes from './routes/vendorRoutes.js';
 import payrollRoutes from './routes/payrollRoutes.js';
 import adminPurchaseRoutes from './routes/adminPurchaseRoutes.js';
 import purchaseHeadRoutes from './routes/purchaseHeadRoutes.js';
@@ -225,6 +226,7 @@ const registerRoutes = (prefix = '') => {
   app.use(`${prefix}/selfie-files`, employeeSelfieFileRoutes);
   app.use(`${prefix}/employee-management`, employeeManagementRoutes);
   app.use(`${prefix}/purchase-manage`, purchaseManageRoutes);
+  app.use(`${prefix}/vendors`, vendorRoutes);
   app.use(`${prefix}/payroll`, payrollRoutes);
   app.use(`${prefix}/admin-purchases`, adminPurchaseRoutes);
   app.use(`${prefix}/purchase-heads`, purchaseHeadRoutes);

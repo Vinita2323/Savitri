@@ -60,7 +60,7 @@ const TABS = {
   ...each('employee_leaves employees/leaves', ['leaves.view']),
   ...each('employee_reports employees/reports', ['reports.view']),
   ...each('employee_payroll employees/payroll', ['payroll.view']),
-  ...each('purchase_management purchase_dashboard purchase_history purchase_stock purchase_heads purchase_reports purchase_sellers purchase_by_seller purchase_mystock', ['purchases.view']),
+  ...each('purchase_management purchase_dashboard purchase_history purchase_stock purchase_heads purchase_vendors purchase_reports purchase_sellers purchase_by_seller purchase_mystock', ['purchases.view']),
   ...each('purchase_new', ['purchases.create']),
 };
 

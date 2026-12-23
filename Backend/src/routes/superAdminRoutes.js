@@ -1,3 +1,4 @@
+import { getDashboardOverview } from '../controllers/superAdminOverviewController.js';
 import express from 'express';
 import { protect } from '../middleware/authMiddleware.js';
 import { resolveBrandScope } from '../middleware/scopeMiddleware.js';
@@ -55,6 +56,7 @@ router.use(resolveBrandScope);
 
 // Financial Dashboard (accessible by admin + super_admin)
 router.get('/dashboard/metrics', payoutAuth, getFinancialDashboardStats);
+router.get('/dashboard/overview', superAdminAuth, getDashboardOverview);
 
 // Central Transaction Ledger
 router.get('/transactions', superAdminAuth, getLedgerTransactions);

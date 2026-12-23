@@ -15,6 +15,8 @@ import {
   INVOICE_DIR,
   INVOICE_EXT,
   INVOICE_MAX_BYTES,
+  quickAddSellerProduct,
+  paySellerPurchase,
 } from '../controllers/sellerPurchaseController.js';
 import { listIncoming, acceptTransfer, rejectTransfer } from '../controllers/stockTransferController.js';
 
@@ -52,6 +54,7 @@ const runInvoiceUpload = (req, res, next) => {
 router.use(protect('seller'));
 router.get('/', listMySellerPurchases);
 router.get('/suppliers', listMySellerSuppliers);
+router.post('/products', simpleRateLimit({ windowMs: 60_000, max: 30 }), quickAddSellerProduct);
 // stock sent by the seller's admin, waiting to be accepted
 router.get('/from-admin', listIncoming);
 router.post('/from-admin/:id/accept', simpleRateLimit({ windowMs: 60_000, max: 60 }), acceptTransfer);
@@ -59,6 +62,7 @@ router.post('/from-admin/:id/reject', simpleRateLimit({ windowMs: 60_000, max: 6
 router.post('/', simpleRateLimit({ windowMs: 60_000, max: 60 }), createSellerPurchase);
 router.post('/invoice', simpleRateLimit({ windowMs: 60_000, max: 120 }), runInvoiceUpload, uploadPurchaseInvoice);
 router.put('/:id/invoice', simpleRateLimit({ windowMs: 60_000, max: 60 }), setPurchaseInvoice);
+router.post('/:id/pay', simpleRateLimit({ windowMs: 60_000, max: 30 }), paySellerPurchase);
 router.put('/:id/cancel', simpleRateLimit({ windowMs: 60_000, max: 60 }), cancelSellerPurchase);
 
 export default router;

@@ -71,6 +71,9 @@ const SuperAdminProfilePage = lazy(() => import('../../admin/pages/AdminSubPages
 const SuperAdminDocuments = lazy(() => import('../pages/SuperAdminDocuments').then((m) => ({ default: m.SuperAdminDocuments })));
 const SuperAdminAdminConfig = lazy(() => import('../pages/SuperAdminAdminConfig').then((m) => ({ default: m.SuperAdminAdminConfig })));
 const SuperAdminAdminPurchases = lazy(() => import('../pages/SuperAdminAdminPurchases').then((m) => ({ default: m.SuperAdminAdminPurchases })));
+const SuperAdminAddPurchase = lazy(() => import('../pages/SuperAdminAddPurchase').then((m) => ({ default: m.SuperAdminAddPurchase })));
+const SuperAdminPeople = lazy(() => import('../pages/SuperAdminPeople').then((m) => ({ default: m.SuperAdminPeople })));
+const SuperAdminVendors = lazy(() => import('../pages/SuperAdminVendors').then((m) => ({ default: m.SuperAdminVendors })));
 const SuperAdminPurchaseHeads = lazy(() => import('../pages/SuperAdminPurchaseHeads').then((m) => ({ default: m.SuperAdminPurchaseHeads })));
 const SuperAdminPurchaseReports = lazy(() => import('../pages/SuperAdminPurchaseReports').then((m) => ({ default: m.SuperAdminPurchaseReports })));
 const EmployeePayrollPage = lazy(() => import('../../admin/employees/pages/EmployeePayrollPage'));
@@ -194,6 +197,9 @@ const SuperAdminRoutesContent = () => {
           <Route path="/seller-settlements" element={<SuperAdminSellerSettlements />} />
           <Route path="/seller-purchases" element={<SuperAdminSellerPurchases />} />
           <Route path="/admin-purchases" element={<SuperAdminAdminPurchases />} />
+          <Route path="/add-purchase" element={<SuperAdminAddPurchase />} />
+          <Route path="/people" element={<SuperAdminPeople />} />
+          <Route path="/vendors" element={<SuperAdminVendors />} />
           <Route path="/purchase-heads" element={<SuperAdminPurchaseHeads />} />
           <Route path="/purchase-reports" element={<SuperAdminPurchaseReports />} />
           <Route path="/admin-configuration" element={<SuperAdminAdminConfig />} />

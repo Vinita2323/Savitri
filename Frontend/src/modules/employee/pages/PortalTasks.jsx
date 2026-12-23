@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { CalendarClock, CheckCircle2, ChevronRight, CircleDot, ClipboardList, Hourglass, Search, Send, XCircle } from 'lucide-react';
+import { CalendarClock, CheckCircle2, MessageSquareText, Pencil, ChevronRight, CircleDot, ClipboardList, Hourglass, Search, Send, XCircle } from 'lucide-react';
 import employeePortalService from '../../../services/employeePortalService';
 import { Badge, Card, Empty, Notice, Spinner, btnPrimary, fmtDate, inputCls } from '../components/ui';
 import { SelfTaskForm } from '../components/DailyTaskBrief';
@@ -23,6 +23,24 @@ const toneOf = (t) => {
   return PALETTE[h % PALETTE.length];
 };
 const ICON = { Overdue: Hourglass, Pending: ClipboardList, 'In Progress': CircleDot, 'Submitted for Review': Send, Completed: CheckCircle2, Rejected: XCircle };
+
+const WEEK = 7 * 86400000;
+const when = (d) => new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+/** What the admin last did to this task, if it is worth the employee's attention */
+const adminNote = (t) => {
+  if (t.status === 'Reopened') return { kind: 'changes', title: 'Changes requested', text: t.reviewNotes || 'The admin asked for changes. Open the task to see the details.', at: t.reviewedBy?.reviewedAt || t.adminChange?.at, by: t.reviewedBy?.name || t.adminChange?.by };
+  const recent = (d) => d && Date.now() - new Date(d).getTime() < WEEK;
+  const c = t.adminChange;
+  const cm = t.lastAdminComment;
+  if (c?.at && recent(c.at) && (!cm || new Date(c.at) >= new Date(cm.at))) return { kind: 'update', title: c.summary, text: t.status === 'Rejected' || t.status === 'Completed' ? t.reviewNotes : '', at: c.at, by: c.by };
+  if (cm && recent(cm.at)) return { kind: 'comment', title: 'New comment', text: cm.text, at: cm.at, by: cm.by };
+  return null;
+};
+const NOTE_TONE = {
+  changes: 'bg-amber-50 border-amber-300 text-amber-900',
+  update: 'bg-white/80 border-sky-300 text-sky-900',
+  comment: 'bg-white/80 border-slate-300 text-slate-800',
+};
 
 const FILTERS = ['ALL', 'Pending', 'In Progress', 'Under Review', 'Completed', 'Overdue', 'Rejected'];
 
@@ -78,7 +96,8 @@ export default function PortalTasks() {
         <Card><Empty>No tasks found.</Empty></Card>
       ) : (
         <div className="grid gap-2.5 sm:gap-3 md:grid-cols-2">
-          {data.tasks.map((t) => {
+          {[...data.tasks].sort((a, b) => (b.status === 'Reopened') - (a.status === 'Reopened')).map((t) => {
+            const note = adminNote(t);
             const tone = toneOf(t);
             const StatusIcon = ICON[t.isOverdue ? 'Overdue' : t.status] || ClipboardList;
             const pct = t.progressPercent || 0;
@@ -100,6 +119,16 @@ export default function PortalTasks() {
                   <div className={`flex-1 h-1.5 ${tone.track} rounded-full overflow-hidden`}><div className={`h-full rounded-full ${tone.bar}`} style={{ width: `${pct}%` }} /></div>
                   <span className="text-[11px] font-bold text-slate-700 tabular-nums">{pct}%</span>
                 </div>
+                {note && (
+                  <div data-testid="admin-note" className={`mt-2.5 rounded-lg border px-3 py-2 ${NOTE_TONE[note.kind]}`}>
+                    <p className="m-0 flex items-center gap-1.5 text-xs font-bold">
+                      {note.kind === 'comment' ? <MessageSquareText className="w-3.5 h-3.5" /> : <Pencil className="w-3.5 h-3.5" />}
+                      {note.title}
+                      <span className="ml-auto font-medium opacity-70">{note.by ? `${note.by} · ` : ''}{note.at ? when(note.at) : ''}</span>
+                    </p>
+                    {note.text && <p className="m-0 mt-1 text-[13px] leading-snug break-words line-clamp-2">{note.text}</p>}
+                  </div>
+                )}
                 <p className={`flex items-center gap-1 text-xs mt-2 mb-0 ${t.isOverdue ? 'text-rose-700 font-bold' : 'text-slate-700 font-medium'}`}><CalendarClock className="w-3.5 h-3.5" />Due {fmtDate(t.dueDate)}</p>
               </Link>
             );

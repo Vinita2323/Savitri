@@ -1,12 +1,21 @@
 import React from 'react';
 import { useSuperAdmin } from '../context/SuperAdminContext';
-import { ShieldCheck, Bell, RefreshCw, Lock } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { ShieldCheck, Bell, RefreshCw, Lock, ArrowLeft } from 'lucide-react';
 
-export const SuperAdminHeader = ({ title, subtitle, onRefresh, refreshing, titleClassName, subtitleClassName }) => {
+export const SuperAdminHeader = ({ title, subtitle, onRefresh, refreshing, titleClassName, subtitleClassName, showBack }) => {
+  const navigate = useNavigate();
+  const goBack = () => (window.history.state?.idx > 0 ? navigate(-1) : navigate('/super-admin/dashboard'));
   const { superAdmin, logout, selectedBrand } = useSuperAdmin();
 
   return (
     <header className="sticky top-0 z-30 flex min-h-18 w-full min-w-0 shrink-0 items-center justify-between border-b border-slate-200/80 bg-white px-4 py-3 shadow-xs font-sans sm:px-6 lg:px-8">
+      <div className="flex items-center gap-3 min-w-0">
+        {showBack && (
+          <button type="button" onClick={goBack} title="Back" aria-label="Go back" className="w-9 h-9 shrink-0 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 cursor-pointer flex items-center justify-center transition active:scale-95">
+            <ArrowLeft size={18} />
+          </button>
+        )}
       <div>
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="text-lg sm:text-xl font-black text-[#1A2E0A] tracking-tight m-0">{title || 'Treasury & Ledger'}</h1>
@@ -20,6 +29,7 @@ export const SuperAdminHeader = ({ title, subtitle, onRefresh, refreshing, title
           </span>
         </div>
         {subtitle && <p className={subtitleClassName || 'text-xs text-slate-500 m-0 mt-0.5 font-medium'}>{subtitle}</p>}
+      </div>
       </div>
 
       <div className="flex items-center gap-3">

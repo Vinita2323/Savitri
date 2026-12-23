@@ -106,6 +106,7 @@ const EmployeeRulesPage = lazy(() => import('../employees/pages/EmployeeRulesPag
 const EmployeeSelfieMonitoringPage = lazy(() => import('../employees/pages/EmployeeSelfieMonitoringPage'));
 const EmployeePayrollPage = lazy(() => import('../employees/pages/EmployeePayrollPage'));
 const AdminPurchasePage = lazy(() => import('../purchases/AdminPurchasePage'));
+const VendorsPage = lazy(() => import('../vendors/VendorsPage'));
 const AdminDocumentsPage = lazy(() => import('../pages/AdminDocumentsPage'));
 const EmployeeDungPurchasesPage = lazy(() => import('../employees/pages/EmployeeDungPurchasesPage'));
 const EmployeeActivityPage = lazy(() => import('../employees/pages/EmployeeActivityPage'));
@@ -430,6 +431,8 @@ const AdminLayoutContent = () => {
         return <AdminPurchasePage tab="history" />;
       case 'purchase_stock':
         return <AdminPurchasePage tab="stock" />;
+      case 'purchase_vendors':
+        return <VendorsPage />;
       case 'purchase_heads':
         return <AdminPurchasePage tab="heads" />;
       case 'purchase_reports':

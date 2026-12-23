@@ -643,12 +643,15 @@ export const listMyTasks = async (req, res) => {
     if (req.query.search) filter.title = new RegExp(escapeRegex(str(req.query.search, 80)), 'i');
     const total = await EmployeeTask.countDocuments(filter);
     const tasks = await EmployeeTask.find(filter)
-      .select('-comments -extensionRequests')
+      .select('-extensionRequests')
       .sort({ dueDate: 1 })
       .skip((page - 1) * limit)
       .limit(limit)
       .lean();
-    return res.json({ success: true, total, page, pages: Math.ceil(total / limit), tasks: tasks.map(withOverdue) });
+    return res.json({ success: true, total, page, pages: Math.ceil(total / limit), tasks: tasks.map(({ comments, ...t }) => {
+      const lastAdmin = [...(comments || [])].reverse().find((c) => c.authorRole !== 'employee');
+      return { ...withOverdue(t), lastAdminComment: lastAdmin ? { by: lastAdmin.authorName, text: String(lastAdmin.text).slice(0, 160), at: lastAdmin.createdAt } : null };
+    }) });
   } catch (err) {
     return serverError(res, err);
   }

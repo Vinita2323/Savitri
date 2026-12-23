@@ -5,6 +5,8 @@ import { uploadToCloudinary } from '../config/cloudinary.js';
 import Product from '../models/Product.model.js';
 import Seller from '../models/Seller.model.js';
 import SellerPurchase from '../models/SellerPurchase.model.js';
+import Vendor from '../models/Vendor.model.js';
+import { payPurchase, ManageError } from '../services/purchaseManageService.js';
 import { emitToRoom } from '../socket/socket.js';
 import { invalidateProductsCache } from './productController.js';
 import { buildSupplierBook, SUPPLIER_BOOK_SCAN } from '../utils/supplierBook.js';
@@ -143,6 +145,9 @@ const buildFilter = (q = {}, base = {}) => {
   if (q.purchaseHeadId && isId(q.purchaseHeadId)) filter.purchaseHead = new mongoose.Types.ObjectId(String(q.purchaseHeadId));
   if (q.purchaseSubHeadId && isId(q.purchaseSubHeadId)) filter.purchaseSubHead = new mongoose.Types.ObjectId(String(q.purchaseSubHeadId));
   if (q.productId && isId(q.productId)) filter.product = new mongoose.Types.ObjectId(String(q.productId));
+  const pay = String(q.paymentStatus || '').toUpperCase();
+  if (pay === 'UNPAID') filter.paymentStatus = { $in: ['UNPAID', null] };
+  else if (pay === 'PAID' || pay === 'PARTIAL') filter.paymentStatus = pay;
   const from = parseDay(q.from);
   const to = parseDay(q.to, true);
   if (from || to) filter.purchaseDate = { ...(from ? { $gte: from } : {}), ...(to ? { $lte: to } : {}) };
@@ -161,6 +166,8 @@ const summarize = async (filter) => {
       $group: {
         _id: null,
         totalSpend: { $sum: '$totalAmount' },
+        paidPaise: { $sum: { $ifNull: ['$paidPaise', 0] } },
+        duePaise: { $sum: { $max: [0, { $subtract: [{ $round: [{ $multiply: ['$totalAmount', 100] }, 0] }, { $ifNull: ['$paidPaise', 0] }] }] } },
         purchases: { $sum: 1 },
         units: { $sum: '$quantity' },
         sellers: { $addToSet: '$sellerId' },
@@ -171,6 +178,8 @@ const summarize = async (filter) => {
   const cancelled = await SellerPurchase.countDocuments({ ...filter, status: 'CANCELLED' });
   return {
     totalSpend: round2(agg?.totalSpend || 0),
+    paidAmount: round2((agg?.paidPaise || 0) / 100),
+    dueAmount: round2((agg?.duePaise || 0) / 100),
     purchases: agg?.purchases || 0,
     units: agg?.units || 0,
     sellers: agg?.sellers?.length || 0,
@@ -228,6 +237,10 @@ export const createSellerPurchase = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Product not found in your catalogue.' });
     }
 
+    const hsnInput = String(b.hsnCode ?? '').replace(/\s+/g, '');
+    if (hsnInput && !/^\d{4,8}$/.test(hsnInput)) return res.status(400).json({ success: false, message: 'HSN code must be 4 to 8 digits.' });
+    const hsnCode = hsnInput || String(product.hsnCode || '');
+
     const addToStock = b.addToStock !== false && b.addToStock !== 'false';
     const updateCostPrice = b.updateCostPrice !== false && b.updateCostPrice !== 'false';
     const activeVariants = (product.variants || []).filter((v) => v && v.active !== false);
@@ -260,6 +273,7 @@ export const createSellerPurchase = async (req, res, next) => {
       product: product._id,
       productName: product.name,
       sku: variant ? variant.sku : String(product.sku || ''),
+      hsnCode,
       variantSku: variant ? String(variant.sku) : '',
       variantTitle: variant ? String(variant.title || '') : '',
       category: String(product.category || ''),
@@ -305,7 +319,9 @@ export const createSellerPurchase = async (req, res, next) => {
     if (updateCostPrice) {
       await Product.updateOne({ _id: product._id }, { $set: { purchasePrice: round2(unitPrice) } });
     }
-    if (addToStock || updateCostPrice) invalidateProductsCache();
+    // a product with no HSN code yet keeps the one given here (a code already on the product is never overwritten)
+    if (hsnInput && !product.hsnCode) await Product.updateOne({ _id: product._id, $or: [{ hsnCode: '' }, { hsnCode: null }, { hsnCode: { $exists: false } }] }, { $set: { hsnCode: hsnInput } });
+    if (addToStock || updateCostPrice || hsnInput) invalidateProductsCache();
     notifyChanged(product.sellerId);
 
     return res.status(201).json({ success: true, message: 'Purchase recorded.', purchase });
@@ -340,8 +356,46 @@ export const listMySellerSuppliers = async (req, res, next) => {
     const sellerId = new mongoose.Types.ObjectId(String(req.user.id));
     const rows = await SellerPurchase.find({ sellerId }).sort({ purchaseDate: -1, createdAt: -1 }).limit(SUPPLIER_BOOK_SCAN)
       .select('supplierName supplierPhone purchaseDate createdAt').lean();
-    const suppliers = buildSupplierBook(rows, ['supplierPhone']).map((s) => ({ name: s.name, phone: s.supplierPhone, lastPurchaseAt: s.lastPurchaseAt, purchases: s.purchases }));
+    const book = buildSupplierBook(rows, ['supplierPhone']).map((s) => ({ name: s.name, phone: s.supplierPhone, lastPurchaseAt: s.lastPurchaseAt, purchases: s.purchases }));
+    // vendors registered by the Super Admin / Admin for this seller's brand (or for every brand) come first; only name and phone are shared
+    const me = await Seller.findById(sellerId).select('brandId').lean();
+    const brand = String(me?.brandId || '');
+    const vendors = await Vendor.find({ status: 'ACTIVE', ...(brand ? { brandId: { $in: [brand, ''] } } : {}) }).select('name nameKey phone isImportant').sort({ isImportant: -1, name: 1 }).limit(500).lean();
+    const byKey = new Map(book.map((x) => [x.name.trim().replace(/\s+/g, ' ').toLowerCase(), x]));
+    for (const v of vendors) {
+      const old = byKey.get(v.nameKey);
+      byKey.set(v.nameKey, { name: v.name, phone: v.phone || old?.phone || '', lastPurchaseAt: old?.lastPurchaseAt || null, purchases: old?.purchases || 0, vendor: true, important: Boolean(v.isImportant) });
+    }
+    const suppliers = [...byKey.values()].sort((x, y) => Number(Boolean(y.vendor)) - Number(Boolean(x.vendor)));
     res.status(200).json({ success: true, suppliers });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/** POST /seller-purchases/products: a minimal product for this seller, so stock can be bought for something not in the catalogue yet. Saved as a draft with stock 0; the seller finishes it (price, photos) on the product page. */
+export const quickAddSellerProduct = async (req, res, next) => {
+  try {
+    const me = await Seller.findById(req.user.id).select('businessName').lean();
+    if (!me) return res.status(404).json({ success: false, message: 'Seller not found.' });
+    const b = req.body || {};
+    const name = String(b.name || '').trim().replace(/\s+/g, ' ');
+    if (!name || name.length > 150) return res.status(400).json({ success: false, message: 'Enter the product name (up to 150 characters).' });
+    const rx = new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
+    if (await Product.exists({ sellerId: req.user.id, name: rx })) return res.status(409).json({ success: false, message: 'You already have a product with this name. Search for it in the list.' });
+    const sku = String(b.sku || '').trim().slice(0, 60);
+    if (sku && (await Product.exists({ sellerId: req.user.id, sku }))) return res.status(409).json({ success: false, message: 'You already have a product with this SKU.' });
+    const unit = String(b.unit || '').trim().slice(0, 20);
+    const hsn = String(b.hsnCode || '').replace(/\s+/g, '');
+    if (hsn && !/^\d{4,8}$/.test(hsn)) return res.status(400).json({ success: false, message: 'HSN code must be 4 to 8 digits.' });
+    const p = await Product.create({
+      hsnCode: hsn,
+      name, sku: sku || `SKU-${Date.now().toString().slice(-7)}`, category: String(b.category || 'Groceries').trim().slice(0, 80) || 'Groceries',
+      unitType: unit || 'kg', unitValue: '1', unit: unit ? `1 ${unit}` : '1 kg', seller: me.businessName || '', sellerId: req.user.id,
+      stock: 0, mrp: 0, salePrice: 0, status: 'Draft', isPublished: false, listingStatus: 'inactive',
+    });
+    invalidateProductsCache?.();
+    return res.status(201).json({ success: true, message: 'Product added as a draft. Set its price and photos on the Products page when you want to sell it.', product: p.toObject() });
   } catch (error) {
     next(error);
   }
@@ -367,6 +421,21 @@ export const listMySellerPurchases = async (req, res, next) => {
 };
 
 // PUT /api/seller-purchases/:id/cancel
+/** POST /seller-purchases/:id/pay: the seller records a payment they made to the supplier for their own purchase. */
+export const paySellerPurchase = async (req, res, next) => {
+  try {
+    if (!isId(req.params.id)) return res.status(404).json({ success: false, message: 'Purchase not found.' });
+    const mine = await SellerPurchase.findOne({ _id: req.params.id, sellerId: String(req.user.id) }).select('fromAdminId status').lean();
+    if (!mine) return res.status(404).json({ success: false, message: 'Purchase not found.' });
+    if (mine.fromAdminId) return res.status(403).json({ success: false, message: 'This stock was given to you by your admin, so there is nothing for you to pay.' });
+    const r = await payPurchase({ req, kind: 'seller', id: req.params.id, body: req.body || {} });
+    return res.status(201).json({ success: true, message: 'Payment recorded.', purchase: r.purchase, payment: r.payment });
+  } catch (error) {
+    if (error instanceof ManageError || error?.status) return res.status(error.status || 400).json({ success: false, message: error.message });
+    return next(error);
+  }
+};
+
 export const cancelSellerPurchase = async (req, res, next) => {
   try {
     const sellerId = String(req.user.id);
@@ -375,6 +444,7 @@ export const cancelSellerPurchase = async (req, res, next) => {
     if (!purchase) return res.status(404).json({ success: false, message: 'Purchase not found.' });
     if (purchase.status === 'CANCELLED') return res.status(400).json({ success: false, message: 'This purchase is already cancelled.' });
     if (purchase.fromAdminId) return res.status(403).json({ success: false, message: 'This stock was given to you by your admin. Only the admin can take it back.' });
+    if ((purchase.paidPaise || 0) > 0) return res.status(409).json({ success: false, message: 'A payment has been recorded for this purchase, so it cannot be cancelled here. Please ask your admin to review it.' });
 
     if (purchase.stockUpdated) {
       const qty = purchase.quantity;
@@ -635,12 +705,12 @@ export const exportSuperAdminSellerPurchases = async (req, res, next) => {
       .sort({ purchaseDate: -1, createdAt: -1 })
       .limit(5000)
       .lean();
-    const head = ['Purchase ID', 'Date', 'Seller', 'Purchase Head', 'Purchase Sub-Head', 'Product', 'SKU', 'Variant', 'Category', 'Quantity', 'Unit', 'Unit Price (INR)', 'Total (INR)', 'Supplier', 'Supplier Phone', 'Invoice No', 'Invoice File', 'Status', 'Stock Added', 'Notes'];
+    const head = ['Purchase ID', 'Date', 'Seller', 'Purchase Head', 'Purchase Sub-Head', 'Product', 'SKU', 'HSN Code', 'Variant', 'Category', 'Quantity', 'Unit', 'Unit Price (INR)', 'Total (INR)', 'Supplier', 'Supplier Phone', 'Invoice No', 'Invoice File', 'Status', 'Stock Added', 'Notes'];
     const lines = [head.map(csvCell).join(',')];
     for (const p of rows) {
       const s = p.sellerId && typeof p.sellerId === 'object' ? p.sellerId : null;
       lines.push([
-        p.purchaseId, new Date(p.purchaseDate).toISOString().slice(0, 10), s ? s.businessName || s.ownerName : '', p.purchaseHeadName || '', p.purchaseSubHeadName || '', p.productName, p.sku, p.variantTitle,
+        p.purchaseId, new Date(p.purchaseDate).toISOString().slice(0, 10), s ? s.businessName || s.ownerName : '', p.purchaseHeadName || '', p.purchaseSubHeadName || '', p.productName, p.sku, p.hsnCode, p.variantTitle,
         p.category, p.quantity, p.unit, p.unitPrice, p.totalAmount, p.supplierName, p.supplierPhone, p.invoiceNumber, p.invoiceFile?.url ? 'Attached' : 'No', p.status, p.stockUpdated ? 'Yes' : 'No', p.notes,
       ].map(csvCell).join(','));
     }

@@ -19,7 +19,7 @@ const inr = (v) => new Intl.NumberFormat('en-IN', { style: 'currency', currency:
 const day = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }); };
 const input = 'w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 outline-none focus:border-[#F7941D]';
 const label = 'mb-1 block text-xs font-semibold text-slate-600';
-const EMPTY = { productId: '', variantSku: '', purchaseHeadId: '', purchaseSubHeadId: '', quantity: '', unitPrice: '', supplierName: '', supplierPhone: '', invoiceNumber: '', purchaseDate: todayStr(), notes: '', addToStock: true, updateCostPrice: true };
+const EMPTY = { productId: '', variantSku: '', hsnCode: '', purchaseHeadId: '', purchaseSubHeadId: '', quantity: '', unitPrice: '', supplierName: '', supplierPhone: '', invoiceNumber: '', purchaseDate: todayStr(), notes: '', addToStock: true, updateCostPrice: true };
 
 const Purchases = () => {
   // products for the picker
@@ -52,6 +52,21 @@ const Purchases = () => {
   const [filters, setFilters] = useState({ search: '', status: 'RECORDED', purchaseHeadId: '', purchaseSubHeadId: '', from: '', to: '' });
   const [reload, setReload] = useState(0);
   const [cancelTarget, setCancelTarget] = useState(null);
+  // paying the supplier for a purchase
+  const [payTarget, setPayTarget] = useState(null);
+  const [payForm, setPayForm] = useState({ amount: '', method: 'CASH', reference: '', paidOn: '', note: '' });
+  const [payError, setPayError] = useState('');
+  const [paying, setPaying] = useState(false);
+  const dueOf = (p) => Math.max(0, Math.round((Number(p.totalAmount) || 0) * 100) - (p.paidPaise || 0));
+  const openPay = (p) => { setPayError(''); setPayForm({ amount: (dueOf(p) / 100).toFixed(2), method: 'CASH', reference: '', paidOn: todayStr(), note: '' }); setPayTarget(p); };
+  const doPay = async (e) => {
+    e.preventDefault();
+    setPaying(true); setPayError('');
+    try {
+      await sellerPurchaseService.pay(payTarget._id, payForm);
+      setPayTarget(null); setNotice('Payment recorded.'); setReload((n) => n + 1);
+    } catch (err) { setPayError(err.response?.data?.message || err.message || 'Could not record the payment.'); } finally { setPaying(false); }
+  };
   const [cancelReason, setCancelReason] = useState('');
   const [cancelling, setCancelling] = useState(false);
   const [cancelError, setCancelError] = useState('');
@@ -138,9 +153,26 @@ const Purchases = () => {
 
   const choose = (p) => {
     setFormError('');
-    setForm((f) => ({ ...f, productId: String(p._id || p.id), variantSku: '', unitPrice: f.unitPrice || (Number(p.purchasePrice) > 0 ? String(p.purchasePrice) : '') }));
+    setForm((f) => ({ ...f, productId: String(p._id || p.id), variantSku: '', hsnCode: p.hsnCode || '', unitPrice: f.unitPrice || (Number(p.purchasePrice) > 0 ? String(p.purchasePrice) : '') }));
     setPickerText(p.name);
     setPickerOpen(false);
+  };
+
+  // a product that is not in the catalogue yet
+  const [quick, setQuick] = useState(null); // { name, sku, unit } while the dialog is open
+  const [quickErr, setQuickErr] = useState('');
+  const [quickBusy, setQuickBusy] = useState(false);
+  const openQuick = () => { setQuickErr(''); setPickerOpen(false); setQuick({ name: pickerText.trim(), sku: '', unit: '', hsnCode: '' }); };
+  const saveQuick = async (e) => {
+    e.preventDefault();
+    setQuickBusy(true); setQuickErr('');
+    try {
+      const r = await sellerPurchaseService.quickAddProduct(quick);
+      setProducts((ps) => [r.product, ...ps]);
+      choose(r.product);
+      setQuick(null);
+      setNotice(r.message || 'Product added.');
+    } catch (err) { setQuickErr(err.response?.data?.message || err.message || 'Could not add the product.'); } finally { setQuickBusy(false); }
   };
 
   // "Add stock" on another page opens this one with the product already selected
@@ -327,6 +359,23 @@ const Purchases = () => {
         ))}
       </div>
 
+      {quick && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/50 p-4" role="dialog" aria-label="Add a new product" data-testid="pur-quick">
+          <form onSubmit={saveQuick} className="w-full max-w-md space-y-3 rounded-2xl bg-white p-5 shadow-2xl">
+            <div className="flex items-center justify-between"><p className="m-0 text-base font-extrabold text-slate-900">Add a new product</p><button type="button" onClick={() => setQuick(null)} aria-label="Close" className="cursor-pointer border-0 bg-transparent text-slate-400"><X size={18} /></button></div>
+            <div><label className={label}>Product name *</label><input data-testid="pur-quick-name" autoFocus className={input} value={quick.name} onChange={(e) => setQuick({ ...quick, name: e.target.value })} maxLength={150} /></div>
+            <div className="grid grid-cols-2 gap-3">
+              <div><label className={label}>SKU / code</label><input className={input} value={quick.sku} onChange={(e) => setQuick({ ...quick, sku: e.target.value })} placeholder="Optional" /></div>
+              <div><label className={label}>Unit</label><input className={input} value={quick.unit} onChange={(e) => setQuick({ ...quick, unit: e.target.value })} placeholder="kg, pcs, litre" /></div>
+              <div className="col-span-2"><label className={label}>HSN code</label><input data-testid="pur-quick-hsn" inputMode="numeric" className={input} value={quick.hsnCode} onChange={(e) => setQuick({ ...quick, hsnCode: e.target.value.replace(/\D/g, '').slice(0, 8) })} placeholder="Optional, 4 to 8 digits" /></div>
+            </div>
+            <p className="m-0 text-xs text-slate-500">It is saved as a draft with stock 0 and is not shown to customers. After this purchase adds stock, set its price and photos on the Products page to start selling it.</p>
+            {quickErr && <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-medium text-rose-700">{quickErr}</div>}
+            <div className="flex justify-end gap-2"><button type="button" onClick={() => setQuick(null)} className="cursor-pointer rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-bold text-slate-600">Cancel</button><button type="submit" data-testid="pur-quick-save" disabled={quickBusy || !quick.name.trim()} className="cursor-pointer rounded-xl border-0 bg-[#689A2B] px-4 py-2 text-sm font-bold text-white disabled:opacity-60">{quickBusy ? 'Saving…' : 'Add product'}</button></div>
+          </form>
+        </div>
+      )}
+
       {/* Record a purchase */}
       <form onSubmit={submit} noValidate data-testid="pur-form" className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
         <h2 className="m-0 flex items-center gap-2 text-base font-bold text-slate-900"><Plus size={16} className="text-[#689A2B]" /> Record a purchase</h2>
@@ -339,7 +388,7 @@ const Purchases = () => {
             <input
               data-testid="pur-product"
               value={pickerText}
-              onChange={(e) => { setPickerText(e.target.value); setPickerOpen(true); setForm((f) => ({ ...f, productId: '', variantSku: '' })); }}
+              onChange={(e) => { setPickerText(e.target.value); setPickerOpen(true); setForm((f) => ({ ...f, productId: '', variantSku: '', hsnCode: '' })); }}
               onFocus={() => setPickerOpen(true)}
               onBlur={() => setTimeout(() => setPickerOpen(false), 150)}
               placeholder={productsLoading ? 'Loading your products…' : 'Search your products by name or SKU'}
@@ -354,8 +403,10 @@ const Purchases = () => {
                     <span className="shrink-0 text-xs text-slate-400">{p.sku || ''} · stock {getEffectiveStock(p)}</span>
                   </button>
                 ))}
+                <button type="button" data-testid="pur-add-new-inline" onMouseDown={(e) => e.preventDefault()} onClick={() => openQuick()} className="flex w-full cursor-pointer items-center gap-2 border-0 border-t border-slate-100 bg-emerald-50 px-3 py-2.5 text-left text-sm font-bold text-emerald-700 hover:bg-emerald-100"><Plus size={14} /> {pickerText.trim() ? `Add “${pickerText.trim()}” as a new product` : 'Add a new product'}</button>
               </div>
             )}
+            {!form.productId && <button type="button" data-testid="pur-add-new" onClick={() => openQuick()} className="mt-1.5 cursor-pointer border-0 bg-transparent p-0 text-xs font-bold text-emerald-700 hover:underline">Product not in the list? Add a new product</button>}
             {productsError && (
               <div role="alert" data-testid="pur-products-error" className="mt-1.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800">
                 <span>{products.length ? 'Could not refresh your products, so stock numbers may be out of date.' : 'Could not load your products. What you have filled in is kept.'}</span>
@@ -389,6 +440,10 @@ const Purchases = () => {
           <div>
             <label className={label}>Price per unit (₹) *</label>
             <input data-testid="pur-price" type="number" min="0" step="0.01" inputMode="decimal" className={input} value={form.unitPrice} onChange={(e) => setForm({ ...form, unitPrice: e.target.value })} placeholder="What you paid" />
+          </div>
+          <div>
+            <label className={label}>HSN code</label>
+            <input data-testid="pur-hsn" inputMode="numeric" maxLength={8} className={input} value={form.hsnCode} onChange={(e) => setForm({ ...form, hsnCode: e.target.value.replace(/\D/g, '').slice(0, 8) })} placeholder="4 to 8 digits (optional)" />
           </div>
           <div>
             <label className={label}>Supplier *</label>
@@ -500,7 +555,7 @@ const Purchases = () => {
                     <td className="px-3 py-3 font-mono text-xs text-slate-600">{p.purchaseId}{p.invoiceNumber ? <div className="text-slate-400">{p.invoiceNumber}</div> : null}</td>
                     <td className="whitespace-nowrap px-3 py-3 text-xs">{day(p.purchaseDate)}</td>
                     <td className="px-3 py-3 text-xs">{p.purchaseHeadName ? <><div className="font-semibold text-slate-800">{p.purchaseHeadName}</div><div className="text-slate-400">{p.purchaseSubHeadName}</div></> : <span className="text-slate-400">Uncategorized</span>}</td>
-                    <td className="px-3 py-3"><div className="font-medium text-slate-900">{p.productName}</div><div className="text-xs text-slate-400">{[p.variantTitle, p.sku].filter(Boolean).join(' · ')}{p.stockUpdated ? ` · stock ${p.previousStock}→${p.newStock}` : ' · record only'}</div></td>
+                    <td className="px-3 py-3"><div className="font-medium text-slate-900">{p.productName}</div><div className="text-xs text-slate-400">{[p.variantTitle, p.sku, p.hsnCode ? `HSN ${p.hsnCode}` : ''].filter(Boolean).join(' · ')}{p.stockUpdated ? ` · stock ${p.previousStock}→${p.newStock}` : ' · record only'}</div></td>
                     <td className="px-3 py-3 font-mono">{p.quantity}</td>
                     <td className="px-3 py-3 font-mono">{inr(p.unitPrice)}</td>
                     <td className="px-3 py-3 font-mono font-semibold">{inr(p.totalAmount)}</td>
@@ -514,8 +569,8 @@ const Purchases = () => {
                       </div>
                     </td>
                     <td className="px-3 py-3"><ProofPhotoThumbs photos={p.proofPhotos} size="h-9 w-9" className="w-[130px]" /></td>
-                    <td className="px-3 py-3"><span className={`rounded-full border px-2.5 py-0.5 text-xs ${p.status === 'CANCELLED' ? 'border-rose-200 bg-rose-50 text-rose-700' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}>{p.status === 'CANCELLED' ? 'Cancelled' : 'Recorded'}</span></td>
-                    <td className="px-3 py-3 text-right">{p.fromAdminId && <span className="text-xs font-semibold text-slate-500">From admin</span>}{p.status === 'RECORDED' && !p.fromAdminId && <button type="button" data-testid="pur-cancel" onClick={() => { setCancelTarget(p); setCancelReason(''); setCancelError(''); }} className="cursor-pointer rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-xs font-semibold text-rose-600 hover:bg-rose-50">Cancel</button>}</td>
+                    <td className="px-3 py-3"><span className={`rounded-full border px-2.5 py-0.5 text-xs ${p.status === 'CANCELLED' ? 'border-rose-200 bg-rose-50 text-rose-700' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}>{p.status === 'CANCELLED' ? 'Cancelled' : 'Recorded'}</span>{p.status !== 'CANCELLED' && (() => { const st = p.paymentStatus || 'UNPAID'; const tone = st === 'PAID' ? 'text-emerald-700' : st === 'PARTIAL' ? 'text-amber-700' : 'text-rose-600'; const due = Math.max(0, Math.round((Number(p.totalAmount) || 0) * 100) - (p.paidPaise || 0)); return <div className={`mt-1 text-xs font-semibold ${tone}`} data-testid="pur-pay-status">{st === 'PAID' ? 'Paid' : st === 'PARTIAL' ? `Part paid · due ₹${(due / 100).toFixed(2)}` : 'Payment pending'}</div>; })()}</td>
+                    <td className="px-3 py-3 text-right">{p.fromAdminId && <span className="text-xs font-semibold text-slate-500">From admin</span>}{p.status === 'RECORDED' && !p.fromAdminId && (p.paymentStatus || 'UNPAID') !== 'PAID' && <button type="button" data-testid="pur-pay" onClick={() => openPay(p)} className="mr-1.5 cursor-pointer rounded-lg border-none bg-[#689A2B] px-2.5 py-1 text-xs font-bold text-white hover:bg-[#5a8624]">Pay</button>}{p.status === 'RECORDED' && !p.fromAdminId && !(p.paidPaise > 0) && <button type="button" data-testid="pur-cancel" onClick={() => { setCancelTarget(p); setCancelReason(''); setCancelError(''); }} className="cursor-pointer rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-xs font-semibold text-rose-600 hover:bg-rose-50">Cancel</button>}</td>
                   </tr>
                 ))}
             </tbody>
@@ -530,6 +585,24 @@ const Purchases = () => {
         </div>
       </div>
 
+      {payTarget && (
+        <div data-testid="pur-pay-modal" className="fixed inset-0 z-[200] flex items-center justify-center bg-slate-900/50 p-4" onClick={() => !paying && setPayTarget(null)}>
+          <form onSubmit={doPay} className="w-full max-w-md space-y-3 rounded-2xl bg-white p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-start justify-between"><h3 className="m-0 text-base font-bold text-slate-900">Record payment</h3><button type="button" onClick={() => setPayTarget(null)} className="cursor-pointer rounded-full border-none bg-slate-100 p-1.5 text-slate-500"><X size={14} /></button></div>
+            <p className="m-0 text-sm text-slate-600"><strong>{payTarget.productName}</strong> from {payTarget.supplierName}. Total ₹{Number(payTarget.totalAmount || 0).toFixed(2)}, still to pay <strong>₹{(dueOf(payTarget) / 100).toFixed(2)}</strong>.</p>
+            <div className="grid grid-cols-2 gap-3">
+              <div><label className={label}>Amount paid (₹) *</label><input data-testid="pur-pay-amount" inputMode="decimal" className={input} value={payForm.amount} onChange={(e) => setPayForm({ ...payForm, amount: e.target.value })} /></div>
+              <div><label className={label}>Paid on</label><input type="date" className={input} max={todayStr()} value={payForm.paidOn} onChange={(e) => setPayForm({ ...payForm, paidOn: e.target.value })} /></div>
+              <div><label className={label}>Paid by</label><select className={input} value={payForm.method} onChange={(e) => setPayForm({ ...payForm, method: e.target.value })}>{[['CASH', 'Cash'], ['UPI', 'UPI'], ['BANK_TRANSFER', 'Bank transfer'], ['CARD', 'Card'], ['CHEQUE', 'Cheque'], ['OTHER', 'Other']].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
+              <div><label className={label}>{['UPI', 'BANK_TRANSFER', 'CHEQUE'].includes(payForm.method) ? 'Reference *' : 'Reference'}</label><input data-testid="pur-pay-ref" className={input} value={payForm.reference} onChange={(e) => setPayForm({ ...payForm, reference: e.target.value })} placeholder="UTR / cheque no." maxLength={80} /></div>
+              <div className="col-span-2"><label className={label}>Note</label><input className={input} value={payForm.note} onChange={(e) => setPayForm({ ...payForm, note: e.target.value })} maxLength={200} /></div>
+            </div>
+            <p className="m-0 text-xs text-slate-500">You can pay in parts. This only records the payment you made to your supplier; the admin can see it.</p>
+            {payError && <div data-testid="pur-pay-error" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">{payError}</div>}
+            <div className="flex justify-end gap-2"><button type="button" onClick={() => setPayTarget(null)} disabled={paying} className="cursor-pointer rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700">Close</button><button type="submit" data-testid="pur-pay-save" disabled={paying} className="cursor-pointer rounded-xl border-none bg-[#689A2B] px-4 py-2 text-sm font-bold text-white disabled:opacity-60">{paying ? 'Saving…' : 'Save payment'}</button></div>
+          </form>
+        </div>
+      )}
       {cancelTarget && (
         <div data-testid="pur-cancel-modal" className="fixed inset-0 z-[200] flex items-center justify-center bg-slate-900/50 p-4" onClick={() => !cancelling && setCancelTarget(null)}>
           <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>

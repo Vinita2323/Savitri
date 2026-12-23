@@ -8,7 +8,9 @@ export const sellerPurchaseService = {
   rejectFromAdmin: async (id, reason = '') => (await API.post(`/seller-purchases/from-admin/${id}/reject`, { reason })).data,
   list: async (params = {}) => (await API.get('/seller-purchases', { params })).data,
   suppliers: async () => (await API.get('/seller-purchases/suppliers')).data,
+  quickAddProduct: async (payload) => (await API.post('/seller-purchases/products', payload)).data,
   create: async (payload) => (await API.post('/seller-purchases', payload)).data,
+  pay: async (id, payload) => (await API.post(`/seller-purchases/${id}/pay`, payload)).data,
   cancel: async (id, reason = '') => (await API.put(`/seller-purchases/${id}/cancel`, { reason })).data,
   // Uploads an invoice file and returns { invoiceFile } to send with a purchase (or to attach later).
   uploadInvoice: async (file) => {

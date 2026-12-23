@@ -117,6 +117,10 @@ rule('POST', '/admin-purchases(/products|/invoice|/proof)?', ['purchases.create'
 rule('PUT', '/admin-purchases/:/cancel', ['purchases.edit']);
 rule('POST', '/admin-purchases/transfers', ['purchases.create']);
 rule('PUT', '/admin-purchases/transfers/:/cancel', ['purchases.edit']);
+rule('GET', '/vendors(/.*)?', ['purchases.view']);
+rule('POST', '/vendors', ['purchases.create']);
+rule('PUT', '/vendors/:', ['purchases.edit']);
+rule('DELETE', '/vendors/:', ['purchases.delete']);
 rule('GET', '/purchase-manage/:/:', ['purchases.view']);
 rule('GET', '/purchase-manage/:/:/payments/:/slip', ['purchases.view']);
 rule('PUT', '/purchase-manage/:/:', ['purchases.edit']);

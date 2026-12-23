@@ -13,6 +13,7 @@ const sellerPurchaseSchema = new mongoose.Schema(
     product: { type: mongoose.Schema.Types.ObjectId, ref: 'Product', required: true, index: true },
     productName: { type: String, required: true, trim: true },
     sku: { type: String, trim: true, default: '' },
+    hsnCode: { type: String, trim: true, default: '' }, // HSN / SAC code of the goods bought (4 to 8 digits)
     variantSku: { type: String, trim: true, default: '' },
     variantTitle: { type: String, trim: true, default: '' },
     category: { type: String, trim: true, default: '' },

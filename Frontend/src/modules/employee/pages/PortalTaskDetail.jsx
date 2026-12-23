@@ -1,11 +1,54 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, Paperclip, Play, Send, Upload } from 'lucide-react';
+import { ArrowLeft, CalendarClock, Check, FolderOpen, Paperclip, Play, Send, Upload, User, Flag, Tag } from 'lucide-react';
 import employeePortalService from '../../../services/employeePortalService';
 import { Badge, Card, Field, Notice, Spinner, btnGhost, btnPrimary, fmtDate, fmtDateTime, inputCls, todayIST } from '../components/ui';
 
 const apiBase = () => (import.meta.env.VITE_API_URL || '').replace(/\/api\/?$/, '');
 const fileHref = (url) => (url?.startsWith('/uploads/') ? `${apiBase() || `${window.location.protocol}//${window.location.hostname}:5000`}${url}` : url);
+
+const STEPS = ['Assigned', 'Working', 'In review', 'Done'];
+const stepOf = (status) => ({ 'In Progress': 1, 'Submitted for Review': 2, Completed: 3 }[status] ?? 0);
+
+/** Where the task stands: four steps instead of a percentage */
+const Stepper = ({ status }) => {
+  const at = stepOf(status);
+  const rejected = status === 'Rejected';
+  return (
+    <ol className="list-none m-0 p-0 flex items-start" aria-label="Task stages">
+      {STEPS.map((label, i) => {
+        const done = !rejected && i < at || (!rejected && at === 3);
+        const current = !rejected && i === at && at !== 3;
+        return (
+          <li key={label} className="flex-1 flex flex-col items-center relative min-w-0">
+            {i > 0 && <span className={`absolute top-4 right-1/2 w-full h-0.5 ${!rejected && i <= at ? 'bg-emerald-500' : 'bg-slate-200'}`} />}
+            <span className={`relative z-10 w-8 h-8 rounded-full flex items-center justify-center text-[13px] font-bold border-2 ${done ? 'bg-emerald-500 border-emerald-500 text-white' : current ? 'bg-white border-emerald-500 text-emerald-700 ring-4 ring-emerald-100' : 'bg-white border-slate-200 text-slate-400'}`}>
+              {done ? <Check className="w-4 h-4" /> : i + 1}
+            </span>
+            <span className={`mt-2 text-[12px] sm:text-[13px] font-semibold text-center ${done || current ? 'text-slate-800' : 'text-slate-400'}`}>{label}</span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+};
+
+const daysLeft = (due) => {
+  if (!due) return null;
+  const a = new Date(todayIST() + 'T00:00:00').getTime();
+  const b = new Date(String(due).slice(0, 10) + 'T00:00:00').getTime();
+  return Math.round((b - a) / 86400000);
+};
+
+const Fact = ({ icon: Icon, label, children }) => (
+  <div className="flex items-start gap-3">
+    <span className="w-9 h-9 shrink-0 rounded-lg bg-slate-100 text-slate-500 flex items-center justify-center"><Icon className="w-4 h-4" /></span>
+    <div className="min-w-0">
+      <p className="m-0 text-[12px] font-semibold uppercase tracking-wide text-slate-400">{label}</p>
+      <div className="m-0 mt-0.5 text-[15px] font-semibold text-slate-800 break-words">{children}</div>
+    </div>
+  </div>
+);
 
 export default function PortalTaskDetail() {
   const { id } = useParams();
@@ -73,30 +116,29 @@ export default function PortalTaskDetail() {
   const closed = ['Completed', 'Rejected'].includes(task.status);
   const pendingExt = task.extensionRequests?.some((r) => r.status === 'Pending');
 
+  const left = task.dueDate ? daysLeft(task.dueDate) : null;
+  const dueChip = closed || left === null ? null
+    : left < 0 ? { t: `${-left} day${left === -1 ? '' : 's'} late`, c: 'bg-rose-100 text-rose-700' }
+    : left === 0 ? { t: 'Due today', c: 'bg-amber-100 text-amber-800' }
+    : left <= 2 ? { t: `${left} day${left === 1 ? '' : 's'} left`, c: 'bg-amber-100 text-amber-800' }
+    : { t: `${left} days left`, c: 'bg-emerald-100 text-emerald-700' };
+
   return (
     <div className="space-y-3 sm:space-y-5">
       <Link to="/employee/tasks" className="text-sm font-semibold text-emerald-700 inline-flex items-center gap-1 no-underline"><ArrowLeft className="w-4 h-4" /> My tasks</Link>
 
-      <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-xs font-semibold text-slate-400 m-0">{task.taskId} · {task.category}</p>
-            <h1 className="text-lg sm:text-xl font-bold text-slate-900 mt-1 mb-0 break-words leading-snug">{task.title}</h1>
-          </div>
-          <div className="flex gap-2 flex-wrap"><Badge status={task.priority} /><Badge status={task.isOverdue ? 'Overdue' : task.status} /></div>
+      <div className="grid lg:grid-cols-3 gap-3 sm:gap-5 items-start">
+      <div className="lg:col-span-2 space-y-3 sm:space-y-5 min-w-0">
+      <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+        <div className="p-4 sm:p-6">
+          <div className="flex flex-wrap gap-2 mb-3"><Badge status={task.priority} /><Badge status={task.isOverdue ? 'Overdue' : task.status} />{task.source === 'SELF' && <Badge tone="violet">Added by you</Badge>}</div>
+          <p className="text-xs font-semibold text-slate-400 m-0">{task.taskId}</p>
+          <h1 className="text-xl sm:text-2xl font-bold text-slate-900 mt-1 mb-0 break-words leading-snug">{task.title}</h1>
+          {task.description && <p className="text-[15px] text-slate-600 mt-3 mb-0 whitespace-pre-wrap break-words leading-relaxed">{task.description}</p>}
         </div>
-        {task.description && <p className="text-sm text-slate-700 mt-4 mb-0 whitespace-pre-wrap break-words">{task.description}</p>}
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4 mt-4 sm:mt-5 text-sm [&>div:last-child]:col-span-2 sm:[&>div:last-child]:col-span-1">
-          <div><p className="text-xs text-slate-500 font-semibold m-0">START</p><p className="m-0 mt-1 font-semibold text-slate-800">{fmtDate(task.startDate)}</p></div>
-          <div><p className="text-xs text-slate-500 font-semibold m-0">DEADLINE</p><p className={`m-0 mt-1 font-semibold ${task.isOverdue ? 'text-rose-600' : 'text-slate-800'}`}>{fmtDate(task.dueDate)}</p></div>
-          <div><p className="text-xs text-slate-500 font-semibold m-0">ASSIGNED BY</p><p className="m-0 mt-1 font-semibold text-slate-800">{task.source === 'SELF' ? 'You (added by yourself)' : task.createdBy?.name || 'Admin'}</p></div>
-        </div>
-        <div className="mt-4 sm:mt-5 flex items-center gap-3">
-          <div className="flex-1 h-2.5 bg-slate-100 rounded-full overflow-hidden"><div className="h-full bg-emerald-500 rounded-full transition-all" style={{ width: `${task.progressPercent || 0}%` }} /></div>
-          <span className="text-sm font-bold text-slate-700">{task.progressPercent || 0}%</span>
-        </div>
+        <div className="px-3 sm:px-6 py-5 bg-slate-50 border-t border-slate-100"><Stepper status={task.status} /></div>
         {task.reviewNotes && ['Reopened', 'Rejected', 'Completed'].includes(task.status) && (
-          <div className="mt-4"><Notice type={task.status === 'Completed' ? 'success' : 'warn'}><strong>Reviewer notes:</strong> {task.reviewNotes}</Notice></div>
+          <div className="p-4 sm:p-6 border-t border-slate-100"><Notice type={task.status === 'Completed' ? 'success' : 'warn'}><strong>Reviewer notes:</strong> {task.reviewNotes}</Notice></div>
         )}
       </div>
 
@@ -115,7 +157,7 @@ export default function PortalTaskDetail() {
 
             {inProgress && (
               <>
-                <Field label={`Progress: ${progress}%`}>
+                <Field label={`How far along are you? ${progress}%`}>
                   <div className="flex items-center gap-3">
                     <input type="range" min="0" max="99" value={progress} onChange={(e) => setProgress(Number(e.target.value))} className="flex-1 accent-emerald-600" />
                     <button type="button" className={btnGhost} disabled={busy || progress === task.progressPercent} onClick={() => run(() => employeePortalService.setProgress(id, progress), 'Progress saved.')}>Save</button>
@@ -208,6 +250,25 @@ export default function PortalTaskDetail() {
           </form>
         </div>
       </Card>
+      </div>
+
+      <aside className="lg:sticky lg:top-4 space-y-3 sm:space-y-5">
+        <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4">
+          <div className={`rounded-xl px-4 py-3.5 ${dueChip ? dueChip.c : 'bg-slate-100 text-slate-700'}`}>
+            <p className="m-0 text-[12px] font-semibold uppercase tracking-wide opacity-70">{closed ? 'Finished' : 'Deadline'}</p>
+            <p className="m-0 mt-0.5 text-[22px] font-extrabold leading-tight">{closed ? (task.status === 'Completed' ? 'Completed' : 'Closed') : dueChip ? dueChip.t : 'No deadline'}</p>
+            <p className="m-0 mt-0.5 text-[14px] font-semibold opacity-80">{task.dueDate ? fmtDate(task.dueDate) : ''}</p>
+          </div>
+          <Fact icon={CalendarClock} label="Start date">{fmtDate(task.startDate)}</Fact>
+          <Fact icon={User} label="Assigned by">{task.source === 'SELF' ? 'You (added by yourself)' : task.createdBy?.name || 'Admin'}</Fact>
+          <Fact icon={Flag} label="Priority">{task.priority}</Fact>
+          {task.category && <Fact icon={Tag} label="Category">{task.category}</Fact>}
+          {(task.attachments?.length > 0 || submissions.some((x) => x.attachments?.length)) && (
+            <Fact icon={FolderOpen} label="Documents">{(task.attachments?.length || 0) + submissions.reduce((n, x) => n + (x.attachments?.length || 0), 0)} attached</Fact>
+          )}
+        </div>
+      </aside>
+      </div>
     </div>
   );
 }

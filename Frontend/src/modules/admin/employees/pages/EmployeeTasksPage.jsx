@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ChevronDown, Paperclip, Plus, Search, Send, X } from 'lucide-react';
+import { CheckCircle2, ChevronDown, ClipboardList, Clock, AlertTriangle, Paperclip, Plus, Search, Send, X } from 'lucide-react';
 import { useEmployee } from '../context/EmployeeContext';
 import { EmployeeHeader } from '../components/EmployeeHeader';
 import { NewTasksModal } from '../components/NewTasksModal';
@@ -23,18 +23,18 @@ const STATUS_LABEL = {
 const STATUS_TONE = {
   'Not started': 'bg-slate-100 text-slate-700',
   'Changes requested': 'bg-amber-100 text-amber-800',
-  'In progress': 'bg-blue-100 text-blue-800',
+  'In progress': 'bg-sky-50 text-sky-700',
   Blocked: 'bg-rose-100 text-rose-800',
   'Waiting for your review': 'bg-violet-100 text-violet-800',
-  Completed: 'bg-emerald-100 text-emerald-800',
+  Completed: 'bg-emerald-50 text-emerald-700',
   Rejected: 'bg-rose-100 text-rose-800',
   Overdue: 'bg-rose-100 text-rose-800',
 };
 
 const PRIORITY_TONE = {
-  Urgent: 'bg-rose-100 text-rose-800',
-  High: 'bg-amber-100 text-amber-800',
-  Medium: 'bg-blue-100 text-blue-800',
+  Urgent: 'bg-rose-50 text-rose-700',
+  High: 'bg-amber-50 text-amber-700',
+  Medium: 'bg-sky-50 text-sky-700',
   Low: 'bg-slate-100 text-slate-700',
 };
 
@@ -60,60 +60,82 @@ const lateness = (t) => {
 };
 
 const Pill = ({ label, tone }) => (
-  <span className={`inline-flex items-center px-3 py-1 rounded-full text-[13px] font-semibold whitespace-nowrap ${tone}`}>{label}</span>
+  <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[12px] font-semibold whitespace-nowrap ${tone}`}>{label}</span>
 );
 
 const labelCls = 'block text-[13px] font-semibold text-slate-700 mb-1.5';
 const inputCls =
   'w-full px-4 py-3 text-[15px] bg-white border border-slate-300 rounded-xl text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500';
 
-const AVATAR_TONES = ['bg-emerald-100 text-emerald-800', 'bg-blue-100 text-blue-800', 'bg-violet-100 text-violet-800', 'bg-amber-100 text-amber-800', 'bg-rose-100 text-rose-800', 'bg-cyan-100 text-cyan-800'];
+const AVATAR_TONES = ['bg-emerald-100/70 text-emerald-700', 'bg-sky-100/70 text-sky-700', 'bg-violet-100/70 text-violet-700', 'bg-amber-100/70 text-amber-700', 'bg-rose-100/70 text-rose-700', 'bg-cyan-100/70 text-cyan-700'];
 const toneFor = (key) => AVATAR_TONES[[...String(key)].reduce((a, c) => a + c.charCodeAt(0), 0) % AVATAR_TONES.length];
+
+const StatTile = ({ icon: Icon, label, value, tone, bg, active, onClick }) => (
+  <button type="button" onClick={onClick} className={`text-left flex items-center gap-3 px-3.5 py-2.5 rounded-xl border cursor-pointer transition ${bg} ${active ? 'ring-2 ring-emerald-500/40 border-emerald-400' : 'border-slate-100 hover:border-slate-200'}`}>
+    <span className={`w-9 h-9 shrink-0 rounded-lg flex items-center justify-center bg-white/80 ${tone}`}><Icon className="w-[18px] h-[18px]" /></span>
+    <span className="min-w-0">
+      <span className="block text-[20px] leading-none font-extrabold text-slate-900">{value}</span>
+      <span className="block text-[12px] font-semibold text-slate-600 mt-1 truncate">{label}</span>
+    </span>
+  </button>
+);
+
+// light card colours per person (stable), so the list is colourful without being heavy
+const CARD_TONES = ['bg-emerald-100/70 border-emerald-200', 'bg-sky-100/70 border-sky-200', 'bg-violet-100/70 border-violet-200', 'bg-amber-100/70 border-amber-200', 'bg-rose-100/70 border-rose-200', 'bg-cyan-100/70 border-cyan-200'];
+const cardToneFor = (key) => CARD_TONES[[...String(key)].reduce((a, c) => a + c.charCodeAt(0), 0) % CARD_TONES.length];
+// light row colours by task state
+const ROW_BG = { Overdue: 'bg-rose-100/60 hover:bg-rose-100', 'Waiting for your review': 'bg-violet-100/60 hover:bg-violet-100', 'In progress': 'bg-sky-100/60 hover:bg-sky-100', Blocked: 'bg-rose-100/60 hover:bg-rose-100', Completed: 'bg-emerald-100/60 hover:bg-emerald-100', 'Changes requested': 'bg-amber-100/60 hover:bg-amber-100' };
+
+const STRIPE = { Overdue: 'border-l-rose-500', 'Waiting for your review': 'border-l-violet-500', 'In progress': 'border-l-blue-500', Blocked: 'border-l-rose-400', Completed: 'border-l-emerald-500', 'Changes requested': 'border-l-amber-500' };
 
 /** Everything one person has been given, in a single card. Click it to open the list of their tasks. */
 const PersonGroup = ({ g, open, onToggle, onOpenTask, onGiveAnother }) => {
   const st = g.stats;
   const chips = [
-    st.overdue && { n: st.overdue, label: 'overdue', tone: 'bg-rose-100 text-rose-800' },
-    st.review && { n: st.review, label: 'to review', tone: 'bg-violet-100 text-violet-800' },
-    st.progress && { n: st.progress, label: 'in progress', tone: 'bg-blue-100 text-blue-800' },
-    st.notStarted && { n: st.notStarted, label: 'not started', tone: 'bg-slate-100 text-slate-700' },
-    st.done && { n: st.done, label: 'completed', tone: 'bg-emerald-100 text-emerald-800' },
+    st.overdue && { n: st.overdue, label: 'overdue', tone: 'bg-rose-50 text-rose-700 ring-1 ring-rose-100' },
+    st.review && { n: st.review, label: 'to review', tone: 'bg-violet-50 text-violet-700 ring-1 ring-violet-100' },
+    st.progress && { n: st.progress, label: 'in progress', tone: 'bg-sky-50 text-sky-700 ring-1 ring-sky-100' },
+    st.notStarted && { n: st.notStarted, label: 'not started', tone: 'bg-white text-slate-600 ring-1 ring-slate-200' },
+    st.done && { n: st.done, label: 'completed', tone: 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-100' },
     st.rejected && { n: st.rejected, label: 'rejected', tone: 'bg-slate-200 text-slate-700' },
   ].filter(Boolean);
   const pctDone = st.total ? Math.round((st.done / st.total) * 100) : 0;
 
   return (
-    <div data-testid="tg-card" data-person={g.name} className={`bg-white border rounded-2xl overflow-hidden transition ${open ? 'border-emerald-400 shadow-sm' : 'border-slate-200 hover:border-emerald-300'}`}>
-      <button type="button" data-testid="tg-toggle" aria-expanded={open} onClick={onToggle} className="w-full text-left p-5 flex items-center gap-4 bg-white hover:bg-slate-50/70 border-0 cursor-pointer">
-        <span className={`w-12 h-12 shrink-0 rounded-full flex items-center justify-center text-[18px] font-extrabold ${toneFor(g.key)}`}>{(g.name || '?').trim().charAt(0).toUpperCase()}</span>
+    <div data-testid="tg-card" data-person={g.name} className={`border rounded-xl overflow-hidden transition ${cardToneFor(g.key)} ${open ? 'shadow-sm' : 'hover:shadow-sm'}`}>
+      <button type="button" data-testid="tg-toggle" aria-expanded={open} onClick={onToggle} className="w-full text-left px-4 py-3 flex items-center gap-3 bg-transparent hover:bg-white/40 border-0 cursor-pointer">
+        <span className={`w-9 h-9 shrink-0 rounded-full flex items-center justify-center text-[15px] font-extrabold ${toneFor(g.key)}`}>{(g.name || '?').trim().charAt(0).toUpperCase()}</span>
         <div className="min-w-0 flex-1">
-          <p className="text-[17px] font-extrabold text-slate-900 m-0 truncate">{g.name}</p>
-          <p className="text-[14px] text-slate-500 mt-0.5 mb-0 truncate">{[g.designation, `${st.total} task${st.total === 1 ? '' : 's'}`].filter(Boolean).join(' · ')}</p>
-          <div className="flex flex-wrap gap-2 mt-2.5">
-            {chips.map((c) => <span key={c.label} className={`inline-flex items-center px-2.5 py-1 rounded-full text-[12.5px] font-semibold ${c.tone}`}>{c.n} {c.label}</span>)}
+          <p className="text-[15px] font-extrabold text-slate-900 m-0 truncate">{g.name}</p>
+          <p className="text-[12.5px] text-slate-500 mt-0 mb-0 truncate">{[g.designation, `${st.total} task${st.total === 1 ? '' : 's'}`].filter(Boolean).join(' · ')}</p>
+          <div className="flex flex-wrap gap-1.5 mt-1.5">
+            {chips.map((c) => <span key={c.label} className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11.5px] font-semibold ${c.tone}`}>{c.n} {c.label}</span>)}
           </div>
         </div>
-        <div className="hidden sm:block w-44 shrink-0">
-          <p className="text-[13px] font-semibold text-slate-600 m-0 mb-1.5 text-right">{st.done} of {st.total} done</p>
-          <div className="h-2.5 bg-slate-100 rounded-full overflow-hidden"><div className="h-full bg-emerald-500 rounded-full" style={{ width: `${pctDone}%` }} /></div>
+        <div className="hidden sm:block w-36 shrink-0">
+          <p className="text-[12px] font-semibold text-slate-600 m-0 mb-1 text-right">{st.done} of {st.total} done · {pctDone}%</p>
+          <div className="h-2 bg-white/80 rounded-full overflow-hidden flex">
+            <div className="h-full bg-emerald-500" style={{ width: `${st.total ? (st.done / st.total) * 100 : 0}%` }} />
+            <div className="h-full bg-blue-400" style={{ width: `${st.total ? (st.progress / st.total) * 100 : 0}%` }} />
+            <div className="h-full bg-rose-400" style={{ width: `${st.total ? (st.overdue / st.total) * 100 : 0}%` }} />
+          </div>
         </div>
         <ChevronDown className={`w-5 h-5 text-slate-400 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
 
       {open && (
-        <div data-testid="tg-tasks" className="border-t border-slate-100 bg-slate-50/50">
-          <ul className="m-0 p-0 list-none divide-y divide-slate-100">
+        <div data-testid="tg-tasks" className="border-t border-white/70 bg-white/40 p-2">
+          <ul className="m-0 p-0 list-none space-y-1.5">
             {g.tasks.map((t) => {
               const label = statusOf(t);
               const others = (t.assignedEmployees || []).filter((a) => String(a.employee || a.name) !== g.key).map((a) => a.name);
               return (
                 <li key={t._id}>
-                  <button type="button" data-testid="tg-task" onClick={() => onOpenTask(t._id)} className="w-full text-left px-5 sm:px-7 py-4 bg-transparent hover:bg-white border-0 cursor-pointer">
+                  <button type="button" data-testid="tg-task" onClick={() => onOpenTask(t._id)} className={`w-full text-left px-3.5 py-2.5 rounded-lg border-0 border-l-4 cursor-pointer ${STRIPE[label] || 'border-l-slate-300'} ${ROW_BG[label] || 'bg-white hover:bg-slate-50'}`}>
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="text-[16px] font-bold text-slate-900 m-0 break-words">{t.title}</p>
-                        <p className="text-[14px] text-slate-500 mt-1 mb-0">
+                        <p className="text-[14.5px] font-bold text-slate-900 m-0 break-words">{t.title}</p>
+                        <p className="text-[12.5px] text-slate-500 mt-0.5 mb-0">
                           Given <strong className="font-semibold text-slate-700">{fmtDate(t.startDate || t.createdAt)}</strong> · Due{' '}
                           <strong className={`font-semibold ${isOverdue(t) ? 'text-rose-600' : 'text-slate-700'}`}>{fmtDate(t.dueDate)}</strong>
                           {t.completedAt ? <> · Completed <strong className="font-semibold text-emerald-700">{fmtDate(t.completedAt)}</strong> <span className="text-slate-400">({lateness(t)})</span></> : null}
@@ -126,9 +148,9 @@ const PersonGroup = ({ g, open, onToggle, onOpenTask, onGiveAnother }) => {
                         <Pill label={label} tone={STATUS_TONE[label] || STATUS_TONE['Not started']} />
                       </div>
                     </div>
-                    <div className="mt-3 flex items-center gap-3">
-                      <div className="flex-1 h-2 bg-slate-200/70 rounded-full overflow-hidden"><div className="h-full bg-emerald-500 rounded-full" style={{ width: `${t.progressPercent || 0}%` }} /></div>
-                      <span className="text-[14px] font-semibold text-slate-600 w-11 text-right">{t.progressPercent || 0}%</span>
+                    <div className="mt-2 flex items-center gap-2.5">
+                      <div className="flex-1 h-1.5 bg-white/80 rounded-full overflow-hidden"><div className="h-full bg-emerald-500 rounded-full" style={{ width: `${t.progressPercent || 0}%` }} /></div>
+                      <span className="text-[12px] font-semibold text-slate-600 w-9 text-right">{t.progressPercent || 0}%</span>
                     </div>
                   </button>
                 </li>
@@ -136,8 +158,8 @@ const PersonGroup = ({ g, open, onToggle, onOpenTask, onGiveAnother }) => {
             })}
           </ul>
           {g.employeeId && (
-            <div className="px-5 sm:px-7 py-3 border-t border-slate-100 bg-white">
-              <button type="button" data-testid="tg-give" onClick={() => onGiveAnother(g.employeeId)} className="inline-flex items-center gap-2 text-[14px] font-bold text-emerald-700 hover:text-emerald-800 bg-transparent border-0 cursor-pointer p-0"><Plus className="w-4 h-4" /> Give {g.name} another task</button>
+            <div className="px-2 pt-2 pb-0.5">
+              <button type="button" data-testid="tg-give" onClick={() => onGiveAnother(g.employeeId)} className="inline-flex items-center gap-2 text-[13px] font-bold text-emerald-700 hover:text-emerald-800 bg-transparent border-0 cursor-pointer p-0"><Plus className="w-4 h-4" /> Give {g.name} another task</button>
             </div>
           )}
         </div>
@@ -193,7 +215,13 @@ export const EmployeeTasksPage = ({ onNavigate }) => {
     return inScope
       .filter((t) => (filter === 'ALL' ? true : filter === 'OVERDUE' ? isOverdue(t) : f.statuses.includes(t.status)))
       .filter((t) => !q || t.title?.toLowerCase().includes(q) || t.taskId?.toLowerCase().includes(q) || t.assignedEmployees?.some((a) => a.name?.toLowerCase().includes(q)))
-      .sort((a, b) => new Date(a.dueDate) - new Date(b.dueDate));
+      .sort((a, b) => {
+        // Tasks the employee added themselves come first, newest on top; the rest follow by due date
+        const as = a.source === 'SELF' ? 1 : 0, bs = b.source === 'SELF' ? 1 : 0;
+        if (as !== bs) return bs - as;
+        if (as) return new Date(b.createdAt || 0) - new Date(a.createdAt || 0);
+        return new Date(a.dueDate) - new Date(b.dueDate);
+      });
   }, [inScope, filter, search]);
 
   // One entry per person; a task shared by several people appears under each of them
@@ -221,7 +249,11 @@ export const EmployeeTasksPage = ({ onNavigate }) => {
         });
         return { ...g, stats };
       })
-      .sort((a, b) => b.stats.overdue - a.stats.overdue || a.name.localeCompare(b.name));
+      .sort((a, b) => {
+        // A person who just added their own task moves to the top
+        const ln = (g) => Math.max(0, ...g.tasks.filter((t) => t.source === 'SELF').map((t) => new Date(t.createdAt || 0).getTime()));
+        return ln(b) - ln(a) || b.stats.overdue - a.stats.overdue || a.name.localeCompare(b.name);
+      });
   }, [visible]);
   // A new filter or search starts from the default (a lone person opens by itself, otherwise cards are closed)
   useEffect(() => { setOpenGroups({}); }, [filter, search]);
@@ -241,7 +273,7 @@ export const EmployeeTasksPage = ({ onNavigate }) => {
     <div className="min-h-screen bg-slate-50 pb-12">
       <EmployeeHeader activeTabName="tasks" onNavigate={onNavigate} />
 
-      <div className="px-6 pt-6 space-y-5 max-w-6xl">
+      <div className="px-5 pt-4 space-y-3.5 max-w-7xl">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h2 className="text-xl font-extrabold text-slate-900 m-0">Tasks</h2>
@@ -259,22 +291,29 @@ export const EmployeeTasksPage = ({ onNavigate }) => {
           </div>
         )}
 
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="flex flex-wrap gap-2">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+          <StatTile icon={ClipboardList} label="All tasks" value={counts.ALL} bg="bg-slate-50" tone="text-slate-700" active={filter === 'ALL'} onClick={() => setFilter('ALL')} />
+          <StatTile icon={Clock} label="In progress" value={counts.PROGRESS} bg="bg-sky-50" tone="text-sky-700" active={filter === 'PROGRESS'} onClick={() => setFilter('PROGRESS')} />
+          <StatTile icon={AlertTriangle} label="Overdue" value={counts.OVERDUE} bg="bg-rose-50" tone="text-rose-700" active={filter === 'OVERDUE'} onClick={() => setFilter('OVERDUE')} />
+          <StatTile icon={CheckCircle2} label="Completed" value={counts.DONE} bg="bg-emerald-50" tone="text-emerald-700" active={filter === 'DONE'} onClick={() => setFilter('DONE')} />
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3 bg-white border border-slate-200 rounded-xl p-2">
+          <div className="flex flex-wrap gap-1 p-0.5 bg-slate-100 rounded-lg">
             {FILTERS.map((f) => (
               <button
                 key={f.id}
                 type="button"
                 onClick={() => setFilter(f.id)}
-                className={`px-4 py-2.5 rounded-full text-[15px] font-semibold border cursor-pointer ${filter === f.id ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'}`}
+                className={`px-3.5 py-1.5 rounded-md text-[13.5px] font-semibold border-0 cursor-pointer ${filter === f.id ? 'bg-white text-emerald-700 shadow-sm' : 'bg-transparent text-slate-600 hover:text-slate-900'}`}
               >
-                {f.label} <span className={filter === f.id ? 'text-emerald-100' : 'text-slate-400'}>{counts[f.id]}</span>
+                {f.label} <span className={filter === f.id ? 'text-emerald-500' : 'text-slate-400'}>{counts[f.id]}</span>
               </button>
             ))}
           </div>
           <div className="relative flex-1 min-w-60 max-w-md ml-auto">
             <Search className="w-5 h-5 absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input className={`${inputCls} pl-12`} placeholder="Search by task or employee name" value={search} onChange={(e) => setSearch(e.target.value)} />
+            <input className={`${inputCls} pl-12 !py-2 !text-[14px] bg-slate-50`} placeholder="Search by task or employee name" value={search} onChange={(e) => setSearch(e.target.value)} />
           </div>
         </div>
 
@@ -284,7 +323,7 @@ export const EmployeeTasksPage = ({ onNavigate }) => {
             <p className="text-[15px] text-slate-500 mt-1.5 mb-0">{inScope.length === 0 ? 'Click “New task” to give work to an employee.' : 'Try another tab or clear the search.'}</p>
           </div>
         ) : (
-          <div className="space-y-3">
+          <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p data-testid="tg-summary" className="m-0 text-[14px] font-semibold text-slate-500">{groups.length} {groups.length === 1 ? 'person' : 'people'} · {visible.length} task{visible.length === 1 ? '' : 's'}</p>
               {groups.length > 1 && (

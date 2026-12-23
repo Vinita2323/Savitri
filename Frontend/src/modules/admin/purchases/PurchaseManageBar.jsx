@@ -1,15 +1,20 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Download, Pencil, Trash2, Wallet } from 'lucide-react';
 import purchaseManageService from '../../../services/purchaseManageService';
 import PurchaseHeadSelector from '../../../components/PurchaseHeadSelector';
 import { Notice, btnDanger, btnGhost, btnPrimary, inputCls } from '../../employee/components/ui';
 import { Labeled, Modal, METHODS, PayChip, fmtMoney, today } from './purchaseUi';
 
+/** The edit form's starting values for one purchase */
+const editValues = (kind, p) => (kind === 'dung'
+  ? { farmerName: p.farmer.name, farmerPhone: p.farmer.phone, village: p.farmer.village, dungType: p.dungType, vehicleNo: p.vehicleNo, notes: p.notes, purchaseDate: p.purchaseDate, quantity: String(p.quantity), unit: p.unit, rate: String(p.ratePaise / 100), reason: '' }
+  : { ...(kind === 'seller' ? { hsnCode: p.hsnCode || '', unitPrice: p.unitPrice != null ? String(p.unitPrice) : '' } : {}), supplierName: p.supplierName, supplierPhone: p.supplierPhone, supplierEmail: p.supplierEmail, supplierAddress: p.supplierAddress, invoiceNumber: p.invoiceNumber, notes: p.notes, purchaseDate: p.purchaseDate, purchaseHeadId: p.purchaseHeadId, purchaseSubHeadId: p.purchaseSubHeadId, reason: '' });
+
 /**
  * Edit / Pay / Delete for one purchase (dung, admin or seller). Buttons carry data-perm, so an admin only sees what the
  * Super Admin has allowed; reversing a payment is Super Admin only. The server enforces all of it again.
  */
-export default function PurchaseManageBar({ kind, id, onChanged, onDeleted }) {
+export default function PurchaseManageBar({ kind, id, onChanged, onDeleted, payOnly = false, autoOpen = '' }) {
   const [p, setP] = useState(null);
   const [mode, setMode] = useState(null); // edit | pay | delete | reverse
   const [target, setTarget] = useState(null);
@@ -17,7 +22,21 @@ export default function PurchaseManageBar({ kind, id, onChanged, onDeleted }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const load = useCallback(() => purchaseManageService.get(kind, id).then((r) => { setP(r.purchase); setError(''); }).catch((e) => setError(e.message)), [kind, id]);
+  const autoDone = useRef(false);
+  const load = useCallback(() => purchaseManageService.get(kind, id).then((r) => {
+    setP(r.purchase); setError('');
+    // opened from a "Pay" button: go straight to the payment form
+    const x = r.purchase;
+    if (autoOpen === 'pay' && !autoDone.current && x.status === 'RECORDED' && x.balancePaise > 0) {
+      autoDone.current = true;
+      setF({ amount: String(x.balancePaise / 100), method: 'CASH', reference: '', paidOn: today(), note: '' });
+      setMode('pay');
+    } else if (autoOpen === 'edit' && !autoDone.current && x.status !== 'CANCELLED') {
+      autoDone.current = true;
+      setF(editValues(kind, x));
+      setMode('edit');
+    }
+  }).catch((e) => setError(e.message)), [kind, id, autoOpen]);
   useEffect(() => { setP(null); load(); }, [load]);
   if (!p) return error ? <Notice type="error">{error}</Notice> : null;
 
@@ -27,14 +46,13 @@ export default function PurchaseManageBar({ kind, id, onChanged, onDeleted }) {
   const paid = isDung ? p.cashPaidPaise + (p.biogas?.valuePaise || 0) : p.paidPaise;
   const balance = isDung ? p.balancePaise : p.balancePaise;
   const payStatus = p.payStatus;
+  const priceLocked = kind === 'seller' && (p.payments || []).some((x) => !x.reversed);
   const lockedAmount = isDung && (p.cashPaidPaise > 0 || p.biogas);
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
 
   const start = (m) => {
     setError(''); setMode(m);
-    if (m === 'edit') setF(isDung
-      ? { farmerName: p.farmer.name, farmerPhone: p.farmer.phone, village: p.farmer.village, dungType: p.dungType, vehicleNo: p.vehicleNo, notes: p.notes, purchaseDate: p.purchaseDate, quantity: String(p.quantity), unit: p.unit, rate: String(p.ratePaise / 100), reason: '' }
-      : { supplierName: p.supplierName, supplierPhone: p.supplierPhone, supplierEmail: p.supplierEmail, supplierAddress: p.supplierAddress, invoiceNumber: p.invoiceNumber, notes: p.notes, purchaseDate: p.purchaseDate, purchaseHeadId: p.purchaseHeadId, purchaseSubHeadId: p.purchaseSubHeadId, reason: '' });
+    if (m === 'edit') setF(editValues(kind, p));
     if (m === 'pay') setF({ amount: String(balance / 100), method: 'CASH', reference: '', paidOn: today(), note: '' });
     if (m === 'delete' || m === 'reverse') setF({ reason: '' });
   };
@@ -44,6 +62,7 @@ export default function PurchaseManageBar({ kind, id, onChanged, onDeleted }) {
     const body = { ...f };
     if (isDung && lockedAmount) { delete body.quantity; delete body.unit; delete body.rate; }
     if (!isDung && !body.purchaseHeadId) { delete body.purchaseHeadId; delete body.purchaseSubHeadId; }
+    if (kind === 'seller' && (priceLocked || String(body.unitPrice) === String(p.unitPrice))) delete body.unitPrice;
     return run(() => purchaseManageService.edit(kind, id, body));
   };
   const livePays = (p.payments || []);
@@ -75,8 +94,8 @@ export default function PurchaseManageBar({ kind, id, onChanged, onDeleted }) {
       )}
       <div className="flex flex-wrap gap-2">
         {open && balance > 0 && <button type="button" data-perm="purchases.manage" data-testid="mg-pay" className={btnPrimary} onClick={() => start('pay')}><Wallet size={14} /> Pay</button>}
-        {p.status !== 'CANCELLED' && <button type="button" data-perm="purchases.edit" data-testid="mg-edit" className={btnGhost} onClick={() => start('edit')}><Pencil size={14} /> Edit</button>}
-        <button type="button" data-perm="purchases.delete" data-testid="mg-delete" className={btnDanger} onClick={() => start('delete')}><Trash2 size={14} /> Delete</button>
+        {!payOnly && p.status !== 'CANCELLED' && <button type="button" data-perm="purchases.edit" data-testid="mg-edit" className={btnGhost} onClick={() => start('edit')}><Pencil size={14} /> Edit</button>}
+        {!payOnly && <button type="button" data-perm="purchases.delete" data-testid="mg-delete" className={btnDanger} onClick={() => start('delete')}><Trash2 size={14} /> Delete</button>}
       </div>
 
       {mode === 'edit' && (
@@ -100,9 +119,11 @@ export default function PurchaseManageBar({ kind, id, onChanged, onDeleted }) {
               {kind === 'admin' && <Labeled label="Supplier email"><input className={inputCls} value={f.supplierEmail} onChange={set('supplierEmail')} /></Labeled>}
               {kind === 'admin' && <Labeled label="Supplier address"><input className={inputCls} value={f.supplierAddress} onChange={set('supplierAddress')} /></Labeled>}
               <Labeled label="Invoice no."><input className={inputCls} value={f.invoiceNumber} onChange={set('invoiceNumber')} /></Labeled>
+              {kind === 'seller' && <Labeled label="HSN code" hint="4 to 8 digits"><input data-testid="mg-hsn" className={inputCls} inputMode="numeric" maxLength={8} value={f.hsnCode} onChange={(e) => setF((x) => ({ ...x, hsnCode: e.target.value.replace(/\D/g, '').slice(0, 8) }))} /></Labeled>}
+              {kind === 'seller' && <Labeled label="Price per unit (₹)" hint={priceLocked ? 'Locked: a payment was recorded' : `Quantity ${p.quantity} stays the same; the total follows the price`}><input data-testid="mg-unitprice" className={inputCls} inputMode="decimal" disabled={priceLocked} value={f.unitPrice} onChange={set('unitPrice')} /></Labeled>}
               <Labeled label="Purchase date"><input type="date" className={inputCls} max={today()} value={f.purchaseDate} onChange={set('purchaseDate')} /></Labeled>
               <div className="sm:col-span-2"><PurchaseHeadSelector mode="form" headId={f.purchaseHeadId} subHeadId={f.purchaseSubHeadId} selectClassName={inputCls} labelClassName="block text-xs font-semibold text-slate-600 mb-1" onChange={({ purchaseHeadId, purchaseSubHeadId }) => setF((x) => ({ ...x, purchaseHeadId, purchaseSubHeadId }))} /></div>
-              <p className="sm:col-span-2 m-0 text-xs text-slate-500">Products, quantity and price are locked because they changed your stock. To change them, delete this purchase (the stock is taken back) and enter it again.</p>
+              <p className="sm:col-span-2 m-0 text-xs text-slate-500">{kind === 'seller' ? 'Product and quantity are locked because they changed the stock.' : 'Products, quantity and price are locked because they changed the stock.'} To change them, delete this purchase (the stock is taken back) and enter it again.</p>
             </>)}
             <div className="sm:col-span-2"><Labeled label="Notes"><input className={inputCls} value={f.notes} onChange={set('notes')} maxLength={500} /></Labeled></div>
             <div className="sm:col-span-2"><Labeled label="Reason for the change *"><input data-testid="mg-edit-reason" className={inputCls} value={f.reason} onChange={set('reason')} maxLength={300} /></Labeled></div>
