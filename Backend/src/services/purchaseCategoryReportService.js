@@ -84,7 +84,7 @@ const finish = (t) => {
 const loadAdmin = async ({ brandOnly, range, extra }) => {
   const docs = await AdminPurchase.find({ ...brandOnly, ...extra, status: 'RECORDED', ...dateMatch(range) }).lean();
   const [products, admins, gstinOf] = await Promise.all([
-    byId(Product, docs.flatMap((d) => d.lines.map((l) => l.product)), 'category'),
+    byId(Product, docs.flatMap((d) => d.lines.map((l) => l.product)), 'category hsnCode'),
     byId(Admin, docs.filter((d) => !d.adminName).map((d) => d.adminId), 'name email'),
     vendorGstins(docs),
   ]);
@@ -98,7 +98,7 @@ const loadAdmin = async ({ brandOnly, range, extra }) => {
       subtotalPaise: d.subtotalPaise || 0, taxPaise: d.gstPaise || 0, otherPaise: d.additionalExpensesPaise || 0, discountPaise: d.discountPaise || 0,
       totalPaise: d.finalPaise || 0, paidPaise: d.paidPaise || 0,
       lines: d.lines.map((l) => ({
-        productName: l.productName + (l.variantTitle ? ` (${l.variantTitle})` : ''), sku: l.variantSku || l.sku || '',
+        productName: l.productName + (l.variantTitle ? ` (${l.variantTitle})` : ''), sku: l.variantSku || l.sku || '', hsnCode: products.get(String(l.product))?.hsnCode || '',
         category: products.get(String(l.product))?.category || d.purchaseHeadName || '', quantity: l.quantity, unit: l.unit || '',
         price: rs(l.unitPricePaise), amount: rs(l.subtotalPaise), gstPercent: (l.gstPercentX100 || 0) / 100, gst: rs(l.gstPaise),
       })),
@@ -108,7 +108,7 @@ const loadAdmin = async ({ brandOnly, range, extra }) => {
 
 const loadSeller = async ({ sellerIds, range, extra }) => {
   const docs = await SellerPurchase.find({ $and: [sellerIds ? { sellerId: { $in: sellerIds } } : {}, extra], status: 'RECORDED', ...dateMatch(range) }).lean();
-  const [sellers, gstinOf] = await Promise.all([byId(Seller, docs.map((d) => d.sellerId), 'businessName ownerName gstNumber brandId'), vendorGstins(docs)]);
+  const [sellers, products, gstinOf] = await Promise.all([byId(Seller, docs.map((d) => d.sellerId), 'businessName ownerName gstNumber brandId'), byId(Product, docs.map((d) => d.product), 'hsnCode'), vendorGstins(docs)]);
   return docs.map((d) => {
     const s = sellers.get(String(d.sellerId));
     const totalPaise = toPaise(d.totalAmount);
@@ -119,8 +119,8 @@ const loadSeller = async ({ sellerIds, range, extra }) => {
       vendorName: d.supplierName || '', vendorPhone: d.supplierPhone || '', vendorGstin: gstinOf(d.supplierName, s?.brandId), purchaserGstin: String(s?.gstNumber || '').toUpperCase(), ...paymentInfo(d), notes: d.notes || '',
       subtotalPaise: totalPaise, taxPaise: 0, otherPaise: 0, discountPaise: 0, totalPaise, paidPaise: d.paidPaise || 0,
       lines: [{
-        productName: d.productName + (d.variantTitle ? ` (${d.variantTitle})` : ''), sku: d.variantSku || d.sku || '', category: d.category || d.purchaseHeadName || '',
-        quantity: d.quantity, unit: d.unit || '', price: Number(d.unitPrice) || 0, amount: rs(totalPaise), gstPercent: 0, gst: 0,
+        productName: d.productName + (d.variantTitle ? ` (${d.variantTitle})` : ''), sku: d.variantSku || d.sku || '', category: d.category || d.purchaseHeadName || '', hsnCode: d.hsnCode || products.get(String(d.product))?.hsnCode || '',
+        quantity: d.quantity, unit: d.unit || '', price: Number(d.unitPrice) || 0, amount: rs(totalPaise), gstPercent: null, gst: 0, // no GST is recorded on these
       }],
     });
   });
@@ -141,8 +141,8 @@ const loadEmployee = async ({ brandOnly, range, extra }) => {
       vendorName: d.farmer?.name || '', vendorPhone: d.farmer?.phone || '', vendorGstin: '', purchaserGstin: companyGstin(), ...info, notes: d.notes || '',
       subtotalPaise: totalPaise, taxPaise: 0, otherPaise: 0, discountPaise: 0, totalPaise, paidPaise,
       lines: [{
-        productName: `${words(d.dungType)} dung${d.quality ? ` (${words(d.quality)})` : ''}`, sku: '', category: 'Dung', quantity, unit: words(d.unit),
-        price: rs(d.ratePaise), amount: rs(totalPaise), gstPercent: 0, gst: 0,
+        productName: `${words(d.dungType)} dung${d.quality ? ` (${words(d.quality)})` : ''}`, sku: '', category: 'Dung', hsnCode: '', quantity, unit: words(d.unit),
+        price: rs(d.ratePaise), amount: rs(totalPaise), gstPercent: null, gst: 0,
       }],
     });
   });

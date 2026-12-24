@@ -24,7 +24,7 @@ const mockAll = (t) => {
   const admin = t.mock.method(AdminPurchase, 'find', () => query([adminDoc('01', 'PUR-001', four), adminDoc('02', 'PUR-002', [line('Rice', 1, 60)])]));
   const seller = t.mock.method(SellerPurchase, 'find', () => query([{ _id: oid('03'), sellerId: oid('30'), purchaseId: 'SP-1', productName: '=HYPERLINK("x")', quantity: 3, unitPrice: 10, totalAmount: 30, supplierName: 'V', purchaseDate: new Date('2026-12-23T20:00:00Z'), paidPaise: 3000 }]));
   const dung = t.mock.method(DungPurchase, 'find', () => query([{ _id: oid('04'), code: 'DNG-1', employeeName: 'Asha', farmer: { name: 'Farmer' }, dungType: 'COW', unit: 'QUINTAL', quantityMilli: 2000, ratePaise: 10000, amountPaise: 20000, cashPaidPaise: 0, purchaseDate: '2026-12-24' }]));
-  t.mock.method(Product, 'find', () => query([{ _id: oid('10'), category: 'Grocery' }]));
+  t.mock.method(Product, 'find', () => query([{ _id: oid('10'), category: 'Grocery', hsnCode: '1006' }]));
   t.mock.method(Seller, 'find', () => query([{ _id: oid('30'), ownerName: 'Meena', businessName: 'Meena Store' }]));
   t.mock.method(Vendor, 'find', () => query([{ nameKey: 'same vendor', brandId: '', gstin: '23ABCDE1234F1Z5' }]));
   return { admin, seller, dung };
@@ -42,6 +42,8 @@ test('one purchase with four products is one entry; same day and vendor stays se
   assert.equal(first.paymentMethod, 'UPI');
   assert.equal(first.transactionReference, 'TXN1');
   assert.equal(first.lines[0].category, 'Grocery');
+  assert.equal(first.lines[0].hsnCode, '1006');
+  assert.equal(first.lines[0].gstPercent, 0);
   assert.equal(first.vendorGstin, '23ABCDE1234F1Z5');
   assert.deepEqual(summarize(list), { totalPurchases: 2, totalProducts: 5, totalQuantity: 86, totalAmount: 9860, totalTax: 0, totalPaid: 0 });
 });
@@ -53,6 +55,7 @@ test('each category reads only its own records, with real names and IST dates', 
   assert.equal(s.purchaserName, 'Meena (Meena Store)');
   assert.equal(s.date, '2026-12-24');
   assert.equal(s.paymentStatus, 'Paid');
+  assert.equal(s.lines[0].gstPercent, null); // sellers record no GST: not shown as 0%
   const emp = await loadTransactions({ category: 'employee', scope: all });
   assert.equal(emp[0].purchaserName, 'Asha');
   assert.equal(summarize(emp).totalQuantity, 200);

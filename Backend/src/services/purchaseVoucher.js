@@ -36,6 +36,7 @@ const metaRows = (t) => [
   ['Reference', t.transactionReference || '-'],
   ['Payment Status', t.paymentStatus],
 ];
+const rate = (l) => (l.gstPercent == null ? '-' : `${num(l.gstPercent)}%`); // '-' = no GST recorded
 const describe = (l) => [l.sku ? `SKU: ${l.sku}` : '', l.category, l.gst > 0 ? `GST ${l.gstPercent}%: ${money(l.gst)}` : ''].filter(Boolean).join('  |  ');
 const summaryRows = (t) => [
   ['Tax / GST', t.tax],
@@ -102,33 +103,33 @@ export const voucherPdf = (t, { brandName }, out) => {
   doc.y = y + ph;
 
   // items
-  const widths = [28, W - 28 - 62 - 82 - 92, 62, 82, 92];
-  const align = ['left', 'left', 'right', 'right', 'right'];
+  const widths = [24, W - 24 - 58 - 54 - 70 - 46 - 86, 58, 54, 70, 46, 86];
+  const align = ['left', 'left', 'left', 'right', 'right', 'right', 'right'];
   const cells = (height, draw, fill) => {
     let x = L;
     const top = doc.y;
     widths.forEach((w, i) => { box(x, top, w, height, fill); draw(i, x + 7, top, w - 14); x += w; });
     doc.y = top + height;
   };
-  const tableHead = () => cells(22, (i, x, top, w) => { font(9, '#FFFFFF'); text(['#', 'Item & Description', 'Qty', 'Rate', 'Amount'][i], x, top + 7, { width: w, align: align[i] }); }, BLUE);
+  const tableHead = () => cells(22, (i, x, top, w) => { font(9, '#FFFFFF'); text(['#', 'Item & Description', 'HSN', 'Qty', 'Rate', 'GST %', 'Amount'][i], x, top + 7, { width: w, align: align[i] }); }, BLUE);
   tableHead();
   t.lines.forEach((l, n) => {
     const info = describe(l);
     const h = font(9).heightOfString(l.productName, { width: widths[1] - 14 }) + (info ? font(8).heightOfString(info, { width: widths[1] - 14 }) + 1 : 0) + 8;
     if (room(Math.max(h, 26))) tableHead();
     cells(Math.max(h, 26), (i, x, top, w) => {
-      const value = [n + 1, l.productName, num(l.quantity), money(l.price), money(l.amount)][i];
+      const value = [n + 1, l.productName, l.hsnCode || '-', num(l.quantity), money(l.price), rate(l), money(l.amount)][i];
       font(9); text(value, x, top + 4, { width: w, align: align[i] });
       if (i === 1 && info) { font(8, MUTED); text(info, x, doc.y + 1, { width: w }); }
-      if (i === 2 && l.unit) { font(8, MUTED); text(l.unit, x, top + 15, { width: w, align: 'right' }); }
+      if (i === 3 && l.unit) { font(8, MUTED); text(l.unit, x, top + 15, { width: w, align: 'right' }); }
     });
   });
   room(22);
   y = doc.y;
-  box(L, y, W - 92, 22); box(L + W - 92, y, 92, 22);
+  box(L, y, W - 86, 22); box(L + W - 86, y, 86, 22);
   font(8.5, MUTED); text(`Products: ${t.totalItems}   |   Total quantity: ${num(t.totalQuantity)}`, L + 10, y + 7);
-  font(9, INK, true); text('Sub Total', L, y + 7, { width: W - 99, align: 'right' });
-  font(9); text(money(t.subtotal), L + W - 85, y + 7, { width: 78, align: 'right' });
+  font(9, INK, true); text('Sub Total', L, y + 7, { width: W - 93, align: 'right' });
+  font(9); text(money(t.subtotal), L + W - 79, y + 7, { width: 72, align: 'right' });
   doc.y = y + 22;
 
   // words and notes on the left, totals on the right
@@ -174,7 +175,7 @@ export const voucherExcel = (t, { brandName }) => {
   const wb = new ExcelJS.Workbook();
   wb.creator = COMPANY;
   const ws = wb.addWorksheet('Purchase Invoice', { views: [{ showGridLines: false }] });
-  [6, 46, 11, 9, 17, 19].forEach((w, i) => { ws.getColumn(i + 1).width = w; });
+  [6, 40, 12, 10, 9, 15, 9, 18].forEach((w, i) => { ws.getColumn(i + 1).width = w; });
   ws.pageSetup = { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0, margins: { left: 0.4, right: 0.4, top: 0.5, bottom: 0.5, header: 0.2, footer: 0.2 } };
 
   // a row made of merged cells: parts = [[from, to, value, style]]
@@ -193,31 +194,31 @@ export const voucherExcel = (t, { brandName }) => {
   };
   const right = { alignment: { horizontal: 'right' } };
 
-  add([[1, 2, COMPANY, { font: { bold: true, size: 15 } }], [3, 6, 'PURCHASE INVOICE', { font: { size: 22, color: { argb: 'FF14399A' } }, ...right }]], 36);
-  add([[1, 2, brandName, { font: GREY }], [3, 6, '']]);
-  metaRows(t).forEach(([k, v]) => add([[1, 1, ''], [2, 2, `${k}:  ${v}`], [3, 6, '']]));
+  add([[1, 2, COMPANY, { font: { bold: true, size: 15 } }], [3, 8, 'PURCHASE INVOICE', { font: { size: 22, color: { argb: 'FF14399A' } }, ...right }]], 36);
+  add([[1, 2, brandName, { font: GREY }], [3, 8, '']]);
+  metaRows(t).forEach(([k, v]) => add([[1, 1, ''], [2, 2, `${k}:  ${v}`], [3, 8, '']]));
   const shade = { fill: fill('FFF3F4F6'), font: { bold: true } };
-  add([[1, 2, 'Vendor', shade], [3, 6, 'Purchased By', shade]], 20);
-  add([[1, 2, t.vendorName || '-', { font: { bold: true } }], [3, 6, t.purchaserName, { font: { bold: true } }]], 20);
-  add([[1, 2, t.vendorPhone ? `Phone: ${t.vendorPhone}` : '', { font: GREY }], [3, 6, t.purchaserRole, { font: GREY }]]);
-  add([[1, 2, `GSTIN: ${t.vendorGstin || 'Not added'}`], [3, 6, `GSTIN: ${t.purchaserGstin || 'Not added'}`]]);
+  add([[1, 2, 'Vendor', shade], [3, 8, 'Purchased By', shade]], 20);
+  add([[1, 2, t.vendorName || '-', { font: { bold: true } }], [3, 8, t.purchaserName, { font: { bold: true } }]], 20);
+  add([[1, 2, t.vendorPhone ? `Phone: ${t.vendorPhone}` : '', { font: GREY }], [3, 8, t.purchaserRole, { font: GREY }]]);
+  add([[1, 2, `GSTIN: ${t.vendorGstin || 'Not added'}`], [3, 8, `GSTIN: ${t.purchaserGstin || 'Not added'}`]]);
 
   const blue = { fill: fill('FF14399A'), font: { bold: true, color: { argb: 'FFFFFFFF' } } };
-  add(['#', 'Item & Description', 'Qty', 'Unit', 'Rate', 'Amount'].map((h, i) => [i + 1, i + 1, h, { ...blue, ...(i === 2 || i > 3 ? right : {}) }]), 22);
+  add(['#', 'Item & Description', 'HSN', 'Qty', 'Unit', 'Rate', 'GST %', 'Amount'].map((h, i) => [i + 1, i + 1, h, { ...blue, ...(i === 3 || i > 4 ? right : {}) }]), 22);
   t.lines.forEach((l, n) => {
     const info = describe(l);
     const item = info ? { richText: [{ text: l.productName }, { text: `\n${info}`, font: { size: 9, ...GREY } }] } : l.productName;
-    add([[1, 1, n + 1], [2, 2, item], [3, 3, l.quantity], [4, 4, l.unit || '-'], [5, 5, l.price, { numFmt: '#,##0.00' }], [6, 6, l.amount, { numFmt: '#,##0.00' }]], info ? 32 : 20);
+    add([[1, 1, n + 1], [2, 2, item], [3, 3, l.hsnCode || '-'], [4, 4, l.quantity], [5, 5, l.unit || '-'], [6, 6, l.price, { numFmt: '#,##0.00' }], [7, 7, rate(l), right], [8, 8, l.amount, { numFmt: '#,##0.00' }]], info ? 32 : 20);
   });
-  add([[1, 4, `Products: ${t.totalItems}   |   Total quantity: ${num(t.totalQuantity)}`, { font: GREY }], [5, 5, 'Sub Total', { font: { bold: true }, ...right }], [6, 6, t.subtotal, { numFmt: '#,##0.00' }]], 20);
+  add([[1, 5, `Products: ${t.totalItems}   |   Total quantity: ${num(t.totalQuantity)}`, { font: GREY }], [6, 7, 'Sub Total', { font: { bold: true }, ...right }], [8, 8, t.subtotal, { numFmt: '#,##0.00' }]], 20);
 
   const pale = { fill: fill('FFB7CEF7'), font: { bold: true } };
   const words = [['Amount in words', { font: GREY }], [amountInWords(t.grandTotal), { font: { bold: true } }], [t.notes ? `Notes: ${t.notes}` : '', {}]];
   summaryRows(t).forEach(([k, v], i) => {
     const [value, style] = words[i] || ['', {}];
-    add([[1, 4, value, style], [5, 5, k, pale], [6, 6, v, { ...pale, numFmt: '"Rs. "#,##0.00' }]], 20);
+    add([[1, 5, value, style], [6, 7, k, pale], [8, 8, v, { ...pale, numFmt: '"Rs. "#,##0.00' }]], 20);
   });
-  add([[1, 4, ''], [5, 6, '']], 34);
-  add([[1, 4, ''], [5, 6, 'Authorised Signature', { font: GREY, alignment: { horizontal: 'center' } }]]);
+  add([[1, 5, ''], [6, 8, '']], 34);
+  add([[1, 5, ''], [6, 8, 'Authorised Signature', { font: GREY, alignment: { horizontal: 'center' } }]]);
   return wb;
 };
