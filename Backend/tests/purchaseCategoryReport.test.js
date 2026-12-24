@@ -7,6 +7,7 @@ import DungPurchase from '../src/models/DungPurchase.model.js';
 import Product from '../src/models/Product.model.js';
 import Seller from '../src/models/Seller.model.js';
 import Vendor from '../src/models/Vendor.model.js';
+import Brand from '../src/models/Brand.model.js';
 import { loadTransactions, summarize, rangeOf } from '../src/services/purchaseCategoryReportService.js';
 import { toCsv, toExcel } from '../src/controllers/purchaseCategoryReportController.js';
 
@@ -14,7 +15,7 @@ const oid = (n) => new mongoose.Types.ObjectId(`66a0000000000000000000${n}`);
 const query = (rows) => ({ select() { return this; }, lean: async () => rows });
 const line = (productName, quantity, rupees) => ({ product: oid('10'), productName, sku: `S-${productName}`, unit: 'kg', quantity, unitPricePaise: (rupees / quantity) * 100, gstPercentX100: 0, subtotalPaise: rupees * 100, gstPaise: 0 });
 const adminDoc = (n, purchaseId, lines) => ({
-  _id: oid(n), adminId: oid('20'), adminName: 'Rahul', adminRole: 'admin', purchaseId, supplierName: 'Same Vendor', purchaseDate: new Date('2026-12-24T06:00:00Z'), createdAt: new Date(`2026-12-24T06:0${n.slice(-1)}:00Z`),
+  _id: oid(n), adminId: oid('20'), adminName: 'Rahul', adminRole: 'admin', brandId: 'brand_x', purchaseId, supplierName: 'Same Vendor', purchaseDate: new Date('2026-12-24T06:00:00Z'), createdAt: new Date(`2026-12-24T06:0${n.slice(-1)}:00Z`),
   lines, subtotalPaise: lines.reduce((a, l) => a + l.subtotalPaise, 0), finalPaise: lines.reduce((a, l) => a + l.subtotalPaise, 0), paidPaise: 0,
   payments: [{ method: 'UPI', reference: 'TXN1', amountPaise: 100 }, { method: 'CASH', reference: 'WRONG', reversed: true }],
 });
@@ -27,6 +28,7 @@ const mockAll = (t) => {
   t.mock.method(Product, 'find', () => query([{ _id: oid('10'), category: 'Grocery', hsnCode: '1006' }]));
   t.mock.method(Seller, 'find', () => query([{ _id: oid('30'), ownerName: 'Meena', businessName: 'Meena Store' }]));
   t.mock.method(Vendor, 'find', () => query([{ nameKey: 'same vendor', brandId: '', gstin: '23ABCDE1234F1Z5' }]));
+  t.mock.method(Brand, 'find', () => query([{ brandId: 'brand_x', name: 'Brand X' }]));
   return { admin, seller, dung };
 };
 const all = { isAll: true };
@@ -39,6 +41,7 @@ test('one purchase with four products is one entry; same day and vendor stays se
   assert.equal(first.totalItems, 4);
   assert.equal(first.grandTotal, 9800);
   assert.equal(first.purchaserName, 'Rahul');
+  assert.equal(first.brandName, 'Brand X');
   assert.equal(first.paymentMethod, 'UPI');
   assert.equal(first.transactionReference, 'TXN1');
   assert.equal(first.lines[0].category, 'Grocery');

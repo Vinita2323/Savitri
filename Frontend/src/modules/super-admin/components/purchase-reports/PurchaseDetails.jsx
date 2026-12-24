@@ -159,7 +159,7 @@ export default function PurchaseDetails({ category, id, brandId, onClose }) {
         <div className="overflow-auto p-3 sm:p-5">
           {error && <Notice type="error">{error}</Notice>}
           {!p && !error && <Spinner />}
-          {p && <InvoiceSheet p={p} company={data.company} brandName={data.brandName} />}
+          {p && <InvoiceSheet p={p} company={data.company} brandName={p.brandName || data.brandName} />}
         </div>
       </div>
     </div>

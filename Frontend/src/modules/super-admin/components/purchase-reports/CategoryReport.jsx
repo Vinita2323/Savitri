@@ -102,7 +102,7 @@ export default function CategoryReport({ category, brandId }) {
                 <table className="w-full text-[13px]">
                   <thead>
                     <tr className="border-b border-slate-200 text-left text-[11px] uppercase tracking-wide text-slate-500">
-                      <th className="px-3 py-2">Purchase ID</th><th className="px-3 py-2">Purchased by</th><th className="px-3 py-2">Purchase date</th><th className="px-3 py-2">Vendor</th><th className="px-3 py-2 text-right">Total items</th><th className="px-3 py-2 text-right">Total amount</th><th className="px-3 py-2" />
+                      <th className="px-3 py-2">Purchase ID</th><th className="px-3 py-2">Purchased by</th><th className="px-3 py-2">Brand</th><th className="px-3 py-2">Purchase date</th><th className="px-3 py-2">Vendor</th><th className="px-3 py-2 text-right">Total items</th><th className="px-3 py-2 text-right">Total amount</th><th className="px-3 py-2" />
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -110,6 +110,7 @@ export default function CategoryReport({ category, brandId }) {
                       <tr key={p.id} className="cursor-pointer hover:bg-slate-50" onClick={() => setOpenId(p.id)}>
                         <td className="px-3 py-2.5 font-mono text-[12.5px] font-semibold text-slate-800">{p.purchaseId}{p.invoiceNumber && <span className="block font-sans text-[11.5px] font-normal text-slate-400">Invoice {p.invoiceNumber}</span>}</td>
                         <td className="px-3 py-2.5"><span className={`mr-1.5 rounded-full px-2 py-0.5 text-[10.5px] font-bold ${c.chip}`}>{p.purchaserRole}</span>{p.purchaserName}</td>
+                        <td className="px-3 py-2.5" data-testid="pr-brand">{p.brandName || '—'}</td>
                         <td className="whitespace-nowrap px-3 py-2.5">{dmy(p.date)}</td>
                         <td className="px-3 py-2.5">{p.vendorName || '—'}</td>
                         <td className="whitespace-nowrap px-3 py-2.5 text-right">{items(p.totalItems)}</td>
@@ -126,6 +127,7 @@ export default function CategoryReport({ category, brandId }) {
                     <button type="button" onClick={() => setOpenId(p.id)} className="w-full cursor-pointer rounded-xl border border-slate-200 bg-white p-3 text-left">
                       <span className="flex items-start justify-between gap-2"><span className="font-mono text-[12px] font-semibold text-slate-800">{p.purchaseId}</span><span className="font-mono text-[13px] font-bold text-emerald-700">{inr(p.grandTotal)}</span></span>
                       <span className="mt-1 block text-[13px] font-semibold text-slate-700">{p.purchaserName}</span>
+                      {p.brandName && <span className="mt-0.5 block text-[12px] text-slate-500">{p.brandName}</span>}
                       <span className="mt-0.5 block text-[12px] text-slate-500">{dmy(p.date)} · {items(p.totalItems)}{p.vendorName ? ` · ${p.vendorName}` : ''}</span>
                       <span className="mt-1.5 inline-flex items-center gap-1 text-[12px] font-semibold text-emerald-700"><Eye size={13} /> View Details</span>
                     </button>

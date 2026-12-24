@@ -51,7 +51,7 @@ export const getPurchaseRecord = async (req, res, next) => {
   try {
     if (!CATEGORIES.includes(req.params.category)) return badCategory(res);
     const one = await findOne(req);
-    return one ? res.json({ success: true, company: COMPANY, brandName: brandNameOf(req), purchase: { ...publicShape(one), amountInWords: amountInWords(one.grandTotal) } }) : noPurchase(res);
+    return one ? res.json({ success: true, company: COMPANY, brandName: one.brandName || brandNameOf(req), purchase: { ...publicShape(one), amountInWords: amountInWords(one.grandTotal) } }) : noPurchase(res);
   } catch (err) { return fail(res, err, next); }
 };
 
@@ -63,7 +63,7 @@ export const exportPurchaseRecord = async (req, res, next) => {
     if (!['pdf', 'xlsx'].includes(format)) return res.status(400).json({ success: false, message: 'Choose PDF or Excel.' });
     const one = await findOne(req);
     if (!one) return noPurchase(res);
-    const brand = { brandName: brandNameOf(req) };
+    const brand = { brandName: one.brandName || brandNameOf(req) };
     res.setHeader('Content-Disposition', `attachment; filename="${String(one.purchaseId).replace(/[^\w.-]/g, '_')}.${format}"`);
     if (format === 'pdf') {
       res.setHeader('Content-Type', 'application/pdf');
@@ -83,6 +83,7 @@ const COLUMNS = [
   { h: 'Purchase Date', w: 13, v: (t) => dmy(t.date) },
   { h: 'Purchaser Name', w: 26, v: (t) => t.purchaserName },
   { h: 'Purchaser Role', w: 13, v: (t) => t.purchaserRole },
+  { h: 'Brand', w: 28, v: (t) => t.brandName },
   { h: 'Vendor Name', w: 26, v: (t) => t.vendorName },
   { h: 'Vendor GSTIN', w: 19, v: (t) => t.vendorGstin },
   { h: 'Purchaser GSTIN', w: 19, v: (t) => t.purchaserGstin },
@@ -138,14 +139,14 @@ export const toExcel = (list, title, subtitle) => {
 
   // 1. one row per purchase
   const pCols = [
-    { h: 'Purchase ID', w: 22 }, { h: 'Invoice Number', w: 18 }, { h: 'Purchase Date', w: 13 }, { h: 'Purchaser Name', w: 26 }, { h: 'Purchaser Role', w: 13 }, { h: 'Vendor Name', w: 26 }, { h: 'Vendor GSTIN', w: 19 }, { h: 'Purchaser GSTIN', w: 19 },
+    { h: 'Purchase ID', w: 22 }, { h: 'Invoice Number', w: 18 }, { h: 'Purchase Date', w: 13 }, { h: 'Purchaser Name', w: 26 }, { h: 'Purchaser Role', w: 13 }, { h: 'Brand', w: 28 }, { h: 'Vendor Name', w: 26 }, { h: 'Vendor GSTIN', w: 19 }, { h: 'Purchaser GSTIN', w: 19 },
     { h: 'Products', w: 10 }, { h: 'Quantity', w: 10 }, { h: 'Subtotal', w: 15, n: true }, { h: 'GST / Tax', w: 12, n: true }, { h: 'Other Charges', w: 13, n: true }, { h: 'Discount', w: 12, n: true },
     { h: 'Grand Total', w: 15, n: true }, { h: 'Paid', w: 14, n: true }, { h: 'Balance Due', w: 14, n: true }, { h: 'Payment Method', w: 18 }, { h: 'Transaction Reference', w: 24 }, { h: 'Payment Status', w: 14 },
   ];
   const p = sheetWith(wb, 'Purchases', title, subtitle, pCols);
-  ordered.forEach((t) => p.addRow([t.purchaseId, t.invoiceNumber, dmy(t.date), t.purchaserName, t.purchaserRole, t.vendorName, t.vendorGstin, t.purchaserGstin, t.totalItems, t.totalQuantity, t.subtotal, t.tax, t.otherCharges, t.discount, t.grandTotal, t.paid, t.balance, t.paymentMethod, t.transactionReference, t.paymentStatus]));
+  ordered.forEach((t) => p.addRow([t.purchaseId, t.invoiceNumber, dmy(t.date), t.purchaserName, t.purchaserRole, t.brandName, t.vendorName, t.vendorGstin, t.purchaserGstin, t.totalItems, t.totalQuantity, t.subtotal, t.tax, t.otherCharges, t.discount, t.grandTotal, t.paid, t.balance, t.paymentMethod, t.transactionReference, t.paymentStatus]));
   p.autoFilter = { from: { row: 4, column: 1 }, to: { row: 4, column: pCols.length } };
-  totalStyle(p.addRow([`TOTAL (${s.totalPurchases} purchases${list.some((t) => t.purchaserRole === 'Employee') ? ', quantity in kg' : ''})`, '', '', '', '', '', '', '', s.totalProducts, s.totalQuantity, sumOf('subtotal'), s.totalTax, sumOf('otherCharges'), sumOf('discount'), s.totalAmount, s.totalPaid, sumOf('balance'), '', '', '']), 'FFD1FAE5');
+  totalStyle(p.addRow([`TOTAL (${s.totalPurchases} purchases${list.some((t) => t.purchaserRole === 'Employee') ? ', quantity in kg' : ''})`, '', '', '', '', '', '', '', '', s.totalProducts, s.totalQuantity, sumOf('subtotal'), s.totalTax, sumOf('otherCharges'), sumOf('discount'), s.totalAmount, s.totalPaid, sumOf('balance'), '', '', '']), 'FFD1FAE5');
 
   // 2. every product, grouped under its purchase with a total row per purchase
   const d = sheetWith(wb, 'Purchase Details', `${title} - product details`, subtitle, COLUMNS);
@@ -205,7 +206,7 @@ export const toPdf = (list, title, subtitle, out) => {
   oldestFirst(list).forEach((t) => {
     const info = [
       `Invoice: ${t.invoiceNumber || '-'}    Vendor: ${t.vendorName || '-'}    Vendor GSTIN: ${t.vendorGstin || 'Not added'}    Buyer GSTIN: ${t.purchaserGstin || 'Not added'}`,
-      `Payment: ${t.paymentMethod || '-'} (${t.paymentStatus})    Reference: ${t.transactionReference || '-'}`,
+      `Brand: ${t.brandName || '-'}    Payment: ${t.paymentMethod || '-'} (${t.paymentStatus})    Reference: ${t.transactionReference || '-'}`,
     ];
     doc.font('Helvetica').fontSize(8.5);
     const infoH = info.reduce((a, l) => a + doc.heightOfString(l, { width: W - 16 }), 0);

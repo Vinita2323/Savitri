@@ -7,6 +7,7 @@ import Admin from '../models/Admin.model.js';
 import Employee from '../models/Employee.model.js';
 import Product from '../models/Product.model.js';
 import Vendor from '../models/Vendor.model.js';
+import Brand from '../models/Brand.model.js';
 import { nameKey } from '../controllers/vendorController.js';
 import { istDateString, isValidDateString } from './employeeCore.js';
 import { istStart, istEnd } from '../utils/reportPeriods.js';
@@ -67,6 +68,14 @@ const vendorGstins = async (docs) => {
   };
 };
 
+/** Brand names for the brand each purchase was made under ('' when none was recorded, e.g. the consolidated view). */
+const brandNames = async (ids) => {
+  const wanted = uniq(ids);
+  if (!wanted.length) return () => '';
+  const map = new Map((await Brand.find({ brandId: { $in: wanted } }).select('brandId name').lean()).map((b) => [b.brandId, b.name]));
+  return (id) => map.get(id) || '';
+};
+
 /** Every derived transaction field in one place, so the three categories can not drift apart. */
 const finish = (t) => {
   const totalPaise = t.totalPaise;
@@ -83,15 +92,16 @@ const finish = (t) => {
 
 const loadAdmin = async ({ brandOnly, range, extra }) => {
   const docs = await AdminPurchase.find({ ...brandOnly, ...extra, status: 'RECORDED', ...dateMatch(range) }).lean();
-  const [products, admins, gstinOf] = await Promise.all([
+  const [products, admins, gstinOf, brandOf] = await Promise.all([
     byId(Product, docs.flatMap((d) => d.lines.map((l) => l.product)), 'category hsnCode'),
     byId(Admin, docs.filter((d) => !d.adminName).map((d) => d.adminId), 'name email'),
     vendorGstins(docs),
+    brandNames(docs.map((d) => d.brandId)),
   ]);
   return docs.map((d) => {
     const admin = admins.get(String(d.adminId));
     return finish({
-      id: String(d._id), createdAt: d.createdAt, purchaseId: d.purchaseId, invoiceNumber: d.invoiceNumber || '', date: istDateString(d.purchaseDate),
+      id: String(d._id), createdAt: d.createdAt, purchaseId: d.purchaseId, invoiceNumber: d.invoiceNumber || '', date: istDateString(d.purchaseDate), brandName: brandOf(d.brandId),
       purchaserName: d.adminName || admin?.name || admin?.email || 'Name not recorded',
       purchaserRole: String(d.adminRole || '').replace(/-/g, '_') === 'super_admin' ? 'Super Admin' : 'Admin',
       vendorName: d.supplierName || '', vendorPhone: d.supplierPhone || '', vendorGstin: gstinOf(d.supplierName, d.brandId), purchaserGstin: companyGstin(), ...paymentInfo(d, d.paymentMethod), notes: d.notes || '',
@@ -109,12 +119,13 @@ const loadAdmin = async ({ brandOnly, range, extra }) => {
 const loadSeller = async ({ sellerIds, range, extra }) => {
   const docs = await SellerPurchase.find({ $and: [sellerIds ? { sellerId: { $in: sellerIds } } : {}, extra], status: 'RECORDED', ...dateMatch(range) }).lean();
   const [sellers, products, gstinOf] = await Promise.all([byId(Seller, docs.map((d) => d.sellerId), 'businessName ownerName gstNumber brandId'), byId(Product, docs.map((d) => d.product), 'hsnCode'), vendorGstins(docs)]);
+  const brandOf = await brandNames([...sellers.values()].map((x) => x.brandId));
   return docs.map((d) => {
     const s = sellers.get(String(d.sellerId));
     const totalPaise = toPaise(d.totalAmount);
     const name = s ? uniq([s.ownerName, s.businessName]) : [];
     return finish({
-      id: String(d._id), createdAt: d.createdAt, purchaseId: d.purchaseId, invoiceNumber: d.invoiceNumber || '', date: istDateString(d.purchaseDate),
+      id: String(d._id), createdAt: d.createdAt, purchaseId: d.purchaseId, invoiceNumber: d.invoiceNumber || '', date: istDateString(d.purchaseDate), brandName: brandOf(s?.brandId),
       purchaserName: name.length > 1 ? `${name[0]} (${name[1]})` : name[0] || 'Seller account removed', purchaserRole: 'Seller',
       vendorName: d.supplierName || '', vendorPhone: d.supplierPhone || '', vendorGstin: gstinOf(d.supplierName, s?.brandId), purchaserGstin: String(s?.gstNumber || '').toUpperCase(), ...paymentInfo(d), notes: d.notes || '',
       subtotalPaise: totalPaise, taxPaise: 0, otherPaise: 0, discountPaise: 0, totalPaise, paidPaise: d.paidPaise || 0,
@@ -129,6 +140,7 @@ const loadSeller = async ({ sellerIds, range, extra }) => {
 const loadEmployee = async ({ brandOnly, range, extra }) => {
   const docs = await DungPurchase.find({ ...brandOnly, ...extra, status: 'RECORDED', ...dayMatch(range) }).lean();
   const employees = await byId(Employee, docs.filter((d) => !d.employeeName).map((d) => d.employee), 'name');
+  const brandOf = await brandNames(docs.map((d) => d.brandId));
   return docs.map((d) => {
     const totalPaise = d.amountPaise || 0;
     const paidPaise = (d.cashPaidPaise || 0) + (d.biogas?.valuePaise || 0);
@@ -136,7 +148,7 @@ const loadEmployee = async ({ brandOnly, range, extra }) => {
     const info = paymentInfo(d);
     if (d.biogas?.valuePaise) info.paymentMethod = uniq([info.paymentMethod, 'Biogas']).join(', ');
     return finish({
-      id: String(d._id), createdAt: d.createdAt, purchaseId: d.code, invoiceNumber: '', date: d.purchaseDate,
+      id: String(d._id), createdAt: d.createdAt, purchaseId: d.code, invoiceNumber: '', date: d.purchaseDate, brandName: brandOf(d.brandId),
       purchaserName: d.employeeName || employees.get(String(d.employee))?.name || 'Name not recorded', purchaserRole: 'Employee',
       vendorName: d.farmer?.name || '', vendorPhone: d.farmer?.phone || '', vendorGstin: '', purchaserGstin: companyGstin(), ...info, notes: d.notes || '',
       subtotalPaise: totalPaise, taxPaise: 0, otherPaise: 0, discountPaise: 0, totalPaise, paidPaise,
