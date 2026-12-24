@@ -29,7 +29,7 @@ import { useSuperAdmin } from '../context/SuperAdminContext';
 
 export const SuperAdminDashboard = () => {
   const navigate = useNavigate();
-  const { selectedBrandId, selectedBrand, superAdmin } = useSuperAdmin();
+  const { selectedBrandId, selectedBrand } = useSuperAdmin();
   const hour = new Date().getHours();
   const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
   const [loading, setLoading] = useState(true);
@@ -117,7 +117,7 @@ export const SuperAdminDashboard = () => {
 
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="m-0 text-2xl font-extrabold text-slate-900">{greeting}{superAdmin?.name ? `, ${superAdmin.name.split(' ')[0]}` : ''}!</h2>
+            <h2 className="m-0 text-2xl font-extrabold text-slate-900">{greeting}, Super Admin!</h2>
             <p className="m-0 text-[13.5px] text-slate-500">Here is what is happening across {selectedBrand?.name || 'all brands'} today.</p>
           </div>
           <span className="inline-flex items-center gap-2 rounded-xl border border-white bg-white/90 px-3.5 py-2 text-[13px] font-semibold text-slate-700 shadow-[0_2px_14px_rgba(30,64,120,0.07)]"><Calendar size={15} className="text-blue-600" />{new Date().toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}</span>
