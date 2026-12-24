@@ -14,7 +14,8 @@ import { scopedSellerIds } from './sellerPurchaseController.js';
 import { validateActiveHeadPair } from './purchaseHeadController.js';
 import { invalidateProductsCache } from './productController.js';
 import { emitToRoom } from '../socket/socket.js';
-import { toPaise, ratio, MoneyError } from '../utils/payrollMoney.js';
+import { toPaise, ratio, mulDiv, MoneyError } from '../utils/payrollMoney.js';
+import { quantityMilli, round3 } from '../utils/quantity.js';
 import { istStart, istEnd, isValidDay, rollUp, PERIODS } from '../utils/reportPeriods.js';
 import { buildSupplierBook, SUPPLIER_BOOK_SCAN } from '../utils/supplierBook.js';
 import Vendor from '../models/Vendor.model.js';
@@ -175,6 +176,14 @@ const stockQuery = (product, variantSku, refKey, minStock = null) => {
 };
 const readStock = (doc, variantSku) => (variantSku ? Number(doc.variants.find((v) => v.sku === variantSku)?.stock ?? 0) : Number(doc.stock ?? 0));
 
+/** Keeps stock at 3 decimals after a fractional change, so a later "is there enough?" check is not off by 0.000000001. */
+const tidyStock = (_id) => Product.collection.updateOne({ _id }, [{
+  $set: {
+    stock: { $round: ['$stock', 3] },
+    variants: { $cond: [{ $isArray: '$variants' }, { $map: { input: '$variants', as: 'v', in: { $mergeObjects: ['$$v', { stock: { $round: [{ $ifNull: ['$$v.stock', 0] }, 3] } }] } } }, '$variants'] },
+  },
+}]);
+
 /**
  * Add `delta` (positive or negative) to a product / variant stock, once for this refKey.
  * Returns { applied: true, previous, next } or { applied: false, already: true } when this refKey was applied before,
@@ -188,8 +197,10 @@ const applyStock = async ({ product, variantSku, delta, refKey }) => {
     { new: true, projection: { stock: 1, variants: 1 } }
   );
   if (after) {
-    const next = readStock(after, variantSku);
-    return { applied: true, previous: next - delta, next };
+    const raw = readStock(after, variantSku);
+    if (!Number.isInteger(delta) || !Number.isInteger(raw)) await tidyStock(after._id);
+    const next = round3(raw);
+    return { applied: true, previous: round3(next - delta), next };
   }
   const has = await Product.exists({ _id: product, stockRefs: refKey });
   if (has) return { applied: false, already: true };
@@ -251,8 +262,9 @@ const buildPurchase = async (req) => {
     const it = raw[i] || {};
     const n = i + 1;
     if (!isId(it.productId)) return { error: `Line ${n}: choose a product.` };
-    const quantity = Number(it.quantity);
-    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 1000000) return { error: `Line ${n}: quantity must be a whole number between 1 and 1,000,000.` };
+    const milli = quantityMilli(it.quantity);
+    if (milli === null) return { error: `Line ${n}: enter a quantity above 0, up to 1,000,000, with at most 3 decimals.` };
+    const quantity = milli / 1000;
     let unitPricePaise; let gstPercentX100;
     try { unitPricePaise = paise(it.unitPrice, `Line ${n} price`); gstPercentX100 = toX100(it.gstPercent, `Line ${n} GST`); } catch (e) { return { error: e.message }; }
     const product = await Product.findById(it.productId).select('name sku unit unitType hasVariants variants sellerId ownerAdminId');
@@ -268,7 +280,7 @@ const buildPurchase = async (req) => {
     const key = `${product._id}|${variant ? variant.sku : ''}`;
     if (seen.has(key)) return { error: `Line ${n}: "${product.name}" is already in this purchase. Increase its quantity instead.` };
     seen.add(key);
-    const subtotalPaise = unitPricePaise * quantity;
+    const subtotalPaise = mulDiv(unitPricePaise, milli, 1000);
     if (!Number.isSafeInteger(subtotalPaise)) return { error: `Line ${n}: the amount is too large.` };
     lines.push({
       product: product._id, productName: product.name, sku: variant ? String(variant.sku) : String(product.sku || ''), variantSku: variant ? String(variant.sku) : '', variantTitle: variant ? String(variant.title || '') : '',
@@ -334,7 +346,7 @@ const buildPurchase = async (req) => {
       supplierName, supplierPhone, supplierEmail, supplierAddress: String(b.supplierAddress || '').trim().slice(0, 250), purchaseDate,
       purchaseHead: headCheck.head._id, purchaseHeadName: headCheck.head.name, purchaseSubHead: headCheck.subHead._id, purchaseSubHeadName: headCheck.subHead.name,
       invoiceNumber: String(b.invoiceNumber || '').trim().slice(0, 60), notes: String(b.notes || '').trim().slice(0, 500),
-      lines, totalQuantity: lines.reduce((t, l) => t + l.quantity, 0), subtotalPaise, gstPaise, additionalExpensesPaise, discountPaise, finalPaise,
+      lines, totalQuantity: round3(lines.reduce((t, l) => t + l.quantity, 0)), subtotalPaise, gstPaise, additionalExpensesPaise, discountPaise, finalPaise,
       paymentStatus, paidPaise, paymentMethod, invoiceFile, invoiceFiles, proofPhotos, updateCostPrice: b.updateCostPrice !== false && b.updateCostPrice !== 'false',
     },
   };
@@ -558,7 +570,7 @@ export const listMyAdminPurchases = async (req, res) => {
       AdminPurchase.aggregate([{ $match: { ...filter, status: 'RECORDED' } }, { $group: { _id: null, amount: { $sum: '$finalPaise' }, qty: { $sum: '$totalQuantity' }, n: { $sum: 1 }, paid: { $sum: '$paidPaise' } } }]),
     ]);
     const a = agg[0] || {};
-    return res.json({ success: true, total, page, pages: Math.max(1, Math.ceil(total / limit)), summary: { purchases: a.n || 0, amountPaise: a.amount || 0, quantity: a.qty || 0, paidPaise: a.paid || 0, outstandingPaise: Math.max(0, (a.amount || 0) - (a.paid || 0)) }, purchases: rows.map((r) => shape(r, { full: false })) });
+    return res.json({ success: true, total, page, pages: Math.max(1, Math.ceil(total / limit)), summary: { purchases: a.n || 0, amountPaise: a.amount || 0, quantity: round3(a.qty), paidPaise: a.paid || 0, outstandingPaise: Math.max(0, (a.amount || 0) - (a.paid || 0)) }, purchases: rows.map((r) => shape(r, { full: false })) });
   } catch (err) {
     console.error('[AdminPurchase] list', err);
     return fail(res, 500, 'Could not load your purchases.');
@@ -683,10 +695,10 @@ export const adminPurchaseDashboard = async (req, res) => {
     return res.json({
       success: true, period,
       // My store and the associated sellers are reported separately and never added together
-      myStore: { purchases: m.n || 0, amountPaise: m.amount || 0, quantity: m.qty || 0, paidPaise: m.paid || 0, outstandingPaise: Math.max(0, (m.amount || 0) - (m.paid || 0)) },
-      sellers: { associatedSellers: sellerCount, sellersWithPurchases: s.sellers?.length || 0, purchases: s.n || 0, amountPaise: rupeesToPaise(s.amount), quantity: s.qty || 0 },
-      myStoreSeries: rollUp(mineDays.map((d) => ({ day: d._id, purchases: d.purchases, amount: d.amount, quantity: d.quantity })), period, ['purchases', 'amount', 'quantity']),
-      sellerSeries: rollUp(sellerDays.map((d) => ({ day: d._id, purchases: d.purchases, amount: Math.round(d.amount * 100), quantity: d.quantity })), period, ['purchases', 'amount', 'quantity']),
+      myStore: { purchases: m.n || 0, amountPaise: m.amount || 0, quantity: round3(m.qty), paidPaise: m.paid || 0, outstandingPaise: Math.max(0, (m.amount || 0) - (m.paid || 0)) },
+      sellers: { associatedSellers: sellerCount, sellersWithPurchases: s.sellers?.length || 0, purchases: s.n || 0, amountPaise: rupeesToPaise(s.amount), quantity: round3(s.qty) },
+      myStoreSeries: rollUp(mineDays.map((d) => ({ day: d._id, purchases: d.purchases, amount: d.amount, quantity: d.quantity })), period, ['purchases', 'amount', 'quantity']).map((r) => ({ ...r, quantity: round3(r.quantity) })),
+      sellerSeries: rollUp(sellerDays.map((d) => ({ day: d._id, purchases: d.purchases, amount: Math.round(d.amount * 100), quantity: d.quantity })), period, ['purchases', 'amount', 'quantity']).map((r) => ({ ...r, quantity: round3(r.quantity) })),
       recentMine: recentMine.map((r) => shape(r, { full: false })),
       recentSellerPurchases: recentSeller.map((r) => ({ id: String(r._id), purchaseId: r.purchaseId, sellerName: sellerNames.get(String(r.sellerId)) || '', productName: r.productName, quantity: r.quantity, amountPaise: rupeesToPaise(r.totalAmount), purchaseDate: r.purchaseDate, status: r.status })),
     });
@@ -755,7 +767,7 @@ export const listAssociatedSellerPurchases = async (req, res) => {
     const a = agg[0] || {};
     return res.json({
       success: true, total, page, pages: Math.max(1, Math.ceil(total / limit)), readOnly: true,
-      summary: { purchases: a.n || 0, amountPaise: rupeesToPaise(a.amount), quantity: a.qty || 0, sellers: a.sellers?.length || 0 },
+      summary: { purchases: a.n || 0, amountPaise: rupeesToPaise(a.amount), quantity: round3(a.qty), sellers: a.sellers?.length || 0 },
       purchases: rows.map((r) => {
         const s = sellers.get(String(r.sellerId));
         return {
@@ -840,7 +852,7 @@ export const superListAdminPurchases = async (req, res) => {
     const a = agg[0] || {};
     return res.json({
       success: true, total, page, pages: Math.max(1, Math.ceil(total / limit)),
-      summary: { purchases: a.n || 0, amountPaise: a.amount || 0, quantity: a.qty || 0, admins: a.admins?.length || 0 },
+      summary: { purchases: a.n || 0, amountPaise: a.amount || 0, quantity: round3(a.qty), admins: a.admins?.length || 0 },
       admins: admins.map((x) => ({ id: String(x._id), name: x.name })), purchases: rows.map((r) => shape(r, { full: false })),
     });
   } catch (err) {

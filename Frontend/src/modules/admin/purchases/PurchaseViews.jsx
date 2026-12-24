@@ -243,7 +243,7 @@ export function History({ version, onChanged, listFn = adminPurchaseService.list
       const money = (paise) => pdfMoney((Number(paise) || 0) / 100);
       const adminName = (data?.admins || adminOptions).find((a) => a.id === f.adminId)?.name;
       const used = Object.entries({ ...f, search, adminId: adminName || '' }).filter(([, v]) => v).map(([k, v]) => `${k === 'adminId' ? 'admin' : k === 'paymentStatus' ? 'payment' : k}: ${v}`).join(', ');
-      const units = rec.reduce((t, p) => t + (p.totalQuantity || 0), 0);
+      const units = Math.round(rec.reduce((t, p) => t + (p.totalQuantity || 0), 0) * 1000) / 1000;
       const grand = rec.reduce((t, p) => t + (p.finalPaise || 0), 0);
       const admin = (p) => (showAdmin ? [p.adminName || ''] : []);
       downloadTablePdf({

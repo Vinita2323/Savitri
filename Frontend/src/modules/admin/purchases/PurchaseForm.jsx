@@ -5,7 +5,7 @@ import SupplierNameInput from '../../../components/SupplierNameInput';
 import PurchaseHeadSelector from '../../../components/PurchaseHeadSelector';
 import { INVOICE_ACCEPT, INVOICE_MAX_FILES, checkInvoiceFile, formatFileSize } from '../../../utils/fileUrl';
 import { Card, Notice, btnGhost, btnPrimary, inputCls } from '../../employee/components/ui';
-import { Labeled, Modal, fmtMoney, parsePaise, parsePct, mulDivInt, today, METHODS } from './purchaseUi';
+import { Labeled, Modal, fmtMoney, parsePaise, parsePct, parseQtyMilli, mulDivInt, today, METHODS } from './purchaseUi';
 
 const newKey = () => (window.crypto?.randomUUID ? window.crypto.randomUUID() : `k${Date.now()}${Math.random().toString(36).slice(2)}`);
 const blankLine = () => ({ uid: Math.random().toString(36).slice(2), productId: '', variantSku: '', quantity: '', unitPrice: '', gst: '' });
@@ -79,18 +79,18 @@ export default function PurchaseForm({ onSaved }) {
 
   // live totals, in exact integer paise (the server recomputes everything and is the source of truth)
   const calc = useMemo(() => {
-    let subtotal = 0; let gst = 0; let qty = 0; let ok = true;
+    let subtotal = 0; let gst = 0; let milli = 0; let ok = true;
     const rows = lines.map((l) => {
-      const q = Number(l.quantity); const unit = parsePaise(l.unitPrice); const pct = parsePct(l.gst);
-      if (!l.productId || !Number.isInteger(q) || q < 1 || unit === null || pct === null) { ok = false; return { sub: 0, gst: 0 }; }
-      const sub = unit * q; const g = mulDivInt(sub, pct, 10000);
-      subtotal += sub; gst += g; qty += q;
+      const q = parseQtyMilli(l.quantity); const unit = parsePaise(l.unitPrice); const pct = parsePct(l.gst);
+      if (!l.productId || q === null || unit === null || pct === null) { ok = false; return { sub: 0, gst: 0 }; }
+      const sub = mulDivInt(unit, q, 1000); const g = mulDivInt(sub, pct, 10000);
+      subtotal += sub; gst += g; milli += q;
       return { sub, gst: g };
     });
     const disc = f.discount === '' ? 0 : parsePaise(f.discount); const extra = f.additionalExpenses === '' ? 0 : parsePaise(f.additionalExpenses);
     if (disc === null || extra === null) ok = false;
     const gross = subtotal + gst + (extra || 0);
-    return { rows, subtotal, gst, qty, extra: extra || 0, disc: disc || 0, final: gross - (disc || 0), ok };
+    return { rows, subtotal, gst, qty: milli / 1000, extra: extra || 0, disc: disc || 0, final: gross - (disc || 0), ok };
   }, [lines, f.discount, f.additionalExpenses]);
 
   const chooseFile = async (e) => {
@@ -195,10 +195,11 @@ export default function PurchaseForm({ onSaved }) {
                 {p?.hasVariants && p.variants.length > 0 ? (
                   <Labeled label="Variant" className="sm:col-span-2"><select data-testid="pf-variant" className={inputCls} value={l.variantSku} onChange={(e) => setLine(l.uid, { variantSku: e.target.value })}><option value="">Choose…</option>{p.variants.map((v) => <option key={v.sku} value={v.sku}>{v.title} ({v.stock})</option>)}</select></Labeled>
                 ) : <div className="sm:col-span-2 text-xs text-slate-500" data-testid="pf-sku">{p ? <>SKU: <b>{p.sku || '-'}</b><br />Stock now: <b>{p.stock}</b></> : ''}</div>}
-                <Labeled label="Quantity" className="sm:col-span-1"><input data-testid="pf-qty" inputMode="numeric" className={inputCls} value={l.quantity} onChange={(e) => setLine(l.uid, { quantity: e.target.value })} /></Labeled>
+                <Labeled label="Quantity" className="sm:col-span-1"><input data-testid="pf-qty" inputMode="decimal" className={inputCls} value={l.quantity} onChange={(e) => setLine(l.uid, { quantity: e.target.value })} /></Labeled>
                 <Labeled label="Price / unit (₹)" className="sm:col-span-2"><input data-testid="pf-price" inputMode="decimal" className={inputCls} value={l.unitPrice} onChange={(e) => setLine(l.uid, { unitPrice: e.target.value })} /></Labeled>
                 <Labeled label="GST %" className="sm:col-span-1"><input data-testid="pf-gst" inputMode="decimal" className={inputCls} value={l.gst} onChange={(e) => setLine(l.uid, { gst: e.target.value })} /></Labeled>
                 <div className="sm:col-span-2 flex items-center justify-between gap-2"><span className="text-sm font-bold text-slate-800" data-testid="pf-linetotal">{fmtMoney(calc.rows[i].sub + calc.rows[i].gst)}</span>{lines.length > 1 && <button type="button" data-testid="pf-remove" aria-label="Remove product" className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 border-0 bg-transparent cursor-pointer" onClick={() => setLines(lines.filter((x) => x.uid !== l.uid))}><Trash2 size={15} /></button>}</div>
+                {l.quantity !== '' && parseQtyMilli(l.quantity) === null && <p className="sm:col-span-12 m-0 text-xs font-semibold text-rose-600" data-testid="pf-qty-error">Quantity must be above 0 with at most 3 decimals, like 5.5 or 0.250.</p>}
               </div>
             );
           })}

@@ -9,6 +9,13 @@ export const parsePaise = (v) => {
   const [r, p = ''] = s.split('.');
   return Number(r) * 100 + Number(p.padEnd(2, '0'));
 };
+/** "5.5" -> 5500 thousandths (quantity, at most 3 decimals). Returns null when it is not a quantity above 0. */
+export const parseQtyMilli = (v) => {
+  const s = String(v ?? '').trim();
+  if (!/^(?=\.?\d)\d*(\.\d{0,3})?$/.test(s)) return null;
+  const n = Math.round(Number(s) * 1000);
+  return n >= 1 && n <= 1000000000 ? n : null;
+};
 /** "18" or "12.5" -> 1800 / 1250 (percent x 100) */
 export const parsePct = (v) => {
   const s = String(v ?? '').replace('%', '').trim();

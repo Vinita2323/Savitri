@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { round3 } from '../utils/quantity.js';
 import AdminPurchase from '../models/AdminPurchase.model.js';
 import Seller from '../models/Seller.model.js';
 import SellerPurchase from '../models/SellerPurchase.model.js';
@@ -352,7 +353,7 @@ export const buildCategorizedReport = async ({
     subHeadId: pr.subHeadId,
     subHeadName: pr.subHeadName,
     purchaseCount: pr.purchaseCount,
-    totalQuantity: pr.totalQuantity,
+    totalQuantity: round3(pr.totalQuantity),
     totalAmount: paiseToInr(pr.totalPaise),
     adminQuantity: pr.adminQuantity,
     adminAmount: paiseToInr(pr.adminPaise),
@@ -378,7 +379,7 @@ export const buildCategorizedReport = async ({
     headId: s.headId,
     headName: s.headName,
     purchaseCount: s.purchaseCount,
-    totalQuantity: s.totalQuantity,
+    totalQuantity: round3(s.totalQuantity),
     totalAmount: paiseToInr(s.totalPaise),
     adjustmentsAmount: paiseToInr(s.adjustmentsPaise),
     adminPurchaseCount: s.adminPurchaseCount,
@@ -408,7 +409,7 @@ export const buildCategorizedReport = async ({
       headId: h.headId,
       headName: h.headName,
       purchaseCount: h.purchaseCount,
-      totalQuantity: h.totalQuantity,
+      totalQuantity: round3(h.totalQuantity),
       totalAmount: paiseToInr(h.totalPaise),
       adjustmentsAmount: paiseToInr(h.adjustmentsPaise),
       adminPurchaseCount: h.adminPurchaseCount,
@@ -431,19 +432,19 @@ export const buildCategorizedReport = async ({
     source: normalizedSource,
     summary: {
       totalAmount: paiseToInr(totalPaise),
-      totalQuantity,
+      totalQuantity: round3(totalQuantity),
       purchaseCount,
       headCount: headsTree.length,
       subHeadCount: subHeadsFlat.length,
       productCount: distinctProducts.size,
       adminPurchases: {
         purchaseCount: adminRows.length,
-        totalQuantity: totalAdminQty,
+        totalQuantity: round3(totalAdminQty),
         totalAmount: paiseToInr(totalAdminPaise),
       },
       sellerPurchases: {
         purchaseCount: sellerRows.length,
-        totalQuantity: totalSellerQty,
+        totalQuantity: round3(totalSellerQty),
         totalAmount: paiseToInr(totalSellerPaise),
       },
     },
