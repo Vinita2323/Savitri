@@ -1,5 +1,7 @@
 import mongoose from 'mongoose';
-import Vendor, { VENDOR_TYPES } from '../models/Vendor.model.js';
+import fs from 'fs';
+import { MAX_VENDOR_DOCS, removeVendorDoc, saveVendorDoc, vendorDocPath } from '../utils/vendorDocuments.js';
+import Vendor, { VENDOR_DOC_TYPES, VENDOR_TYPES } from '../models/Vendor.model.js';
 import AdminPurchase from '../models/AdminPurchase.model.js';
 import { newCode } from '../services/payrollSalary.js';
 
@@ -35,6 +37,7 @@ const shape = (v, stats) => ({
   email: v.email || '', website: v.website || '', address: v.address || '', city: v.city || '', state: v.state || '', pincode: v.pincode || '',
   gstin: v.gstin || '', pan: v.pan || '', bank: { accountName: v.bank?.accountName || '', accountNumber: v.bank?.accountNumber || '', ifsc: v.bank?.ifsc || '', bankName: v.bank?.bankName || '', branch: v.bank?.branch || '', upi: v.bank?.upi || '' },
   paymentTerms: v.paymentTerms || '', creditDays: v.creditDays || 0, creditLimitPaise: v.creditLimitPaise || 0, rating: v.rating || 0, notes: v.notes || '',
+  documents: (v.documents || []).map((d) => ({ id: String(d._id), type: d.type, name: d.name, mime: d.mime, size: d.size, uploadedBy: d.uploadedBy || '', uploadedAt: d.uploadedAt })),
   createdBy: v.createdBy?.name || '', createdAt: v.createdAt, updatedAt: v.updatedAt,
   stats: stats || { purchases: 0, totalPaise: 0, paidPaise: 0, duePaise: 0, lastPurchaseAt: null },
 });
@@ -180,9 +183,76 @@ export const deleteVendor = async (req, res) => {
     const used = await AdminPurchase.exists({ supplierName: new RegExp(`^\\s*${esc(v.name).replace(/\s+/g, '\\s+')}\\s*$`, 'i') });
     if (used) return fail(res, 409, 'This vendor has purchases recorded, so it cannot be deleted. Mark it inactive instead.');
     await v.deleteOne();
+    await Promise.all((v.documents || []).map((d) => removeVendorDoc(d.key)));
     return res.json({ success: true, message: 'Vendor deleted.' });
   } catch (err) {
     console.error('[Vendor] delete', err);
     return fail(res, 500, 'Could not delete the vendor.');
+  }
+};
+
+// ───────────── documents ─────────────
+/** The vendor, only if this request may see it. */
+const findVendor = (req) => (isId(req.params.id) ? Vendor.findOne({ _id: req.params.id, ...vendorFilter(req) }).lean() : null);
+
+/** POST /:id/documents (multipart: file, type) */
+export const addDocument = async (req, res) => {
+  try {
+    const v = await findVendor(req);
+    if (!v) return fail(res, 404, 'Vendor not found.');
+    if (!req.file) return fail(res, 400, 'Choose a file to upload.');
+    if (!VENDOR_DOC_TYPES.includes(req.body?.type)) return fail(res, 400, 'Choose what the document is.');
+    const tooMany = () => fail(res, 409, `A vendor can have at most ${MAX_VENDOR_DOCS} documents. Remove one first.`);
+    if ((v.documents || []).length >= MAX_VENDOR_DOCS) return tooMany();
+    const file = await saveVendorDoc(req.file);
+    if (!file) return fail(res, 400, 'Only PDF, JPG, PNG, WEBP, DOC or DOCX files are accepted. This file is not one of them.');
+    let saved = null;
+    try {
+      saved = await Vendor.findOneAndUpdate(
+        { _id: v._id, [`documents.${MAX_VENDOR_DOCS - 1}`]: { $exists: false } },
+        { $push: { documents: { ...file, type: req.body.type, uploadedBy: actorOf(req).name, uploadedAt: new Date() } } },
+        { new: true }
+      ).lean();
+    } finally {
+      if (!saved) await removeVendorDoc(file.key); // nothing recorded: keep no file
+    }
+    if (!saved) return tooMany();
+    return res.status(201).json({ success: true, message: 'Document uploaded.', documents: shape(saved).documents });
+  } catch (err) {
+    console.error('[Vendor] add document', err);
+    return fail(res, 500, 'Could not upload the document.');
+  }
+};
+
+/** GET /:id/documents/:docId */
+export const getDocument = async (req, res) => {
+  try {
+    const v = await findVendor(req);
+    const d = (v?.documents || []).find((x) => String(x._id) === String(req.params.docId));
+    const file = d ? vendorDocPath(d.key) : null;
+    if (!file || !fs.existsSync(file)) return fail(res, 404, 'Document not found.');
+    res.setHeader('Content-Type', d.mime);
+    res.setHeader('Content-Disposition', `inline; filename="${d.name}"`);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    return res.sendFile(file);
+  } catch (err) {
+    console.error('[Vendor] get document', err);
+    return fail(res, 500, 'Could not open the document.');
+  }
+};
+
+/** DELETE /:id/documents/:docId */
+export const deleteDocument = async (req, res) => {
+  try {
+    const v = await findVendor(req);
+    const d = (v?.documents || []).find((x) => String(x._id) === String(req.params.docId));
+    if (!d) return fail(res, 404, 'Document not found.');
+    const saved = await Vendor.findOneAndUpdate({ _id: v._id }, { $pull: { documents: { _id: d._id } } }, { new: true }).lean();
+    await removeVendorDoc(d.key);
+    return res.json({ success: true, message: 'Document removed.', documents: shape(saved).documents });
+  } catch (err) {
+    console.error('[Vendor] delete document', err);
+    return fail(res, 500, 'Could not remove the document.');
   }
 };

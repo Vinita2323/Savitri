@@ -1,4 +1,6 @@
 import mongoose from 'mongoose';
+import fs from 'fs';
+import { publicReceipt, receiptPath, receiptType, removeReceipt, saveReceipt } from '../utils/paymentReceipts.js';
 import Product from '../models/Product.model.js';
 import Seller from '../models/Seller.model.js';
 import SellerPurchase from '../models/SellerPurchase.model.js';
@@ -59,7 +61,7 @@ const ledger = (kind, d) => {
 };
 
 // ───────────── pay ─────────────
-export const payPurchase = async ({ req, kind, id, body }) => {
+export const payPurchase = async ({ req, kind, id, body, file }) => {
   const actor = actorOf(req);
   const { doc } = await load(kind, id, req.scope);
   const L = ledger(kind, doc);
@@ -73,6 +75,8 @@ export const payPurchase = async ({ req, kind, id, body }) => {
   if (['UPI', 'BANK_TRANSFER', 'CHEQUE'].includes(method) && !reference) throw bad('Enter the transaction / cheque reference.');
   const paidOn = body.paidOn || istDateString();
   if (!isValidDateString(paidOn) || paidOn > istDateString()) throw bad('Enter a valid payment date (not in the future).');
+  const type = file ? receiptType(file.buffer) : null;
+  if (file && !type) throw bad('The receipt must be a PDF, JPG, PNG or WEBP file.');
   const payment = { _id: new mongoose.Types.ObjectId(), code: newCode('PPY'), at: new Date(), paidOn, amountPaise, method, reference, note: text(body.note, 200), by: { name: actor.name, role: actor.role } };
   const M = { dung: DungPurchase, admin: AdminPurchase, seller: SellerPurchase }[kind];
   const field = kind === 'dung' ? 'cashPaidPaise' : 'paidPaise';
@@ -80,7 +84,13 @@ export const payPurchase = async ({ req, kind, id, body }) => {
   const sumExpr = extra ? { $add: [`$${field}`, extra, amountPaise] } : { $add: [`$${field}`, amountPaise] };
   const totalExpr = kind === 'dung' ? '$amountPaise' : kind === 'admin' ? '$finalPaise' : { $round: [{ $multiply: ['$totalAmount', 100] }, 0] };
   const histPush = kind === 'seller' ? {} : { history: { at: new Date(), action: 'PAYMENT', by: actor.name, note: `₹${(amountPaise / 100).toFixed(2)} by ${method}${reference ? ` (${reference})` : ''}` } };
-  const r = await M.findOneAndUpdate({ _id: doc._id, status: 'RECORDED', $expr: { $lte: [sumExpr, totalExpr] } }, { $inc: { [field]: amountPaise }, $push: { payments: payment, ...histPush } }, { new: true });
+  if (file) payment.receipt = await saveReceipt(file, type);
+  let r = null;
+  try {
+    r = await M.findOneAndUpdate({ _id: doc._id, status: 'RECORDED', $expr: { $lte: [sumExpr, totalExpr] } }, { $inc: { [field]: amountPaise }, $push: { payments: payment, ...histPush } }, { new: true });
+  } finally {
+    if (!r && payment.receipt) await removeReceipt(payment.receipt.key); // no payment saved: keep no file
+  }
   if (!r) throw new ManageError(409, 'The balance changed. Reload and try again.');
   const fin = await settleStatus(kind, r);
   await audit(req, { action: 'PURCHASE_PAYMENT', kind, doc: r, next: { code: payment.code, amountPaise, method, reference }, remarks: `Paid ₹${(amountPaise / 100).toFixed(2)}`, amount: amountPaise / 100 });
@@ -246,10 +256,19 @@ const summarize = (kind, d) => {
     hsnCode: o.hsnCode || '', unitPrice: o.unitPrice ?? null, quantity: o.quantity ?? null,
     supplierName: o.supplierName, supplierPhone: o.supplierPhone || '', supplierEmail: o.supplierEmail || '', supplierAddress: o.supplierAddress || '', invoiceNumber: o.invoiceNumber || '', notes: o.notes || '',
     purchaseDate: o.purchaseDate instanceof Date ? istDateString(o.purchaseDate) : String(o.purchaseDate || '').slice(0, 10), purchaseHeadId: o.purchaseHead ? String(o.purchaseHead) : '', purchaseSubHeadId: o.purchaseSubHead ? String(o.purchaseSubHead) : '', purchaseHeadName: o.purchaseHeadName || '', purchaseSubHeadName: o.purchaseSubHeadName || '', totalPaise: L.total, paidPaise: L.paid, balancePaise: Math.max(0, L.total - L.paid), payStatus: payStatusOf(L.paid, L.total),
-    payments: (o.payments || []).map((p) => ({ id: String(p._id), code: p.code, paidOn: p.paidOn, amountPaise: p.amountPaise, method: p.method, reference: p.reference, note: p.note, by: p.by?.name || '', reversed: Boolean(p.reversed), reverseReason: p.reverseReason || '' })),
+    payments: (o.payments || []).map((p) => ({ id: String(p._id), code: p.code, paidOn: p.paidOn, amountPaise: p.amountPaise, method: p.method, reference: p.reference, note: p.note, by: p.by?.name || '', reversed: Boolean(p.reversed), reverseReason: p.reverseReason || '', receipt: publicReceipt(p.receipt) })),
   };
 };
 export const getPurchase = async ({ kind, id, scope }) => { const { doc } = await load(kind, id, scope); return summarize(kind, doc); };
+
+export const receiptFile = async ({ kind, id, paymentId, scope }) => {
+  const { doc } = await load(kind, id, scope);
+  const p = (doc.payments || []).find((x) => String(x._id) === String(paymentId));
+  if (!p?.receipt?.key) throw new ManageError(404, 'No receipt was uploaded for this payment.');
+  const file = receiptPath(p.receipt.key);
+  if (!file || !fs.existsSync(file)) throw new ManageError(404, 'The receipt file is missing on the server.');
+  return { file, name: p.receipt.name, mime: p.receipt.mime };
+};
 
 export const slipData = async ({ kind, id, paymentId, scope }) => {
   const { doc, brandId } = await load(kind, id, scope);

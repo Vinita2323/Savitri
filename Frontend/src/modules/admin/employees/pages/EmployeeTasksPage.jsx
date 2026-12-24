@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { CheckCircle2, ChevronDown, ClipboardList, Clock, AlertTriangle, Paperclip, Plus, Search, Send, X } from 'lucide-react';
 import { useEmployee } from '../context/EmployeeContext';
 import { EmployeeHeader } from '../components/EmployeeHeader';
@@ -171,7 +172,7 @@ const PersonGroup = ({ g, open, onToggle, onOpenTask, onGiveAnother }) => {
 export const EmployeeTasksPage = ({ onNavigate }) => {
   const { tasks, employees, allEmployees, activeBrandId, handleCreateTasksBulk, handleUpdateTaskStatus, handleAddComment } = useEmployee();
 
-  const [filter, setFilter] = useState('ALL');
+  const [filter, setFilter] = useState(useLocation().state?.filter || 'ALL');
   const [search, setSearch] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
   const [prefill, setPrefill] = useState([]); // people to pre-select when the form opens

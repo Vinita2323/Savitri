@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Building2, Mail, MapPin, Pencil, Phone, Plus, Search, Star, Trash2, User } from 'lucide-react';
+import { Building2, FileText, Mail, MapPin, Pencil, Phone, Plus, Search, Star, Trash2, User } from 'lucide-react';
 import vendorService from '../../../services/vendorService';
 import { Notice, Spinner, btnDanger, btnGhost, btnPrimary, inputCls } from '../../employee/components/ui';
 import { Drawer, Labeled, Modal, fmtDate, fmtMoney, PayChip } from '../purchases/purchaseUi';
@@ -34,6 +34,34 @@ const Section = ({ title, children }) => (
   </div>
 );
 
+const DOC_TYPES = ['GST certificate', 'PAN card', 'Cancelled cheque', 'FSSAI licence', 'Udyam (MSME) certificate', 'Agreement', 'Other'];
+
+/** Choose what the document is, then the file. */
+function DocPicker({ onPick, onError, disabled }) {
+  const [type, setType] = useState(DOC_TYPES[0]);
+  const pick = (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) { onError('The file is larger than 5 MB.'); return; }
+    onError('');
+    onPick(type, file);
+  };
+  return (
+    <>
+      <Labeled label="Document"><select data-testid="doc-type" className={inputCls} value={type} onChange={(e) => setType(e.target.value)}>{DOC_TYPES.map((t) => <option key={t}>{t}</option>)}</select></Labeled>
+      <Labeled label="Upload file" hint="PDF, JPG, PNG, WEBP, DOC or DOCX, up to 5 MB"><input type="file" data-testid="doc-file" className={inputCls} disabled={disabled} accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx" onChange={pick} /></Labeled>
+    </>
+  );
+}
+
+const DocRow = ({ type, name, children }) => (
+  <li className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5">
+    <span className="min-w-0 flex items-center gap-2"><FileText className="w-4 h-4 text-slate-400 shrink-0" /><span className="min-w-0"><span className="block text-sm font-bold text-slate-800">{type}</span><span className="block text-xs text-slate-500 truncate">{name}</span></span></span>
+    <span className="flex items-center gap-3">{children}</span>
+  </li>
+);
+
 const Row = ({ label, value }) => (value ? (
   <div className="min-w-0"><p className="m-0 text-[11px] font-semibold uppercase tracking-wide text-slate-400">{label}</p><p className="m-0 mt-0.5 text-sm font-semibold text-slate-800 break-words">{value}</p></div>
 ) : null);
@@ -42,12 +70,13 @@ function VendorForm({ initial, types, onSave, onClose }) {
   const [f, setF] = useState(() => ({ ...EMPTY, ...initial, bank: { ...EMPTY.bank, ...(initial?.bank || {}) }, creditLimit: initial?.creditLimitPaise ? String(initial.creditLimitPaise / 100) : '', creditDays: initial?.creditDays ? String(initial.creditDays) : '' }));
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  const [files, setFiles] = useState([]); // chosen documents, uploaded after the vendor is saved
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
   const setBank = (k) => (e) => setF((x) => ({ ...x, bank: { ...x.bank, [k]: e.target.value } }));
   const submit = async () => {
     if (!f.name.trim()) { setErr('Enter the vendor name.'); return; }
     setBusy(true); setErr('');
-    try { await onSave(f); } catch (e) { setErr(e.message); setBusy(false); }
+    try { await onSave(f, files); } catch (e) { setErr(e.message); setBusy(false); }
   };
   return (
     <Modal wide title={initial?.id ? 'Edit vendor' : 'Add vendor'} onClose={onClose} testId="vendor-form"
@@ -78,6 +107,20 @@ function VendorForm({ initial, types, onSave, onClose }) {
         <Section title="Tax">
           <Labeled label="GSTIN"><input className={inputCls} value={f.gstin} onChange={set('gstin')} maxLength={15} placeholder="07ABCDE1234F1Z5" /></Labeled>
           <Labeled label="PAN"><input className={inputCls} value={f.pan} onChange={set('pan')} maxLength={10} placeholder="ABCDE1234F" /></Labeled>
+        </Section>
+        <Section title="Documents">
+          <DocPicker onError={setErr} disabled={(initial?.documents?.length || 0) + files.length >= 10} onPick={(type, file) => setFiles((x) => [...x, { type, file }])} />
+          {(initial?.documents?.length > 0 || files.length > 0) && (
+            <ul className="sm:col-span-2 list-none m-0 p-0 divide-y divide-slate-100 border border-slate-200 rounded-xl" data-testid="doc-list">
+              {(initial?.documents || []).map((d) => <DocRow key={d.id} type={d.type} name={d.name}><span className="text-xs font-semibold text-emerald-700">Uploaded</span></DocRow>)}
+              {files.map((d, i) => (
+                <DocRow key={`${d.file.name}-${i}`} type={d.type} name={d.file.name}>
+                  <span className="text-xs font-semibold text-amber-700">Uploads when you save</span>
+                  <button type="button" className="text-xs font-bold text-rose-600 bg-transparent border-0 cursor-pointer p-0" onClick={() => setFiles((x) => x.filter((_, j) => j !== i))}>Remove</button>
+                </DocRow>
+              ))}
+            </ul>
+          )}
         </Section>
         <Section title="Bank & payment">
           <Labeled label="Account holder"><input className={inputCls} value={f.bank.accountName} onChange={setBank('accountName')} /></Labeled>
@@ -141,6 +184,21 @@ function VendorDetail({ id, onClose, onEdit, onChanged }) {
               <Row label="Credit limit" value={v.creditLimitPaise ? fmtMoney(v.creditLimitPaise) : ''} />
             </div>
           </div>
+          <div data-testid="vendor-documents">
+            <p className="m-0 mb-2 text-[12px] font-extrabold uppercase tracking-wide text-slate-400">Documents</p>
+            {(v.documents || []).length === 0 ? <p className="m-0 mb-3 text-sm text-slate-500">No documents uploaded yet.</p> : (
+              <ul className="list-none m-0 mb-3 p-0 divide-y divide-slate-100 border border-slate-200 rounded-xl">
+                {v.documents.map((doc) => (
+                  <DocRow key={doc.id} type={doc.type} name={doc.name}>
+                    <button type="button" className="text-xs font-bold text-emerald-700 bg-transparent border-0 cursor-pointer p-0" onClick={() => vendorService.openDocument(v.id, doc).catch((e) => setErr(e.message))}>View</button>
+                    <button type="button" data-perm="purchases.edit" className="text-xs font-bold text-rose-600 bg-transparent border-0 cursor-pointer p-0" disabled={busy} onClick={() => { if (window.confirm(`Remove ${doc.type}: ${doc.name}?`)) act(() => vendorService.removeDocument(v.id, doc.id)); }}>Remove</button>
+                  </DocRow>
+                ))}
+              </ul>
+            )}
+            {(v.documents || []).length < 10 && <div className="grid sm:grid-cols-2 gap-3" data-perm="purchases.edit"><DocPicker onError={setErr} disabled={busy} onPick={(type, file) => act(() => vendorService.addDocument(v.id, type, file))} /></div>}
+          </div>
+
           {v.notes && <div><p className="m-0 mb-1 text-[12px] font-extrabold uppercase tracking-wide text-slate-400">Notes</p><p className="m-0 text-sm text-slate-700 whitespace-pre-wrap break-words">{v.notes}</p></div>}
 
           <div>
@@ -171,6 +229,7 @@ export default function VendorsPage() {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [uploadError, setUploadError] = useState('');
   const [search, setSearch] = useState('');
   const [q, setQ] = useState('');
   const [status, setStatus] = useState('');
@@ -184,11 +243,21 @@ export default function VendorsPage() {
   const load = useCallback(() => vendorService.list({ search: q, status, type, important: important ? '1' : '', sort }).then((r) => { setData(r); setError(''); }).catch((e) => setError(e.message)), [q, status, type, important, sort]);
   useEffect(() => { load(); }, [load]);
 
-  const save = async (f) => {
-    const body = { ...f, creditLimit: f.creditLimit, creditDays: f.creditDays };
-    if (f.id) await vendorService.update(f.id, body); else await vendorService.create(body);
-    setForm(null); setNotice(f.id ? 'Vendor saved.' : 'Vendor added. You can now pick it as the supplier when adding a purchase.');
+  const save = async (f, files = []) => {
+    const { documents, ...body } = f;
+    const saved = f.id ? await vendorService.update(f.id, body) : await vendorService.create(body);
+    // the vendor is saved from here on: a failed file is reported, never a reason to save the vendor again
+    const id = saved.vendor.id;
+    const failed = [];
+    for (const d of files) {
+      // eslint-disable-next-line no-await-in-loop
+      try { await vendorService.addDocument(id, d.type, d.file); } catch (e) { failed.push(`${d.file.name}: ${e.message}`); }
+    }
+    setForm(null);
+    setNotice(f.id ? 'Vendor saved.' : 'Vendor added. You can now pick it as the supplier when adding a purchase.');
     setTimeout(() => setNotice(''), 5000);
+    setUploadError(failed.length ? `The vendor was saved, but these were not uploaded. Open the vendor to try again. ${failed.join('; ')}` : '');
+    setOpenId(null); // an open drawer would still show the old details
     load();
   };
 
@@ -205,6 +274,7 @@ export default function VendorsPage() {
 
       {notice && <Notice type="success">{notice}</Notice>}
       {error && <Notice type="error">{error}</Notice>}
+      {uploadError && <Notice type="error">{uploadError}</Notice>}
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <Tile label="All vendors" value={s?.total ?? '–'} />
@@ -260,7 +330,7 @@ export default function VendorsPage() {
         </div>
       )}
 
-      {form && <VendorForm initial={form.id ? form : null} types={data?.types || ['Supplier']} onSave={(f) => save({ ...f, id: form.id })} onClose={() => setForm(null)} />}
+      {form && <VendorForm initial={form.id ? form : null} types={data?.types || ['Supplier']} onSave={(f, files) => save({ ...f, id: form.id }, files)} onClose={() => setForm(null)} />}
       {openId && <VendorDetail id={openId} onClose={() => setOpenId(null)} onEdit={(v) => setForm(v)} onChanged={load} />}
     </div>
   );

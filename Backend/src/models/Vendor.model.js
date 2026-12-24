@@ -2,6 +2,8 @@ import mongoose from 'mongoose';
 
 export const VENDOR_TYPES = ['Supplier', 'Manufacturer', 'Wholesaler', 'Farmer', 'Distributor', 'Service provider', 'Transporter', 'Other'];
 
+export const VENDOR_DOC_TYPES = ['GST certificate', 'PAN card', 'Cancelled cheque', 'FSSAI licence', 'Udyam (MSME) certificate', 'Agreement', 'Other'];
+
 /**
  * A vendor the business buys from. One shared list per brand scope (an Admin and the Super Admin see the same vendors),
  * used to fill in the supplier details on a purchase. Money limits are integer paise.
@@ -44,6 +46,9 @@ const schema = new mongoose.Schema(
     creditLimitPaise: { type: Number, default: 0, min: 0 },
     rating: { type: Number, default: 0, min: 0, max: 5 },
     notes: { type: String, default: '', trim: true, maxlength: 1000 },
+
+    // uploaded papers; the files are in private storage (see utils/vendorDocuments.js)
+    documents: [{ type: { type: String, enum: VENDOR_DOC_TYPES, default: 'Other' }, key: { type: String, required: true }, name: { type: String, default: '' }, mime: { type: String, default: '' }, size: { type: Number, default: 0 }, uploadedBy: { type: String, default: '' }, uploadedAt: { type: Date, default: Date.now } }],
 
     createdBy: { id: { type: mongoose.Schema.Types.ObjectId, default: null }, name: { type: String, default: '' }, role: { type: String, default: '' } },
     updatedBy: { id: { type: mongoose.Schema.Types.ObjectId, default: null }, name: { type: String, default: '' } },

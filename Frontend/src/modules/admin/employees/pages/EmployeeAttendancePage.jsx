@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { useLocation } from 'react-router-dom';
 import { useEmployee } from '../context/EmployeeContext';
 import { EmployeeHeader } from '../components/EmployeeHeader';
 import { TimeInput12h, isFutureIstTime } from '../components/TimeInput12h';
@@ -36,9 +37,9 @@ export const EmployeeAttendancePage = ({ onNavigate }) => {
   } = useEmployee();
 
   const [selectedDate, setSelectedDate] = useState(
-    new Date().toISOString().slice(0, 10)
+    new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10) // today in India
   );
-  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [statusFilter, setStatusFilter] = useState(useLocation().state?.status || 'ALL');
   const [search, setSearch] = useState('');
 
   // Manual Attendance Modal State
@@ -91,7 +92,9 @@ export const EmployeeAttendancePage = ({ onNavigate }) => {
 
   const filteredRecords = (attendanceRecords || []).filter((rec) => {
     if (activeBrandId && activeBrandId !== 'ALL' && rec.brandId !== activeBrandId) return false;
-    if (statusFilter !== 'ALL' && rec.status !== statusFilter) return false;
+    if (rec.dateString && rec.dateString !== selectedDate) return false; // the context also loads other days
+    if (statusFilter === 'IN') { if (!['Present', 'Late', 'Half Day'].includes(rec.status)) return false; }
+    else if (statusFilter !== 'ALL' && rec.status !== statusFilter) return false;
     if (search.trim()) {
       const q = search.trim().toLowerCase();
       return (
@@ -221,6 +224,7 @@ export const EmployeeAttendancePage = ({ onNavigate }) => {
               className="text-xs font-semibold bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-700 focus:outline-none cursor-pointer"
             >
               <option value="ALL">All Statuses</option>
+              <option value="IN">Present + Late + Half Day</option>
               <option value="Present">Present</option>
               <option value="Late">Late</option>
               <option value="Half Day">Half Day</option>

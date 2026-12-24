@@ -52,7 +52,7 @@ export const EmployeeDirectoryPage = ({ onNavigate }) => {
 
   const [search, setSearch] = useState('');
   const [departmentFilter, setDepartmentFilter] = useState('ALL');
-  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [statusFilter, setStatusFilter] = useState(useLocation().state?.status || 'ALL');
 
   // Modals state
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -84,7 +84,8 @@ export const EmployeeDirectoryPage = ({ onNavigate }) => {
   const filteredEmployees = (employees || []).filter((emp) => {
     if (activeBrandId && activeBrandId !== 'ALL' && emp.brandId !== activeBrandId) return false;
     if (departmentFilter !== 'ALL' && emp.department !== departmentFilter) return false;
-    if (statusFilter !== 'ALL' && emp.employmentStatus !== statusFilter) return false;
+    if (statusFilter === 'CURRENT') { if (!['Active', 'On Leave'].includes(emp.employmentStatus)) return false; }
+    else if (statusFilter !== 'ALL' && emp.employmentStatus !== statusFilter) return false;
     if (search.trim()) {
       const q = search.trim().toLowerCase();
       return (
@@ -201,6 +202,7 @@ Open Payroll > Salary setup to finish it.`);
               className="text-sm font-semibold bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-slate-700 focus:outline-none cursor-pointer"
             >
               <option value="ALL">All Statuses</option>
+              <option value="CURRENT">Active + On Leave</option>
               <option value="Active">Active Only</option>
               <option value="Inactive">Inactive</option>
               <option value="On Leave">On Leave</option>

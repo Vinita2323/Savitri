@@ -401,13 +401,14 @@ export const DashboardOverview = ({ overview, metrics = {}, ledger = [], brandNa
 
         <div className="grid grid-cols-2 md:grid-cols-5 gap-2.5 mb-4">
           {[
-            ['Active staff', team.employees, 'bg-pink-100 text-pink-800'],
-            ['Present today', pick(att, /present|late|half/i), 'bg-emerald-100 text-emerald-800'],
-            ['Absent today', pick(att, /absent/i), 'bg-rose-100 text-rose-800'],
-            ['On leave', pick(att, /leave/i) || (team.byStatus?.['On Leave'] || 0), 'bg-amber-100 text-amber-800'],
-            ['Overdue tasks', team.overdueTasks || 0, 'bg-orange-100 text-orange-800'],
-          ].map(([l, v, tone]) => (
-            <div key={l} className={`rounded-xl px-3 py-2.5 ${tone}`}><p className="m-0 text-[11.5px] font-semibold opacity-80">{l}</p><p className="m-0 text-[20px] font-extrabold">{num(v)}</p></div>
+            // each tile opens its page already filtered to what was counted
+            ['Active staff', team.employees, 'bg-pink-100 text-pink-800', 'directory', { status: 'CURRENT' }],
+            ['Present today', pick(att, /present|late|half/i), 'bg-emerald-100 text-emerald-800', 'attendance', { status: 'IN' }],
+            ['Absent today', pick(att, /absent/i), 'bg-rose-100 text-rose-800', 'attendance', { status: 'Absent' }],
+            ['On leave', pick(att, /leave/i) || (team.byStatus?.['On Leave'] || 0), 'bg-amber-100 text-amber-800', 'leaves'],
+            ['Overdue tasks', team.overdueTasks || 0, 'bg-orange-100 text-orange-800', 'tasks', { filter: 'OVERDUE' }],
+          ].map(([l, v, tone, page, state]) => (
+            <button key={l} type="button" data-testid={`emp-tile-${page}`} onClick={() => navigate(`/super-admin/employees/${page}`, { state })} className={`block w-full text-left border-0 rounded-xl px-3 py-2.5 cursor-pointer transition hover:-translate-y-0.5 hover:shadow-md ${tone}`}><span className="block text-[11.5px] font-semibold opacity-80">{l}</span><span className="block text-[20px] font-extrabold">{num(v)}</span></button>
           ))}
         </div>
 
@@ -430,7 +431,7 @@ export const DashboardOverview = ({ overview, metrics = {}, ledger = [], brandNa
           <p className="m-0 mb-2 text-[13px] font-extrabold text-slate-800">Latest team members</p>
           {team.recent?.length ? (
             <table className="w-full text-left text-[13px] border-collapse">
-              <thead><tr className="text-slate-500"><th className="py-1.5 pr-3 font-semibold">Employee</th><th className="py-1.5 pr-3 font-semibold">Department</th><th className="py-1.5 pr-3 font-semibold">Joined</th><th className="py-1.5 font-semibold">Today</th></tr></thead>
+              <thead><tr className="text-slate-500"><th className="py-1.5 pr-3 font-semibold">Employee</th><th className="py-1.5 pr-3 font-semibold">Department</th><th className="py-1.5 pr-3 font-semibold">Brand</th><th className="py-1.5 pr-3 font-semibold">Joined</th><th className="py-1.5 font-semibold">Today</th></tr></thead>
               <tbody>
                 {team.recent.map((e) => {
                   const good = /present|late|half/i.test(e.today); const bad = /absent/i.test(e.today);
@@ -441,6 +442,7 @@ export const DashboardOverview = ({ overview, metrics = {}, ledger = [], brandNa
                         <span className="min-w-0"><span className="block font-bold text-slate-900 truncate">{e.name}</span><span className="block text-[11.5px] text-slate-400 truncate">{e.designation}</span></span>
                       </div></td>
                       <td className="py-2 pr-3 text-slate-600">{e.department}</td>
+                      <td className="py-2 pr-3 text-slate-600" data-testid="team-brand">{e.brand || '—'}</td>
                       <td className="py-2 pr-3 text-slate-600 whitespace-nowrap">{e.joiningDate ? new Date(e.joiningDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—'}</td>
                       <td className="py-2"><span className={`px-2.5 py-0.5 rounded-full text-[11.5px] font-semibold ${good ? 'bg-emerald-50 text-emerald-700' : bad ? 'bg-rose-50 text-rose-700' : 'bg-slate-100 text-slate-600'}`}>{e.today}</span></td>
                     </tr>

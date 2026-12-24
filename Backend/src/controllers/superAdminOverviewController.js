@@ -9,6 +9,7 @@ import DungPurchase from '../models/DungPurchase.model.js';
 import Employee from '../models/Employee.model.js';
 import EmployeeTask from '../models/EmployeeTask.model.js';
 import Attendance from '../models/Attendance.model.js';
+import Brand from '../models/Brand.model.js';
 import { orderScopeFilter, sellerScopeFilter, captainScopeFilter } from '../middleware/scopeMiddleware.js';
 import { istDateString } from '../services/employeeCore.js';
 
@@ -69,12 +70,15 @@ export const getDashboardOverview = async (req, res) => {
       Order.aggregate([{ $match: { ...orderFilter, ...live, createdAt: { $gte: from6m } } }, { $group: { _id: { $dateToString: { format: '%Y-%m', date: '$createdAt', timezone: 'Asia/Kolkata' } }, v: { $sum: '$grandTotal' } } }]),
       Employee.aggregate([{ $match: brandOnly }, { $group: { _id: '$employmentStatus', n: { $sum: 1 } } }]),
       Employee.aggregate([{ $match: { ...brandOnly, employmentStatus: { $in: ['Active', 'On Leave'] } } }, { $group: { _id: '$department', n: { $sum: 1 } } }, { $sort: { n: -1 } }, { $limit: 8 }]),
-      Employee.find({ ...brandOnly, employmentStatus: { $in: ['Active', 'On Leave'] } }).sort({ joiningDate: -1, createdAt: -1 }).limit(8).select('fullName avatar designation department employeeId joiningDate employmentStatus').lean(),
+      Employee.find({ ...brandOnly, employmentStatus: { $in: ['Active', 'On Leave'] } }).sort({ joiningDate: -1, createdAt: -1 }).limit(8).select('fullName avatar designation department brandId brandName employeeId joiningDate employmentStatus').lean(),
       EmployeeTask.countDocuments({ ...brandOnly, status: { $nin: ['Completed', 'Rejected'] }, dueDate: { $lt: now } }),
       Order.aggregate([{ $match: { ...orderFilter, orderStatus: { $in: ['Refunded', 'RefundCompleted'] }, createdAt: { $gte: from6m } } }, { $group: { _id: { $dateToString: { format: '%Y-%m', date: '$createdAt', timezone: 'Asia/Kolkata' } }, v: { $sum: '$grandTotal' } } }]),
     ]);
     const todayAtt = empRecent.length ? await Attendance.find({ employee: { $in: empRecent.map((e) => e._id) }, dateString: today }).select('employee status').lean() : [];
     const attOf = new Map(todayAtt.map((a) => [String(a.employee), a.status]));
+    // the brand's current name; the copy saved on the employee is only a fallback
+    const brandRows = empRecent.length ? await Brand.find({ brandId: { $in: empRecent.map((e) => e.brandId) } }).select('brandId name').lean() : [];
+    const brandOf = new Map(brandRows.map((b) => [b.brandId, b.name]));
 
     // fill every day of the last 30 so the line has no gaps
     const byDay = new Map(daily.map((d) => [d._id, d]));
@@ -100,7 +104,7 @@ export const getDashboardOverview = async (req, res) => {
       people: { sellers: { status: countBy(sellerStatus), online: sellerOnline }, captains: { status: countBy(captainStatus), online: captainOnline }, users: { total: usersTotal, newThisWeek: usersNew } },
       catalogue: { status: countBy(prodRows), lowStock, outOfStock },
       purchases: { byMonth: purchasesByMonth, duePaise: { admin: adminDue[0]?.v || 0, seller: sellerDue[0]?.v || 0, dung: dungDue[0]?.v || 0 } },
-      team: { employees: empTotal, attendanceToday: countBy(attRows), tasks: countBy(taskRows), overdueTasks: taskOverdue, byStatus: countBy(empStatusRows), byDepartment: empDeptRows.map((d) => ({ department: d._id || 'Other', count: d.n })), recent: empRecent.map((e) => ({ id: e._id, name: e.fullName, avatar: e.avatar || '', designation: e.designation, department: e.department, employeeId: e.employeeId, joiningDate: e.joiningDate, status: e.employmentStatus, today: attOf.get(String(e._id)) || 'Not marked' })) },
+      team: { employees: empTotal, attendanceToday: countBy(attRows), tasks: countBy(taskRows), overdueTasks: taskOverdue, byStatus: countBy(empStatusRows), byDepartment: empDeptRows.map((d) => ({ department: d._id || 'Other', count: d.n })), recent: empRecent.map((e) => ({ id: e._id, name: e.fullName, avatar: e.avatar || '', designation: e.designation, department: e.department, brand: brandOf.get(e.brandId) || e.brandName || '', employeeId: e.employeeId, joiningDate: e.joiningDate, status: e.employmentStatus, today: attOf.get(String(e._id)) || 'Not marked' })) },
     });
   } catch (err) {
     console.error('[SuperAdmin] dashboard overview', err);

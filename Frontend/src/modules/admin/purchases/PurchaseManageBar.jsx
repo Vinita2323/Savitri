@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Download, Pencil, Trash2, Wallet } from 'lucide-react';
+import { Download, Paperclip, Pencil, Trash2, Wallet } from 'lucide-react';
 import purchaseManageService from '../../../services/purchaseManageService';
 import PurchaseHeadSelector from '../../../components/PurchaseHeadSelector';
 import { Notice, btnDanger, btnGhost, btnPrimary, inputCls } from '../../employee/components/ui';
@@ -14,7 +14,7 @@ const editValues = (kind, p) => (kind === 'dung'
  * Edit / Pay / Delete for one purchase (dung, admin or seller). Buttons carry data-perm, so an admin only sees what the
  * Super Admin has allowed; reversing a payment is Super Admin only. The server enforces all of it again.
  */
-export default function PurchaseManageBar({ kind, id, onChanged, onDeleted, payOnly = false, autoOpen = '' }) {
+export default function PurchaseManageBar({ kind, id, onChanged, onDeleted, payOnly = false, autoOpen = '', onDismiss }) {
   const [p, setP] = useState(null);
   const [mode, setMode] = useState(null); // edit | pay | delete | reverse
   const [target, setTarget] = useState(null);
@@ -38,7 +38,14 @@ export default function PurchaseManageBar({ kind, id, onChanged, onDeleted, payO
     }
   }).catch((e) => setError(e.message)), [kind, id, autoOpen]);
   useEffect(() => { setP(null); load(); }, [load]);
-  if (!p) return error ? <Notice type="error">{error}</Notice> : null;
+  // onDismiss: the caller wants only the payment popup (a "Pay" button in a list), not the whole payment panel
+  const dialogOnly = Boolean(onDismiss);
+  const closeModal = () => { setMode(null); onDismiss?.(); };
+  const problem = (message) => <Modal title="Record payment" onClose={onDismiss} testId="mg-pay-modal"><Notice type="error">{message}</Notice></Modal>;
+  if (!p) {
+    if (!error) return null;
+    return dialogOnly ? problem(error) : <Notice type="error">{error}</Notice>;
+  }
 
   const isDung = kind === 'dung';
   const open = p.status === 'RECORDED';
@@ -56,7 +63,13 @@ export default function PurchaseManageBar({ kind, id, onChanged, onDeleted, payO
     if (m === 'pay') setF({ amount: String(balance / 100), method: 'CASH', reference: '', paidOn: today(), note: '' });
     if (m === 'delete' || m === 'reverse') setF({ reason: '' });
   };
-  const run = async (fn, after) => { setBusy(true); setError(''); try { const r = await fn(); setMode(null); setTarget(null); await load(); after?.(r); onChanged?.(); } catch (e) { setError(e.message); } finally { setBusy(false); } };
+  const run = async (fn, after) => { setBusy(true); setError(''); try { const r = await fn(); setMode(null); setTarget(null); if (!dialogOnly) await load(); after?.(r); onChanged?.(); onDismiss?.(); } catch (e) { setError(e.message); } finally { setBusy(false); } };
+
+  const pickReceipt = (e) => {
+    const file = e.target.files?.[0] || null;
+    if (file && file.size > 5 * 1024 * 1024) { e.target.value = ''; setError('The receipt is larger than 5 MB.'); setF((x) => ({ ...x, receipt: null })); return; }
+    setError(''); setF((x) => ({ ...x, receipt: file }));
+  };
 
   const submitEdit = () => {
     const body = { ...f };
@@ -66,6 +79,22 @@ export default function PurchaseManageBar({ kind, id, onChanged, onDeleted, payO
     return run(() => purchaseManageService.edit(kind, id, body));
   };
   const livePays = (p.payments || []);
+
+  const payModal = mode === 'pay' && (
+    <Modal title="Record payment" onClose={closeModal} testId="mg-pay-modal" footer={<><button type="button" className={btnGhost} onClick={closeModal}>Close</button><button type="button" data-testid="mg-pay-save" className={btnPrimary} disabled={busy} onClick={() => run(() => purchaseManageService.pay(kind, id, f))}>{busy ? 'Saving…' : 'Save payment'}</button></>}>
+      <div className="grid grid-cols-2 gap-3">
+        {error && <div className="col-span-2"><Notice type="error">{error}</Notice></div>}
+        <div className="col-span-2 text-sm text-slate-600">{dialogOnly && <p className="m-0 mb-1 text-xs text-slate-500" data-testid="mg-pay-for">{p.code} · {p.supplierName}</p>}Balance due: <b>{fmtMoney(balance)}</b></div>
+        <Labeled label="Amount (₹)"><input data-testid="mg-pay-amount" className={inputCls} inputMode="decimal" value={f.amount} onChange={set('amount')} /></Labeled>
+        <Labeled label="Paid on"><input type="date" className={inputCls} max={today()} value={f.paidOn} onChange={set('paidOn')} /></Labeled>
+        <Labeled label="Paid by"><select className={inputCls} value={f.method} onChange={set('method')}>{Object.entries(METHODS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Labeled>
+        <Labeled label={['UPI', 'BANK_TRANSFER', 'CHEQUE'].includes(f.method) ? 'Reference *' : 'Reference'}><input data-testid="mg-pay-ref" className={inputCls} value={f.reference} onChange={set('reference')} maxLength={80} /></Labeled>
+        <div className="col-span-2"><Labeled label="Note"><input className={inputCls} value={f.note} onChange={set('note')} maxLength={200} /></Labeled></div>
+        <div className="col-span-2"><Labeled label="Upload receipt (optional)" hint="PDF, JPG, PNG or WEBP, up to 5 MB"><input type="file" data-testid="mg-pay-receipt" className={inputCls} accept=".pdf,.jpg,.jpeg,.png,.webp" onChange={pickReceipt} /></Labeled></div>
+      </div>
+    </Modal>
+  );
+  if (dialogOnly) return payModal || (p.status === 'RECORDED' && balance > 0 ? null : problem('Nothing is due on this purchase.'));
 
   return (
     <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/60 p-3" data-testid="manage-bar">
@@ -85,6 +114,7 @@ export default function PurchaseManageBar({ kind, id, onChanged, onDeleted, payO
             <li key={x.id} className={`flex items-center justify-between gap-2 text-xs ${x.reversed ? 'opacity-50 line-through' : ''}`}>
               <span className="text-slate-600 min-w-0 truncate">{x.paidOn} · {METHODS[x.method] || x.method}{x.reference ? ` · ${x.reference}` : ''}{x.by ? ` · ${x.by}` : ''}{x.reversed ? ` · reversed (${x.reverseReason})` : ''}</span>
               <span className="flex items-center gap-1.5 shrink-0"><b>{fmtMoney(x.amountPaise)}</b>
+                {x.receipt && <button type="button" data-testid="mg-receipt" className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-emerald-700 bg-transparent border-0 cursor-pointer p-0.5" title={x.receipt.name} onClick={() => purchaseManageService.receipt(kind, id, x.id, x.receipt.name).catch((e) => setError(e.message))}><Paperclip size={13} /> Receipt</button>}
                 <button type="button" className="text-slate-500 hover:text-emerald-700 bg-transparent border-0 cursor-pointer p-0.5" title="Download slip" aria-label="Download slip" onClick={() => purchaseManageService.slip(kind, id, x.id).catch((e) => setError(e.message))}><Download size={14} /></button>
                 {!x.reversed && <button type="button" data-perm="super.only" data-testid="mg-reverse" className="text-[11px] font-semibold text-rose-600 bg-transparent border-0 cursor-pointer p-0.5" onClick={() => { setTarget(x); start('reverse'); }}>Reverse</button>}
               </span>
@@ -130,19 +160,7 @@ export default function PurchaseManageBar({ kind, id, onChanged, onDeleted, payO
           </div>
         </Modal>
       )}
-      {mode === 'pay' && (
-        <Modal title="Record payment" onClose={() => setMode(null)} testId="mg-pay-modal" footer={<><button type="button" className={btnGhost} onClick={() => setMode(null)}>Close</button><button type="button" data-testid="mg-pay-save" className={btnPrimary} disabled={busy} onClick={() => run(() => purchaseManageService.pay(kind, id, f))}>{busy ? 'Saving…' : 'Save payment'}</button></>}>
-          <div className="grid grid-cols-2 gap-3">
-            {error && <div className="col-span-2"><Notice type="error">{error}</Notice></div>}
-            <div className="col-span-2 text-sm text-slate-600">Balance due: <b>{fmtMoney(balance)}</b></div>
-            <Labeled label="Amount (₹)"><input data-testid="mg-pay-amount" className={inputCls} inputMode="decimal" value={f.amount} onChange={set('amount')} /></Labeled>
-            <Labeled label="Paid on"><input type="date" className={inputCls} max={today()} value={f.paidOn} onChange={set('paidOn')} /></Labeled>
-            <Labeled label="Paid by"><select className={inputCls} value={f.method} onChange={set('method')}>{Object.entries(METHODS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Labeled>
-            <Labeled label={['UPI', 'BANK_TRANSFER', 'CHEQUE'].includes(f.method) ? 'Reference *' : 'Reference'}><input data-testid="mg-pay-ref" className={inputCls} value={f.reference} onChange={set('reference')} maxLength={80} /></Labeled>
-            <div className="col-span-2"><Labeled label="Note"><input className={inputCls} value={f.note} onChange={set('note')} maxLength={200} /></Labeled></div>
-          </div>
-        </Modal>
-      )}
+      {payModal}
       {mode === 'delete' && (
         <Modal title="Delete this purchase permanently?" onClose={() => setMode(null)} testId="mg-delete-modal" footer={<><button type="button" className={btnGhost} onClick={() => setMode(null)}>Keep it</button><button type="button" data-testid="mg-delete-confirm" className={btnDanger} disabled={busy || !f.reason?.trim()} onClick={() => run(() => purchaseManageService.remove(kind, id, f.reason), () => onDeleted?.())}>{busy ? 'Deleting…' : 'Delete permanently'}</button></>}>
           {error && <Notice type="error">{error}</Notice>}

@@ -122,6 +122,11 @@ export const SuperAdminDashboard = () => {
           </div>
           <span className="inline-flex items-center gap-2 rounded-xl border border-white bg-white/90 px-3.5 py-2 text-[13px] font-semibold text-slate-700 shadow-[0_2px_14px_rgba(30,64,120,0.07)]"><Calendar size={15} className="text-blue-600" />{new Date().toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}</span>
         </div>
+        {loading ? (
+          // show nothing half-filled: the whole page appears once, with its real numbers
+          <div data-testid="dash-loading" className="flex min-h-[50vh] items-center justify-center gap-2 text-sm font-semibold text-slate-500"><Loader2 size={18} className="animate-spin" /> Loading dashboard...</div>
+        ) : (
+        <>
         {overview && <DashboardOverview overview={overview} metrics={metrics} ledger={recentLedger} brandName={selectedBrand?.name} />}
         <h2 className="m-0 pt-4 text-lg font-extrabold text-slate-900">Finance details</h2>
 
@@ -315,6 +320,8 @@ export const SuperAdminDashboard = () => {
             </table>
           </div>
         </div>
+        </>
+        )}
       </div>
     </div>
   );

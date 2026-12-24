@@ -13,6 +13,8 @@ export const paymentSchema = new mongoose.Schema(
     reference: { type: String, default: '', trim: true, maxlength: 80 },
     note: { type: String, default: '', trim: true, maxlength: 200 },
     by: { name: { type: String, default: '' }, role: { type: String, default: '' } },
+    // optional proof of this payment, kept in private storage (see utils/paymentReceipts.js)
+    receipt: { key: { type: String, default: '' }, name: { type: String, default: '' }, mime: { type: String, default: '' }, size: { type: Number, default: 0 } },
     reversed: { type: Boolean, default: false },
     reversedAt: { type: Date, default: null },
     reversedBy: { type: String, default: '' },

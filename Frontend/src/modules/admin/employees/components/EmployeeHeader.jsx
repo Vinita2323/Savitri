@@ -1,8 +1,9 @@
 import React from 'react';
-import { NavLink, useLocation } from 'react-router-dom';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useEmployee } from '../context/EmployeeContext';
 import { tabAllowed } from '../../../../utils/adminPermissions';
 import {
+  ArrowLeft,
   LayoutDashboard,
   Users,
   Clock,
@@ -27,6 +28,9 @@ import {
 
 export const EmployeeHeader = ({ activeTabName = 'dashboard', onNavigate }) => {
   const location = useLocation();
+  const navigate = useNavigate();
+  // the first page of a visit has nothing to go back to: go to the dashboard instead
+  const goBack = () => (location.key === 'default' ? navigate('/super-admin/dashboard') : navigate(-1));
   const { activeBrandId, selectedBrand, brandsList, alert } = useEmployee();
 
   const isSuperAdmin = location.pathname.startsWith('/super-admin');
@@ -76,6 +80,11 @@ export const EmployeeHeader = ({ activeTabName = 'dashboard', onNavigate }) => {
       {/* Top Title & Brand Context Bar */}
       <div className="px-6 py-4 flex flex-wrap items-center justify-between gap-4 border-b border-slate-100">
         <div className="flex items-center gap-3.5">
+          {isSuperAdmin && (
+            <button type="button" data-testid="emp-back" onClick={goBack} className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-slate-200 text-sm font-bold text-slate-700 cursor-pointer hover:bg-slate-50">
+              <ArrowLeft className="w-4 h-4" /> Back
+            </button>
+          )}
           <div className="w-11 h-11 rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-500 text-white flex items-center justify-center shadow-xs">
             <Users className="w-5.5 h-5.5" />
           </div>

@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { publicReceipt } from '../utils/paymentReceipts.js';
 import DungPurchase, { DUNG_TYPES, DUNG_UNITS, BIOGAS_UNITS, SETTLEMENTS, PAY_METHODS, QUALITIES } from '../models/DungPurchase.model.js';
 import { MoneyError, mulDiv, toPaise } from '../utils/payrollMoney.js';
 import { istDateString, isValidDateString } from './employeeCore.js';
@@ -43,7 +44,7 @@ export const shape = (d) => {
     ratePaise: o.ratePaise, amountPaise: o.amountPaise, settlement: o.settlement, cashPaidPaise: o.cashPaidPaise,
     biogas: o.biogas?.valuePaise ? { quantity: o.biogas.quantityMilli / 1000, unit: o.biogas.unit, ratePaise: o.biogas.ratePaise, valuePaise: o.biogas.valuePaise } : null,
     balancePaise: o.balancePaise, payStatus: o.payStatus, vehicleNo: o.vehicleNo, notes: o.notes, status: o.status,
-    payments: (o.payments || []).map((p) => ({ id: String(p._id), code: p.code, paidOn: p.paidOn, amountPaise: p.amountPaise, method: p.method, reference: p.reference, note: p.note, by: p.by?.name || '', reversed: Boolean(p.reversed), reverseReason: p.reverseReason || '' })),
+    payments: (o.payments || []).map((p) => ({ id: String(p._id), code: p.code, paidOn: p.paidOn, amountPaise: p.amountPaise, method: p.method, reference: p.reference, note: p.note, by: p.by?.name || '', reversed: Boolean(p.reversed), reverseReason: p.reverseReason || '', receipt: publicReceipt(p.receipt) })),
     cancelReason: o.cancelReason, cancelledAt: o.cancelledAt, cancelledBy: o.cancelledBy?.name || '', createdAt: o.createdAt,
     history: (o.history || []).map((h) => ({ at: h.at, action: h.action, by: h.by, note: h.note })),
   };

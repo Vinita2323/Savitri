@@ -121,9 +121,13 @@ rule('GET', '/vendors(/.*)?', ['purchases.view']);
 rule('POST', '/vendors', ['purchases.create']);
 rule('PUT', '/vendors/:', ['purchases.edit']);
 rule('DELETE', '/vendors/:', ['purchases.delete']);
+// documents can be added while creating a vendor or while editing one
+rule('POST', '/vendors/:/documents', ['purchases.create', 'purchases.edit']);
+rule('DELETE', '/vendors/:/documents/:', ['purchases.edit']);
 rule('GET', '/purchase-manage/register', ['purchases.view']);
 rule('GET', '/purchase-manage/:/:', ['purchases.view']);
 rule('GET', '/purchase-manage/:/:/payments/:/slip', ['purchases.view']);
+rule('GET', '/purchase-manage/:/:/payments/:/receipt', ['purchases.view']);
 rule('PUT', '/purchase-manage/:/:', ['purchases.edit']);
 rule('DELETE', '/purchase-manage/:/:', ['purchases.delete']);
 rule('POST', '/purchase-manage/:/:/pay', ['purchases.manage']);

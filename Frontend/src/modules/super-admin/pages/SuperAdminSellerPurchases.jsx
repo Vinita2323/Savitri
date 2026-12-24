@@ -44,7 +44,8 @@ export const SuperAdminSellerPurchases = () => {
   const [exporting, setExporting] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
   const [open, setOpen] = useState(null);
-  const [autoMode, setAutoMode] = useState(''); // '' | 'pay' | 'edit': the drawer was opened with a Pay / Edit button
+  const [autoMode, setAutoMode] = useState(''); // '' | 'edit': the drawer was opened with the Edit button
+  const [paying, setPaying] = useState(null); // the purchase whose "Pay" button was clicked: only the payment popup opens
   const silent = useRef(false);
   // Purchases list or the weekly/monthly reports; kept in the address (?view=reports) so it survives a refresh
   const [view, setView] = useState(() => (new URLSearchParams(window.location.search).get('view') === 'reports' ? 'reports' : 'purchases'));
@@ -305,7 +306,7 @@ export const SuperAdminSellerPurchases = () => {
                         <div className="flex gap-1.5">
                           <button type="button" data-testid="sp-view" onClick={() => { setAutoMode(''); setOpen(p); }} className="cursor-pointer whitespace-nowrap rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50">View</button>
                           {p.status !== 'CANCELLED' && <button type="button" data-perm="purchases.edit" data-testid="sp-edit" onClick={() => { setAutoMode('edit'); setOpen(p); }} className="cursor-pointer whitespace-nowrap rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1.5 text-xs font-bold text-sky-700 hover:bg-sky-100">Edit</button>}
-                          {p.status !== 'CANCELLED' && (p.paymentStatus || 'UNPAID') !== 'PAID' && <button type="button" data-perm="purchases.manage" data-testid="sp-pay" onClick={() => { setAutoMode('pay'); setOpen(p); }} className="cursor-pointer whitespace-nowrap rounded-lg border-none bg-[#79B433] px-2.5 py-1.5 text-xs font-bold text-white hover:bg-[#6aa12a]">Pay</button>}
+                          {p.status !== 'CANCELLED' && (p.paymentStatus || 'UNPAID') !== 'PAID' && <button type="button" data-perm="purchases.manage" data-testid="sp-pay" onClick={() => setPaying(p)} className="cursor-pointer whitespace-nowrap rounded-lg border-none bg-[#79B433] px-2.5 py-1.5 text-xs font-bold text-white hover:bg-[#6aa12a]">Pay</button>}
                         </div>
                       </td>
                     </tr>
@@ -325,6 +326,8 @@ export const SuperAdminSellerPurchases = () => {
         </>
         )}
       </div>
+
+      {paying && <PurchaseManageBar key={paying._id || paying.id} kind="seller" id={paying._id || paying.id} autoOpen="pay" onDismiss={() => setPaying(null)} onChanged={() => setReload((n) => n + 1)} />}
 
       {sel && (
         <DetailDrawer eyebrow="Seller purchase" title={sel.purchaseId} subtitle={`${sel.seller?.name || 'Seller'} · ${formatDay(sel.purchaseDate)}`} onClose={() => { setOpen(null); setAutoMode(''); }}>
