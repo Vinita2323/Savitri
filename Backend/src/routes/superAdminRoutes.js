@@ -42,6 +42,14 @@ import {
   exportSuperAdminCategorizedPurchaseReport,
 } from '../controllers/purchaseReportController.js';
 
+import {
+  getPurchaseRecordSummary,
+  listPurchaseRecords,
+  getPurchaseRecord,
+  exportPurchaseRecord,
+  exportPurchaseRecords,
+} from '../controllers/purchaseCategoryReportController.js';
+
 const router = express.Router();
 
 // Strict security: Most routes REQUIRE super_admin role
@@ -72,6 +80,13 @@ router.put('/payouts/:id/process', payoutAuth, processPayout);
 router.get('/seller-purchases/export', superAdminAuth, exportSuperAdminSellerPurchases);
 router.get('/seller-purchases/report', superAdminAuth, getSuperAdminSellerPurchaseReport);
 router.get('/seller-purchases', superAdminAuth, getSuperAdminSellerPurchases);
+
+// Purchase-wise reports, kept separate per buyer: admin / seller / employee
+router.get('/purchase-records/summary', superAdminAuth, getPurchaseRecordSummary);
+router.get('/purchase-records/:category/export', superAdminAuth, exportPurchaseRecords);
+router.get('/purchase-records/:category/:id/export', superAdminAuth, exportPurchaseRecord);
+router.get('/purchase-records/:category/:id', superAdminAuth, getPurchaseRecord);
+router.get('/purchase-records/:category', superAdminAuth, listPurchaseRecords);
 
 // Categorized purchase reports (Admin + Seller purchases by Head, Sub-Head and Product)
 router.get('/purchase-reports/export', superAdminAuth, exportSuperAdminCategorizedPurchaseReport);

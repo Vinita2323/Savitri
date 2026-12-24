@@ -202,6 +202,7 @@ const SuperAdminRoutesContent = () => {
           <Route path="/vendors" element={<SuperAdminVendors />} />
           <Route path="/purchase-heads" element={<SuperAdminPurchaseHeads />} />
           <Route path="/purchase-reports" element={<SuperAdminPurchaseReports />} />
+          <Route path="/purchase-reports/:category" element={<SuperAdminPurchaseReports />} />
           <Route path="/admin-configuration" element={<SuperAdminAdminConfig />} />
           <Route path="/stores" element={<SuperAdminStores />} />
           <Route path="/brands/:brandSlug/stores" element={<SuperAdminStores />} />

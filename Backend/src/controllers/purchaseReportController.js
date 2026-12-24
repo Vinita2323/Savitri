@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import AdminPurchase from '../models/AdminPurchase.model.js';
+import Seller from '../models/Seller.model.js';
 import SellerPurchase from '../models/SellerPurchase.model.js';
 import PurchaseHead from '../models/PurchaseHead.model.js';
 import PurchaseSubHead from '../models/PurchaseSubHead.model.js';
@@ -94,15 +95,19 @@ export const buildCategorizedReport = async ({
     PurchaseSubHead.find().select('headId name code status').lean(),
     includeAdmin
       ? AdminPurchase.find(adminMatch)
-          .select('purchaseId purchaseHead purchaseHeadName purchaseSubHead purchaseSubHeadName totalQuantity subtotalPaise gstPaise additionalExpensesPaise discountPaise finalPaise lines')
+          .select('purchaseId purchaseDate adminName supplierName invoiceNumber purchaseHead purchaseHeadName purchaseSubHead purchaseSubHeadName totalQuantity subtotalPaise gstPaise additionalExpensesPaise discountPaise finalPaise lines')
           .lean()
       : Promise.resolve([]),
     includeSeller
       ? SellerPurchase.find(sellerMatch)
-          .select('purchaseId purchaseHead purchaseHeadName purchaseSubHead purchaseSubHeadName product productName sku variantSku variantTitle unit quantity totalAmount')
+          .select('purchaseId purchaseDate sellerId supplierName invoiceNumber purchaseHead purchaseHeadName purchaseSubHead purchaseSubHeadName product productName sku variantSku variantTitle unit quantity totalAmount')
           .lean()
       : Promise.resolve([]),
   ]);
+
+  const sellerIdsUsed = [...new Set(sellerRows.map((r) => r.sellerId).filter(Boolean).map(String))];
+  const sellerNameMap = new Map((sellerIdsUsed.length ? await Seller.find({ _id: { $in: sellerIdsUsed } }).select('businessName').lean() : []).map((x) => [String(x._id), x.businessName || 'Seller']));
+  const dayOf = (d) => (d ? new Date(new Date(d).getTime() + 5.5 * 3600 * 1000).toISOString().slice(0, 10) : '');
 
   const headNameMap = new Map(allHeads.map((h) => [String(h._id), h.name]));
   const subNameMap = new Map(allSubs.map((s) => [String(s._id), s.name]));
@@ -192,6 +197,7 @@ export const buildCategorizedReport = async ({
         sellerQuantity: 0,
         sellerPaise: 0,
         _purchaseIds: new Set(),
+        _entries: [],
       });
     }
     return productMap.get(key);
@@ -273,6 +279,7 @@ export const buildCategorizedReport = async ({
         pr._purchaseIds.add(String(p._id));
         pr.purchaseCount += 1;
       }
+      pr._entries.push({ id: String(p._id), purchaseId: p.purchaseId, date: dayOf(p.purchaseDate), by: 'admin', buyer: p.adminName || 'Admin', supplier: p.supplierName || '', invoiceNo: p.invoiceNumber || '', quantity: lineQty, amount: paiseToInr(linePaise) });
 
       const prodIdentity = productId || lineName;
       distinctProducts.add(prodIdentity);
@@ -327,6 +334,7 @@ export const buildCategorizedReport = async ({
       pr._purchaseIds.add(String(p._id));
       pr.purchaseCount += 1;
     }
+    pr._entries.push({ id: String(p._id), purchaseId: p.purchaseId, date: dayOf(p.purchaseDate), by: 'seller', buyer: sellerNameMap.get(String(p.sellerId)) || 'Seller', supplier: p.supplierName || '', invoiceNo: p.invoiceNumber || '', quantity: qty, amount: paiseToInr(amountPaise) });
 
     const prodIdentity = productId || p.productName;
     distinctProducts.add(prodIdentity);
@@ -350,6 +358,7 @@ export const buildCategorizedReport = async ({
     adminAmount: paiseToInr(pr.adminPaise),
     sellerQuantity: pr.sellerQuantity,
     sellerAmount: paiseToInr(pr.sellerPaise),
+    entries: pr._entries.sort((a, b) => (a.date < b.date ? 1 : -1)),
   });
 
   const productsFlat = [...productMap.values()]

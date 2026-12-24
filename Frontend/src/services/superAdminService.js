@@ -174,6 +174,12 @@ export const superAdminService = {
     const response = await API.get('/super-admin/seller-purchases/export', { params, responseType: 'blob' });
     return response.data;
   },
+  // Purchase-wise reports per buyer category (admin | seller | employee)
+  getPurchaseRecordSummary: async (params = {}) => (await API.get('/super-admin/purchase-records/summary', { params })).data,
+  getPurchaseRecords: async (category, params = {}) => (await API.get(`/super-admin/purchase-records/${category}`, { params })).data,
+  getPurchaseRecord: async (category, id, params = {}) => (await API.get(`/super-admin/purchase-records/${category}/${id}`, { params })).data,
+  exportPurchaseRecord: async (category, id, params = {}) => (await API.get(`/super-admin/purchase-records/${category}/${id}/export`, { params, responseType: 'blob', timeout: 120000 })).data,
+  exportPurchaseRecords: async (category, params = {}) => (await API.get(`/super-admin/purchase-records/${category}/export`, { params, responseType: 'blob', timeout: 120000 })).data,
   getCategorizedPurchaseReport: async (params = {}) => {
     const response = await API.get('/super-admin/purchase-reports', { params });
     return response.data;

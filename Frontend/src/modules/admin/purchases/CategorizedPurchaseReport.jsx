@@ -4,10 +4,68 @@ import adminPurchaseService from '../../../services/adminPurchaseService';
 import { superAdminService } from '../../../services/superAdminService';
 import PurchaseHeadSelector from '../../../components/PurchaseHeadSelector';
 import { downloadTablePdf, pdfMoney } from '../../super-admin/utils/tablePdf';
+import CaReportPanel from './CaReportPanel';
 import { Card, Empty, Notice, Spinner, Stat, btnGhost, inputCls } from '../../employee/components/ui';
 
 const inr = (v) =>
   new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 }).format(Number(v) || 0);
+
+/** A product line that opens to show every purchase behind it: date, who bought it (admin or seller), supplier, bill no. */
+function ProductRow({ pr }) {
+  const [open, setOpen] = useState(false);
+  const entries = pr.entries || [];
+  const admins = entries.filter((e) => e.by === 'admin').length;
+  const sellers = entries.filter((e) => e.by === 'seller').length;
+  return (
+    <>
+      <tr className="hover:bg-slate-50/70 cursor-pointer" onClick={() => setOpen((v) => !v)}>
+        <td className="px-3 py-2 font-semibold text-slate-800">
+          <span className="inline-flex items-center gap-1.5">
+            {open ? <ChevronDown size={13} className="text-slate-500 shrink-0" /> : <ChevronRight size={13} className="text-slate-400 shrink-0" />}
+            <Package size={12} className="text-slate-400 shrink-0" />
+            {pr.productName}
+          </span>
+        </td>
+        <td className="px-3 py-2 text-slate-500">{pr.sku || '—'}</td>
+        <td className="px-3 py-2">
+          <span className="inline-flex flex-wrap gap-1">
+            {admins > 0 && <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">Admin × {admins}</span>}
+            {sellers > 0 && <span className="rounded-full bg-orange-50 px-2 py-0.5 text-[11px] font-semibold text-orange-700">Seller × {sellers}</span>}
+          </span>
+        </td>
+        <td className="px-3 py-2 text-right font-mono">{pr.purchaseCount}</td>
+        <td className="px-3 py-2 text-right font-mono font-semibold">
+          {pr.totalQuantity.toLocaleString('en-IN')}{pr.unit ? <span className="ml-1 text-[11px] font-normal text-slate-400">({pr.unit})</span> : null}
+        </td>
+        <td className="px-3 py-2 text-right font-mono font-bold text-emerald-700">{inr(pr.totalAmount)}</td>
+      </tr>
+      {open && (
+        <tr className="bg-slate-50/60">
+          <td colSpan={6} className="px-3 pb-3 pt-1">
+            <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+              <table className="w-full text-[11.5px]">
+                <thead><tr className="bg-slate-50 text-left text-slate-500"><th className="px-2.5 py-1.5 font-semibold">Date</th><th className="px-2.5 py-1.5 font-semibold">Bought by</th><th className="px-2.5 py-1.5 font-semibold">Supplier</th><th className="px-2.5 py-1.5 font-semibold">Bill no.</th><th className="px-2.5 py-1.5 font-semibold">Voucher</th><th className="px-2.5 py-1.5 text-right font-semibold">Qty</th><th className="px-2.5 py-1.5 text-right font-semibold">Amount</th></tr></thead>
+                <tbody className="divide-y divide-slate-100">
+                  {entries.map((e) => (
+                    <tr key={`${e.id}`}>
+                      <td className="px-2.5 py-1.5 whitespace-nowrap">{e.date ? e.date.split('-').reverse().join('-') : '—'}</td>
+                      <td className="px-2.5 py-1.5"><span className={`mr-1.5 rounded-full px-1.5 py-0.5 text-[10.5px] font-bold ${e.by === 'admin' ? 'bg-indigo-50 text-indigo-700' : 'bg-orange-50 text-orange-700'}`}>{e.by === 'admin' ? 'Admin' : 'Seller'}</span>{e.buyer}</td>
+                      <td className="px-2.5 py-1.5">{e.supplier || '—'}</td>
+                      <td className="px-2.5 py-1.5">{e.invoiceNo || '—'}</td>
+                      <td className="px-2.5 py-1.5 font-mono text-slate-500">{e.purchaseId}</td>
+                      <td className="px-2.5 py-1.5 text-right font-mono">{e.quantity.toLocaleString('en-IN')}</td>
+                      <td className="px-2.5 py-1.5 text-right font-mono font-semibold text-emerald-700">{inr(e.amount)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </td>
+        </tr>
+      )}
+    </>
+  );
+}
 
 export default function CategorizedPurchaseReport({ mode = 'admin', brandId = '' }) {
   const isSuper = mode === 'super_admin';
@@ -163,6 +221,7 @@ export default function CategorizedPurchaseReport({ mode = 'admin', brandId = ''
 
   return (
     <div className="space-y-4" data-testid="categorized-purchase-report">
+      <CaReportPanel brandId={isSuper ? brandId : ''} />
       <Card>
         <div className="space-y-3">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-6">
@@ -370,6 +429,7 @@ export default function CategorizedPurchaseReport({ mode = 'admin', brandId = ''
                                           <tr className="bg-slate-50 text-left uppercase tracking-wide text-slate-500">
                                             <th className="px-3 py-2 font-semibold">Product</th>
                                             <th className="px-3 py-2 font-semibold">SKU</th>
+                                            <th className="px-3 py-2 font-semibold">Bought by</th>
                                             <th className="px-3 py-2 font-semibold text-right">Purchases</th>
                                             <th className="px-3 py-2 font-semibold text-right">Qty Purchased</th>
                                             <th className="px-3 py-2 font-semibold text-right">Total Purchase Amount</th>
@@ -377,20 +437,7 @@ export default function CategorizedPurchaseReport({ mode = 'admin', brandId = ''
                                         </thead>
                                         <tbody className="divide-y divide-slate-100">
                                           {sub.products.map((pr) => (
-                                            <tr key={`${subKey}::${pr.productId || pr.productName}`} className="hover:bg-slate-50/70">
-                                              <td className="px-3 py-2 font-semibold text-slate-800">
-                                                <span className="inline-flex items-center gap-1.5">
-                                                  <Package size={12} className="text-slate-400 shrink-0" />
-                                                  {pr.productName}
-                                                </span>
-                                              </td>
-                                              <td className="px-3 py-2 text-slate-500">{pr.sku || '—'}</td>
-                                              <td className="px-3 py-2 text-right font-mono">{pr.purchaseCount}</td>
-                                              <td className="px-3 py-2 text-right font-mono font-semibold">
-                                                {pr.totalQuantity.toLocaleString('en-IN')}{pr.unit ? ` ${pr.unit}` : ''}
-                                              </td>
-                                              <td className="px-3 py-2 text-right font-mono font-bold text-emerald-700">{inr(pr.totalAmount)}</td>
-                                            </tr>
+                                            <ProductRow key={`${subKey}::${pr.productId || pr.productName}`} pr={pr} />
                                           ))}
                                         </tbody>
                                       </table>
