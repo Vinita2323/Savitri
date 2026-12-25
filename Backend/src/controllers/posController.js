@@ -53,6 +53,12 @@ const adjustPosStock = async (items, direction = -1) => {
   return { success: true };
 };
 
+// a product's own rate; 0% is a real rate, only a missing or unreadable one falls back to 5%
+const rateOf = (value) => { const n = parseFloat(String(value ?? '').replace('%', '')); return Number.isFinite(n) ? n : 5; };
+// a zero or negative quantity would add stock instead of taking it
+const badQuantity = (items) => items.some((it) => !(Number(it.quantity) > 0));
+const billedBy = (req) => ({ adminId: req.posSeller ? null : req.user?._id || null, name: req.posSeller ? req.posSeller.businessName || req.posSeller.ownerName || 'Seller' : req.user?.name || 'Super Admin' });
+
 // Helper: Generate collision-safe POS invoice number
 const generateInvoiceNumber = async () => {
   const year = new Date().getFullYear();
@@ -76,12 +82,14 @@ export const getPosStores = async (req, res) => {
     const scopeQuery = {
       $or: [{ status: 'approved' }, { accountStatus: 'approved' }],
     };
-    if (req.scope && !req.scope.isAll) {
+    if (req.posSeller) {
+      scopeQuery.$and = [{ _id: req.posSeller._id }];
+    } else if (req.scope && !req.scope.isAll) {
       scopeQuery.$and = [sellerScopeFilter(req.scope)];
     }
 
     const sellers = await Seller.find(scopeQuery)
-      .select('_id businessName phone ownerName storeLogo warehouseLocation city address state')
+      .select('_id gstNumber businessName phone ownerName storeLogo warehouseLocation city address state')
       .lean();
 
     const formatted = sellers.map((s) => ({
@@ -91,6 +99,7 @@ export const getPosStores = async (req, res) => {
       city: s.warehouseLocation?.city || s.city || 'Central Hub',
       address: s.warehouseLocation?.storeAddress || s.address || '',
       pincode: s.warehouseLocation?.pincode || '',
+      gstin: s.gstNumber || '',
       type: 'Seller Warehouse',
     }));
 
@@ -104,7 +113,8 @@ export const getPosStores = async (req, res) => {
 // 2. Search and List Products with Store-Specific Stock
 export const getPosProducts = async (req, res) => {
   try {
-    const { search = '', category = '', storeId = '', page = 1, limit = 50 } = req.query;
+    const { search = '', category = '', page = 1, limit = 50 } = req.query;
+    const storeId = req.posSeller ? String(req.posSeller._id) : req.query.storeId || '';
 
     let query = { status: { $ne: 'Draft' } };
 
@@ -144,12 +154,7 @@ export const getPosProducts = async (req, res) => {
       success: true,
       total,
       products: products.map((p) => {
-        let taxNum = 5;
-        if (typeof p.taxRate === 'string') {
-          taxNum = parseFloat(p.taxRate.replace('%', '')) || 5;
-        } else if (typeof p.taxRate === 'number') {
-          taxNum = p.taxRate;
-        }
+        const taxNum = rateOf(p.taxRate);
 
         return {
           id: p._id,
@@ -188,7 +193,10 @@ export const searchPosCustomers = async (req, res) => {
 
     const match = { $or: [{ phone: regex }, { name: regex }, { email: regex }] };
     // a restricted admin searches their brand's customers; anyone else only by their full phone number (walk-in billing)
-    const users = await User.find(req.restricted
+    if (req.posSeller && !/^\d{10}$/.test(clean)) return res.status(200).json({ success: true, customers: [] });
+    const users = await User.find(req.posSeller
+      ? { phone: clean }
+      : req.restricted
       ? { $or: [{ $and: [{ _id: { $in: await brandUserIds(req) } }, match] }, ...(/^\d{10}$/.test(clean) ? [{ phone: clean }] : [])] }
       : match)
       .select('name phone email addresses')
@@ -202,7 +210,7 @@ export const searchPosCustomers = async (req, res) => {
         name: u.name || 'Customer',
         phone: u.phone,
         email: u.email || '',
-        addresses: u.addresses || [],
+        addresses: req.posSeller ? [] : u.addresses || [],
       })),
     });
   } catch (err) {
@@ -242,7 +250,7 @@ export const createPosCustomer = async (req, res) => {
           : [],
       });
       await user.save();
-    } else if (address.addressLine1 && user.addresses.length === 0) {
+    } else if (!req.posSeller && address.addressLine1 && user.addresses.length === 0) {
       user.addresses.push({
         fullName: name || user.name,
         phone: cleanPhone,
@@ -262,7 +270,7 @@ export const createPosCustomer = async (req, res) => {
         name: user.name,
         phone: user.phone,
         email: user.email,
-        addresses: user.addresses,
+        addresses: req.posSeller ? [] : user.addresses,
       },
     });
   } catch (err) {
@@ -292,12 +300,7 @@ export const calculatePosBill = async (req, res) => {
       const itemDiscVal = (gross * itemDiscPct) / 100;
       const netTaxable = gross - itemDiscVal;
 
-      let taxPct = 5;
-      if (typeof pDoc?.taxRate === 'string') {
-        taxPct = parseFloat(pDoc.taxRate.replace('%', '')) || 5;
-      } else if (typeof pDoc?.taxRate === 'number') {
-        taxPct = pDoc.taxRate;
-      }
+      const taxPct = rateOf(pDoc?.taxRate);
 
       const itemTaxVal = (netTaxable * taxPct) / 100;
       const lineTotal = netTaxable + itemTaxVal;
@@ -379,6 +382,7 @@ export const completeCounterSale = async (req, res) => {
     if (!items || items.length === 0) {
       return res.status(400).json({ success: false, message: 'Cart contains no items to bill.' });
     }
+    if (badQuantity(items)) return res.status(400).json({ success: false, message: 'Every item needs a quantity above zero.' });
 
     // 1. Concurrency-Safe Atomic Stock Deduction
     const stockResult = await adjustPosStock(items, -1);
@@ -423,7 +427,7 @@ export const completeCounterSale = async (req, res) => {
         quantity: it.quantity,
         discountPercent: it.discountPercent || 0,
         discountAmount: it.discountAmount || 0,
-        taxRate: it.taxRate || 5,
+        taxRate: it.taxRate ?? 5,
         taxAmount: it.taxAmount || 0,
         lineTotal: it.lineTotal,
       })),
@@ -447,10 +451,8 @@ export const completeCounterSale = async (req, res) => {
         referenceNumber: payment?.referenceNumber || '',
         notes: payment?.notes || '',
       },
-      createdBy: {
-        adminId: req.user?._id || null,
-        name: req.user?.name || 'Super Admin',
-      },
+      soldBy: req.posSeller ? 'SELLER' : 'PLATFORM',
+      createdBy: billedBy(req),
     });
 
     await posSale.save();
@@ -488,6 +490,7 @@ export const createPosDeliveryOrder = async (req, res) => {
     if (!items || items.length === 0) {
       return res.status(400).json({ success: false, message: 'Cart contains no items to order.' });
     }
+    if (badQuantity(items)) return res.status(400).json({ success: false, message: 'Every item needs a quantity above zero.' });
 
     if (!customer?.shippingAddress?.addressLine1) {
       return res.status(400).json({ success: false, message: 'Delivery address is required for Delivery Orders.' });
@@ -590,7 +593,7 @@ export const createPosDeliveryOrder = async (req, res) => {
         quantity: it.quantity,
         discountPercent: it.discountPercent || 0,
         discountAmount: it.discountAmount || 0,
-        taxRate: it.taxRate || 5,
+        taxRate: it.taxRate ?? 5,
         taxAmount: it.taxAmount || 0,
         lineTotal: it.lineTotal,
       })),
@@ -686,15 +689,15 @@ export const saveHeldBill = async (req, res) => {
           sku: it.sku,
           salePrice: it.salePrice,
           quantity: it.quantity,
+          taxRate: it.taxRate ?? 5,
+          discountPercent: it.discountPercent || 0,
           lineTotal: it.lineTotal,
         })),
         subtotal: subtotal || 0,
         taxableAmount: subtotal || 0,
         grandTotal: grandTotal || 0,
-        createdBy: {
-          adminId: req.user?._id || null,
-          name: req.user?.name || 'Super Admin',
-        },
+        soldBy: req.posSeller ? 'SELLER' : 'PLATFORM',
+        createdBy: billedBy(req),
       });
     } else {
       saleDoc.heldLabel = heldLabel || saleDoc.heldLabel;
@@ -706,6 +709,8 @@ export const saveHeldBill = async (req, res) => {
         sku: it.sku,
         salePrice: it.salePrice,
         quantity: it.quantity,
+        taxRate: it.taxRate ?? 5,
+        discountPercent: it.discountPercent || 0,
         lineTotal: it.lineTotal,
       }));
       saleDoc.subtotal = subtotal;
@@ -787,7 +792,9 @@ export const getPosHistory = async (req, res) => {
       query['payment.method'] = paymentMethod;
     }
 
-    if (req.scope && !req.scope.isAll) {
+    if (req.posSeller) {
+      query['store.storeId'] = req.posSeller._id;
+    } else if (req.scope && !req.scope.isAll) {
       // Always constrain to the selected brand's stores; an explicit storeId may only narrow it.
       const matchingSellers = await Seller.find(sellerScopeFilter(req.scope)).select('_id').lean();
       const scopedIds = matchingSellers.map((s) => String(s._id));

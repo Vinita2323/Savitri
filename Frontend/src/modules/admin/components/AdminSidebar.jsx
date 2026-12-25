@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAdmin } from '../context/useAdmin';
 import { DOCUMENT_PAGES } from '../../../utils/documentPages';
-import { 
+import { ScanBarcode, 
   LayoutDashboard, 
   FolderTree, 
   Tag, 
@@ -280,6 +280,20 @@ export const AdminSidebar = () => {
           submenu: [
             { id: 'delivery_challans', label: 'Delivery Challan List' },
             { id: 'delivery_challans/create', label: '+ Create Delivery Challan' },
+          ]
+        }
+      ]
+    },
+    {
+      title: 'POINT OF SALE',
+      items: [
+        {
+          id: 'pos_menu',
+          label: 'POS',
+          icon: ScanBarcode,
+          submenu: [
+            { id: 'pos_billing', label: 'POS Billing' },
+            { id: 'pos_history', label: 'POS Sales History' },
           ]
         }
       ]

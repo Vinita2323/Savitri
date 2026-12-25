@@ -62,6 +62,7 @@ const TABS = {
   ...each('employee_payroll employees/payroll', ['payroll.view']),
   ...each('purchase_management purchase_dashboard purchase_history purchase_stock purchase_heads purchase_vendors purchase_reports purchase_sellers purchase_by_seller purchase_mystock', ['purchases.view']),
   ...each('purchase_new', ['purchases.create']),
+  ...each('pos_menu pos_billing pos_history', ['pos.view']),
 };
 
 export const tabNeeds = (tab) => {

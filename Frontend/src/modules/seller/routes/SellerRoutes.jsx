@@ -26,6 +26,8 @@ const Return = lazy(() => import('../pages/Return'));
 const SellerPolicyPage = lazy(() => import('../pages/SellerPolicyPage'));
 const SellerSupport = lazy(() => import('../pages/SellerSupport'));
 const SellerReferral = lazy(() => import('../pages/SellerReferral'));
+const PosBillingPage = lazy(() => import('../../admin/pos-billing/pages/PosBillingPage'));
+const PosHistoryPage = lazy(() => import('../../admin/pos-billing/pages/PosHistoryPage').then((m) => ({ default: m.PosHistoryPage })));
 
 const SellerRoutes = () => {
   return (
@@ -47,6 +49,8 @@ const SellerRoutes = () => {
           <Route element={<SellerLayout />}>
             <Route path="dashboard" element={<Dashboard />} />
             <Route path="orders" element={<Orders />} />
+            <Route path="pos" element={<PosBillingPage />} />
+            <Route path="pos/history" element={<PosHistoryPage />} />
             {/* Category & Subcategory routes disabled for Sellers in Multi-vendor setup */}
             <Route path="category" element={<Navigate to="/seller/dashboard" replace />} />
             <Route path="categories" element={<Navigate to="/seller/dashboard" replace />} />

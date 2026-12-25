@@ -44,6 +44,8 @@ const posSaleSchema = new mongoose.Schema(
       default: 'COMPLETED',
       index: true,
     },
+    // SELLER: rung up at a seller's own counter, so the money is theirs and not the platform's
+    soldBy: { type: String, enum: ['PLATFORM', 'SELLER'], default: 'PLATFORM' },
     store: {
       storeId: { type: mongoose.Schema.Types.ObjectId, ref: 'Seller' },
       storeName: { type: String, required: true, default: 'Central Store' },
@@ -126,6 +128,7 @@ posSaleSchema.index({ 'customer.phone': 1 });
 // it to the cash or bank account it landed in. POS takings are NOT Razorpay collections, so they never touch
 // Razorpay Clearing. Idempotent per invoice; a cancelled sale withdraws a still-unallocated entry.
 posSaleSchema.post('save', function (doc) {
+  if (doc.soldBy === 'SELLER') return;
   const direct = ['CASH', 'UPI', 'CARD', 'NETBANKING'].includes(doc.payment?.method);
   import('../services/treasuryInbox.js')
     .then(async (m) => {

@@ -1,5 +1,5 @@
 import React from 'react';
-import { useNavigate } from 'react-router-dom';
+import { usePosNav } from '../context/PosNav';
 import { usePos } from '../context/PosContext';
 import { SALE_TYPES } from '../constants/posConstants';
 import {
@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 
 export const PosHeader = () => {
-  const navigate = useNavigate();
+  const { isSeller, openHistory } = usePosNav();
   const {
     stores,
     selectedStore,
@@ -83,7 +83,7 @@ export const PosHeader = () => {
           <span>Counter Sale (Walk-in)</span>
         </button>
 
-        <button
+        {!isSeller && <button
           type="button"
           onClick={() => setSaleType(SALE_TYPES.DELIVERY_ORDER)}
           className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
@@ -94,7 +94,7 @@ export const PosHeader = () => {
         >
           <Truck className="w-3.5 h-3.5" />
           <span>Delivery Order (Fulfillment)</span>
-        </button>
+        </button>}
       </div>
 
       {/* Right: Customer Info, Held Bills, History */}
@@ -131,7 +131,7 @@ export const PosHeader = () => {
         {/* History Button */}
         <button
           type="button"
-          onClick={() => navigate('/super-admin/pos-billing/history')}
+          onClick={openHistory}
           className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 transition-colors"
         >
           <History className="w-3.5 h-3.5 text-gray-500" />

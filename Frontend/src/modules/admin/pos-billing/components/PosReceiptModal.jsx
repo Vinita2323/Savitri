@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { usePosNav } from '../context/PosNav';
 import { usePos } from '../context/PosContext';
 import {
   downloadPosReceiptPdf,
@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 
 export const PosReceiptModal = () => {
-  const navigate = useNavigate();
+  const { openHistory } = usePosNav();
   const {
     isReceiptModalOpen,
     setIsReceiptModalOpen,
@@ -503,7 +503,7 @@ export const PosReceiptModal = () => {
                 type="button"
                 onClick={() => {
                   setIsReceiptModalOpen(false);
-                  navigate('/super-admin/pos-billing/history');
+                  openHistory();
                 }}
                 className="px-3 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-xl text-xs font-semibold flex items-center gap-1 border border-indigo-200 transition-colors"
               >

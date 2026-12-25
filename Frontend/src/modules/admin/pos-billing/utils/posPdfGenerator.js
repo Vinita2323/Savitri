@@ -60,7 +60,7 @@ export function buildPosA4Pdf(sale) {
     doc.text(store.address, margin, y);
     y += 4;
   }
-  doc.text(`Phone: ${store.phone || '+91 9876543210'} | GSTIN: ${store.gstin || '23AAECS9124K1ZX'}`, margin, y);
+  doc.text([store.phone && `Phone: ${store.phone}`, store.gstin && `GSTIN: ${store.gstin}`].filter(Boolean).join(' | '), margin, y);
 
   y += 6;
   doc.setDrawColor(226, 232, 240);

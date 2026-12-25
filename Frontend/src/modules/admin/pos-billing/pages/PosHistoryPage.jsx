@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { usePosNav } from '../context/PosNav';
 import { posService } from '../../../../services/posService';
 import { PosReceiptModal } from '../components/PosReceiptModal';
 import { PosProvider, usePos } from '../context/PosContext';
@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 
 const PosHistoryContent = () => {
-  const navigate = useNavigate();
+  const { isSeller, openTerminal } = usePosNav();
   const { setLastCompletedSale, setIsReceiptModalOpen } = usePos();
 
   const [sales, setSales] = useState([]);
@@ -91,7 +91,7 @@ const PosHistoryContent = () => {
         <div className="flex items-center gap-3">
           <button
             type="button"
-            onClick={() => navigate('/super-admin/pos-billing')}
+            onClick={openTerminal}
             className="p-2 bg-white hover:bg-gray-100 border border-gray-200 rounded-xl text-gray-600 transition-colors"
             title="Back to POS Terminal"
           >
@@ -120,7 +120,7 @@ const PosHistoryContent = () => {
 
           <button
             type="button"
-            onClick={() => navigate('/super-admin/pos-billing')}
+            onClick={openTerminal}
             className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs transition-colors"
           >
             <ShoppingBag className="w-3.5 h-3.5" />
@@ -235,7 +235,7 @@ const PosHistoryContent = () => {
           >
             <option value="ALL">All Sale Types</option>
             <option value="COUNTER_SALE">Counter Sales (Walk-in)</option>
-            <option value="DELIVERY_ORDER">Delivery Orders</option>
+            {!isSeller && <option value="DELIVERY_ORDER">Delivery Orders</option>}
           </select>
 
           {/* Payment Status */}

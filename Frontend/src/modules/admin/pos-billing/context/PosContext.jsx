@@ -171,7 +171,7 @@ export const PosProvider = ({ children }) => {
       }
 
       const salePrice = Number(product.salePrice) || Number(product.mrp) || 0;
-      const taxRate = Number(product.taxRate) || 5;
+      const taxRate = Number.isFinite(Number(product.taxRate ?? NaN)) ? Number(product.taxRate) : 5;
       const discountPercent = 0;
       const lineTotal = calculateItemLineTotal(
         quantityToAdd,
@@ -400,7 +400,7 @@ export const PosProvider = ({ children }) => {
           it.quantity,
           it.salePrice,
           it.discountPercent || 0,
-          it.taxRate || 5
+          it.taxRate ?? 5
         ),
       };
     });

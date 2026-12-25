@@ -108,6 +108,9 @@ const EmployeePayrollPage = lazy(() => import('../employees/pages/EmployeePayrol
 const AdminPurchasePage = lazy(() => import('../purchases/AdminPurchasePage'));
 const VendorsPage = lazy(() => import('../vendors/VendorsPage'));
 const AdminDocumentsPage = lazy(() => import('../pages/AdminDocumentsPage'));
+const PosBillingPage = lazy(() => import('../pos-billing/pages/PosBillingPage'));
+const PosHistoryPage = lazy(() => import('../pos-billing/pages/PosHistoryPage').then((m) => ({ default: m.PosHistoryPage })));
+import { PosNavProvider } from '../pos-billing/context/PosNav';
 const EmployeeDungPurchasesPage = lazy(() => import('../employees/pages/EmployeeDungPurchasesPage'));
 const EmployeeActivityPage = lazy(() => import('../employees/pages/EmployeeActivityPage'));
 
@@ -435,6 +438,12 @@ const AdminLayoutContent = () => {
         return <VendorsPage />;
       case 'purchase_heads':
         return <AdminPurchasePage tab="heads" />;
+      case 'pos_billing':
+      case 'pos-billing':
+        return <PosNavProvider onOpenHistory={() => setActiveTab('pos_history')}><PosBillingPage /></PosNavProvider>;
+      case 'pos_history':
+      case 'pos-history':
+        return <PosNavProvider onOpenTerminal={() => setActiveTab('pos_billing')}><PosHistoryPage /></PosNavProvider>;
       case 'purchase_reports':
         return <AdminPurchasePage tab="reports" />;
       case 'purchase_sellers':

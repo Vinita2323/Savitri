@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { authService } from '../../../../services/authService';
 import { 
   Home, 
-  ShoppingCart,
+  ShoppingCart, ScanBarcode,
   FolderTree,
   Layers,
   Package, 
@@ -117,6 +117,20 @@ const SellerSidebar = ({ isOpen: isOpenProp, isCompact = false, mobileOpen = fal
         >
           <ShoppingCart size={20} className="shrink-0 text-white" />
           {isOpen && <span>Orders</span>}
+        </Link>
+
+        {/* Point of sale: billing at the shop counter */}
+        <Link
+          to="/seller/pos"
+          className={`flex items-center ${isOpen ? 'gap-3 px-4' : 'justify-center px-2'} py-3 rounded-xl transition-all cursor-pointer font-semibold text-[15px] ${
+            isActive('/seller/pos')
+              ? 'bg-[#2A4515] text-white shadow-sm font-bold border-l-4 border-[#F7941D]'
+              : 'text-slate-200 hover:bg-[#2A4515]/60'
+          }`}
+          title={!isOpen ? 'POS Billing' : undefined}
+        >
+          <ScanBarcode size={20} className="shrink-0 text-white" />
+          {isOpen && <span>POS Billing</span>}
         </Link>
 
         {/* 3. Product (Collapsible Menu) */}
