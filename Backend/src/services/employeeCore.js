@@ -401,8 +401,12 @@ export const closeSessions = async (emp, { sessionId = null, all = false } = {})
 
 export const leaveDateRange = (leave) => eachDate(istDateString(leave.startDate), istDateString(leave.endDate));
 
-/** Days of this leave on which the employee has already worked (a real login exists). */
+/**
+ * Days of this leave on which the employee has already worked (a real login exists). A half day is expected to have
+ * one: the employee works the other half, and often applies after logging in.
+ */
 export const findLeaveConflicts = async (leave) => {
+  if (leave.isHalfDay) return [];
   const dates = leaveDateRange(leave);
   const rows = await Attendance.find({
     employee: leave.employee,
@@ -433,7 +437,8 @@ export const applyLeaveToAttendance = async (leave, emp) => {
           date: istMidnight(dateString),
           dateString,
         },
-        $set: { status: half ? 'Half Day' : 'On Leave', statusLocked: true, notes: `${leave.leaveType} (${leave.leaveId})` },
+        // coming in after a first-half leave is not being late
+        $set: { status: half ? 'Half Day' : 'On Leave', statusLocked: true, notes: `${leave.leaveType} (${leave.leaveId})`, ...(half && leave.halfDayType === 'First Half' ? { lateMinutes: 0 } : {}) },
       },
       { upsert: true, setDefaultsOnInsert: true }
     );

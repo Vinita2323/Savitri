@@ -936,7 +936,7 @@ export const decideLeave = async (req, res) => {
     if (status === 'Approved') {
       await applyLeaveToAttendance(leave, emp);
       const today = istDateString();
-      if (istDateString(leave.startDate) <= today && today <= istDateString(leave.endDate) && emp.employmentStatus === 'Active') {
+      if (istDateString(leave.startDate) <= today && today <= istDateString(leave.endDate) && emp.employmentStatus === 'Active' && !leave.isHalfDay) {
         // Informational flag only; portal login stays allowed while on leave.
         emp.employmentStatus = 'On Leave';
         await emp.save();
