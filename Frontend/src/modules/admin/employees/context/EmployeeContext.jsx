@@ -431,6 +431,20 @@ export const EmployeeProvider = ({ children }) => {
     }
   };
 
+  const handleDeleteHoliday = async (id) => {
+    try {
+      const res = await employeeService.deleteHoliday(id);
+      if (res.success) {
+        showAlert('Holiday deleted.', 'success');
+        fetchHolidays();
+      }
+      return res;
+    } catch (err) {
+      showAlert(err.message, 'error');
+      return { success: false };
+    }
+  };
+
   const handleCreateHoliday = async (holData) => {
     try {
       const res = await employeeService.createHoliday(holData);
@@ -488,6 +502,7 @@ export const EmployeeProvider = ({ children }) => {
     handleUpdateShift,
     handleDeleteShift,
     handleCreateHoliday,
+    handleDeleteHoliday,
   };
 
   return <EmployeeContext.Provider value={value}>{children}</EmployeeContext.Provider>;

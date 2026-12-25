@@ -31,22 +31,22 @@ export const downloadPurchasePdf = (d) => {
 
   autoTable(doc, {
     startY: doc.lastAutoTable.finalY + 12,
-    head: [['Product', 'SKU', 'HSN', 'Qty', 'Price', 'GST rate', 'GST amt', 'Amount', 'Stock before', 'Stock after']],
-    body: p.lines.map((l) => [`${l.productName}${l.variantTitle ? ` (${l.variantTitle})` : ''}`, l.sku || '-', l.hsnCode || '-', l.quantity, rs(l.unitPricePaise), `${(l.gstPercentX100 || 0) / 100}%`, rs(l.gstPaise), rs((l.subtotalPaise || 0) + (l.gstPaise || 0)), l.previousStock ?? '-', l.newStock ?? '-']),
+    head: [['Product', 'SKU', 'HSN', 'Qty', 'Price', 'GST rate', 'CGST', 'SGST', 'IGST', 'GST amt', 'Amount', 'Stock before', 'Stock after']],
+    body: p.lines.map((l) => [`${l.productName}${l.variantTitle ? ` (${l.variantTitle})` : ''}`, l.sku || '-', l.hsnCode || '-', l.quantity, rs(l.unitPricePaise), `${(l.gstPercentX100 || 0) / 100}%`, ...[l.cgstPaise, l.sgstPaise, l.igstPaise].map((v) => (v == null ? '-' : rs(v))), rs(l.gstPaise), rs((l.subtotalPaise || 0) + (l.gstPaise || 0)), l.previousStock ?? '-', l.newStock ?? '-']),
     styles: { fontSize: 8.5, cellPadding: 4 },
     headStyles: { fillColor: [4, 120, 87], textColor: 255 },
-    columnStyles: { 3: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right' }, 6: { halign: 'right' }, 7: { halign: 'right' }, 8: { halign: 'right' }, 9: { halign: 'right' } },
+    columnStyles: { 3: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right' }, 6: { halign: 'right' }, 7: { halign: 'right' }, 8: { halign: 'right' }, 9: { halign: 'right' }, 10: { halign: 'right' }, 11: { halign: 'right' }, 12: { halign: 'right' } },
     margin: { left: M, right: M },
   });
 
   const totals = [
-    ['Subtotal', rs(p.subtotalPaise)], ['GST', rs(p.gstPaise)], ['Additional expenses', rs(p.additionalExpensesPaise)], ['Discount', `-${rs(p.discountPaise)}`],
+    ['Subtotal', rs(p.subtotalPaise)], ['GST', rs(p.gstPaise)], ...(p.cgstPaise == null ? [] : [['  CGST', rs(p.cgstPaise)], ['  SGST', rs(p.sgstPaise)], ['  IGST', rs(p.igstPaise)]]), ['Additional expenses', rs(p.additionalExpensesPaise)], ['Discount', `-${rs(p.discountPaise)}`],
     ['Final amount', rs(p.finalPaise)], ['Paid', rs(p.paidPaise)], ['Balance', rs(p.balancePaise)],
   ];
   autoTable(doc, {
     startY: doc.lastAutoTable.finalY + 12, body: totals, theme: 'plain', tableWidth: 220, margin: { left: W - M - 220, right: M },
     styles: { fontSize: 9.5, cellPadding: 2.5 }, columnStyles: { 1: { halign: 'right' } },
-    didParseCell: (c) => { if (c.row.index === 4 || c.row.index === 6) c.cell.styles.fontStyle = 'bold'; },
+    didParseCell: (c) => { if (c.row.index === totals.length - 3 || c.row.index === totals.length - 1) c.cell.styles.fontStyle = 'bold'; },
   });
 
   if (p.status === 'CANCELLED') {

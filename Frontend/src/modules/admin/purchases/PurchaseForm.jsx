@@ -5,7 +5,8 @@ import SupplierNameInput from '../../../components/SupplierNameInput';
 import PurchaseHeadSelector from '../../../components/PurchaseHeadSelector';
 import { INVOICE_ACCEPT, INVOICE_MAX_FILES, checkInvoiceFile, formatFileSize } from '../../../utils/fileUrl';
 import { Card, Notice, btnGhost, btnPrimary, inputCls } from '../../employee/components/ui';
-import { GST_RATES, cleanHsnInput, rateDigits, validHsn, validRate } from '../../../utils/gst';
+import { GST_RATES, cleanHsnInput, rateDigits, validHsn, validRate, cleanGstinInput, splitPreview, stateOfGstin } from '../../../utils/gst';
+import { SupplierStateFields, SplitLines } from '../../../components/GstSplitFields';
 import { Labeled, Modal, fmtMoney, parsePaise, parsePct, parseQtyMilli, mulDivInt, today, METHODS } from './purchaseUi';
 
 const newKey = () => (window.crypto?.randomUUID ? window.crypto.randomUUID() : `k${Date.now()}${Math.random().toString(36).slice(2)}`);
@@ -47,7 +48,7 @@ export default function PurchaseForm({ onSaved }) {
   const [products, setProducts] = useState([]);
   const [search, setSearch] = useState('');
   const [lines, setLines] = useState([blankLine()]);
-  const [f, setF] = useState({ supplierName: '', supplierPhone: '', supplierEmail: '', supplierAddress: '', purchaseDate: today(), purchaseHeadId: '', purchaseSubHeadId: '', discount: '', additionalExpenses: '', paymentStatus: 'PAID', paymentMethod: 'CASH', paidAmount: '', invoiceNumber: '', notes: '' });
+  const [f, setF] = useState({ supplierName: '', supplierGstin: '', supplierStateCode: '', supplierPhone: '', supplierEmail: '', supplierAddress: '', purchaseDate: today(), purchaseHeadId: '', purchaseSubHeadId: '', discount: '', additionalExpenses: '', paymentStatus: 'PAID', paymentMethod: 'CASH', paidAmount: '', invoiceNumber: '', notes: '' });
   const [invoices, setInvoices] = useState([]); // uploaded bills: [{ key, name, mime, size }]
   const [uploading, setUploading] = useState(false);
   // photos of the goods as proof: [{ key, name, mime, size, preview }]
@@ -66,10 +67,13 @@ export default function PurchaseForm({ onSaved }) {
 
   // suppliers bought from before: choosing one fills in its saved details
   const [suppliers, setSuppliers] = useState([]);
-  useEffect(() => { adminPurchaseService.suppliers().then((r) => setSuppliers(r.suppliers || [])).catch(() => {}); }, []);
+  const [buyerState, setBuyerState] = useState('');
+  useEffect(() => { adminPurchaseService.suppliers().then((r) => { setSuppliers(r.suppliers || []); setBuyerState(r.buyerStateCode || ''); }).catch(() => {}); }, []);
   const pickSupplier = (s, { typed } = {}) => setF((x) => ({
     ...x,
     supplierName: s.name,
+    supplierGstin: typed && x.supplierGstin ? x.supplierGstin : s.gstin || '',
+    supplierStateCode: typed && x.supplierStateCode ? x.supplierStateCode : stateOfGstin(s.gstin) || s.stateCode || '',
     // chosen from the list: use the saved details; typed in full: only fill what is still empty
     supplierPhone: typed && x.supplierPhone ? x.supplierPhone : s.phone || (typed ? x.supplierPhone : ''),
     supplierEmail: typed && x.supplierEmail ? x.supplierEmail : s.email || (typed ? x.supplierEmail : ''),
@@ -158,6 +162,8 @@ export default function PurchaseForm({ onSaved }) {
     if (noHsn >= 0) { setError(`Product ${noHsn + 1}: enter the HSN code (4 to 8 digits).`); return; }
     const noGst = lines.findIndex((l) => !validRate(l.gst));
     if (noGst >= 0) { setError(`Product ${noGst + 1}: enter the GST rate (0 if there is no GST).`); return; }
+    if (f.supplierGstin && !stateOfGstin(f.supplierGstin)) { setError('The supplier GSTIN is not valid (15 characters, starting with the state code).'); return; }
+    if (buyerState && calc.gst > 0 && !f.supplierStateCode) { setError('Enter the supplier GSTIN or choose the supplier state.'); return; }
     setBusy(true);
     try {
       const body = {
@@ -179,6 +185,7 @@ export default function PurchaseForm({ onSaved }) {
       <Card title="Supplier & Categorization">
         <div className="grid sm:grid-cols-3 gap-3">
           <Labeled label="Supplier / vendor name *"><SupplierNameInput testId="pf-supplier" className={inputCls} value={f.supplierName} onChange={(v) => setF((x) => ({ ...x, supplierName: v }))} onPick={pickSupplier} suppliers={suppliers} /></Labeled>
+          <SupplierStateFields gstin={f.supplierGstin} stateCode={f.supplierStateCode} buyerState={buyerState} inputClass={inputCls} onChange={(patch) => setF((x) => ({ ...x, ...patch }))} />
           <Labeled label="Contact phone"><input data-testid="pf-phone" className={inputCls} value={f.supplierPhone} onChange={(e) => setF({ ...f, supplierPhone: e.target.value })} /></Labeled>
           <Labeled label="Contact email"><input data-testid="pf-email" className={inputCls} value={f.supplierEmail} onChange={(e) => setF({ ...f, supplierEmail: e.target.value })} /></Labeled>
           <Labeled label="Address" className="sm:col-span-2"><input data-testid="pf-address" className={inputCls} value={f.supplierAddress} onChange={(e) => setF({ ...f, supplierAddress: e.target.value })} /></Labeled>
@@ -227,6 +234,7 @@ export default function PurchaseForm({ onSaved }) {
           <div className="rounded-xl bg-slate-50 p-3 text-sm" data-testid="pf-totals">
             <p className="m-0 flex justify-between"><span>Total ({calc.qty} units)</span><b data-testid="pf-subtotal">{fmtMoney(calc.subtotal)}</b></p>
             <p className="m-0 flex justify-between"><span>GST amount</span><b data-testid="pf-gsttotal">{fmtMoney(calc.gst)}</b></p>
+            <SplitLines split={splitPreview(calc.gst, f.supplierStateCode, buyerState)} format={fmtMoney} />
             <p className="m-0 flex justify-between text-base mt-1"><span>Final amount</span><b className="text-emerald-700" data-testid="pf-final">{fmtMoney(calc.final)}</b></p>
           </div>
           <Labeled label="Payment status"><select data-testid="pf-paystatus" className={inputCls} value={f.paymentStatus} onChange={(e) => setF({ ...f, paymentStatus: e.target.value })}><option value="PAID">Paid</option><option value="PARTIAL">Partial</option><option value="UNPAID">Unpaid</option></select></Labeled>

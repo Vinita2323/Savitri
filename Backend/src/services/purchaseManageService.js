@@ -1,4 +1,6 @@
 import mongoose from 'mongoose';
+import { readSupplierState, splitGst, splitGstList, stateOfGstin, sumSplit } from '../utils/gstSplit.js';
+import { companyState } from './companyGst.js';
 import { gstOn, parseGstRate } from '../utils/gstFields.js';
 import fs from 'fs';
 import { publicReceipt, receiptPath, receiptType, removeReceipt, saveReceipt } from '../utils/paymentReceipts.js';
@@ -192,6 +194,23 @@ export const editPurchase = async ({ req, kind, id, body }) => {
       }
     }
   }
+  if (kind !== 'dung') {
+    const sent = body.supplierGstin !== undefined || body.supplierStateCode !== undefined;
+    const next = sent ? readSupplierState({ supplierGstin: body.supplierGstin ?? doc.supplierGstin, supplierStateCode: body.supplierStateCode ?? doc.supplierStateCode }) : { supplierGstin: doc.supplierGstin || '', supplierStateCode: doc.supplierStateCode || '' };
+    if (next.error) throw bad(next.error);
+    const stateChanged = next.supplierGstin !== (doc.supplierGstin || '') || next.supplierStateCode !== (doc.supplierStateCode || '');
+    if (stateChanged || set.gstAmount !== undefined) {
+      const buyerStateCode = doc.buyerStateCode || (kind === 'admin' ? await companyState(doc.brandId) : stateOfGstin((await Seller.findById(doc.sellerId).select('gstNumber').lean())?.gstNumber));
+      Object.assign(set, { supplierGstin: next.supplierGstin, supplierStateCode: next.supplierStateCode, buyerStateCode });
+      if (kind === 'admin') {
+        const split = splitGstList(doc.lines.map((l) => l.gstPaise), next.supplierStateCode, buyerStateCode);
+        Object.assign(set, sumSplit(split));
+        split.forEach((x, i) => { set[`lines.${i}.cgstPaise`] = x.cgstPaise; set[`lines.${i}.sgstPaise`] = x.sgstPaise; set[`lines.${i}.igstPaise`] = x.igstPaise; });
+      } else {
+        Object.assign(set, splitGst(Math.round((set.gstAmount ?? doc.gstAmount ?? 0) * 100), next.supplierStateCode, buyerStateCode));
+      }
+    }
+  }
   if (!Object.keys(set).length) throw bad('Nothing was changed.');
   const changed = Object.keys(set).filter((k) => JSON.stringify(k.split('.').reduce((o, p) => o?.[p], before)) !== JSON.stringify(set[k]));
   if (!changed.length) throw bad('Nothing was changed.');
@@ -259,6 +278,7 @@ const summarize = (kind, d) => {
   const L = ledger(kind, o);
   return {
     kind, id: String(o._id), code: o.purchaseId, status: o.status,
+    supplierGstin: o.supplierGstin || '', supplierStateCode: o.supplierStateCode || '',
     hsnCode: o.hsnCode || '', gstPercent: o.gstPercent ?? null, gstAmount: o.gstAmount || 0, unitPrice: o.unitPrice ?? null, quantity: o.quantity ?? null,
     supplierName: o.supplierName, supplierPhone: o.supplierPhone || '', supplierEmail: o.supplierEmail || '', supplierAddress: o.supplierAddress || '', invoiceNumber: o.invoiceNumber || '', notes: o.notes || '',
     purchaseDate: o.purchaseDate instanceof Date ? istDateString(o.purchaseDate) : String(o.purchaseDate || '').slice(0, 10), purchaseHeadId: o.purchaseHead ? String(o.purchaseHead) : '', purchaseSubHeadId: o.purchaseSubHead ? String(o.purchaseSubHead) : '', purchaseHeadName: o.purchaseHeadName || '', purchaseSubHeadName: o.purchaseSubHeadName || '', totalPaise: L.total, paidPaise: L.paid, balancePaise: Math.max(0, L.total - L.paid), payStatus: payStatusOf(L.paid, L.total),

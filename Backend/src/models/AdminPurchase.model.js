@@ -23,6 +23,7 @@ const lineSchema = new mongoose.Schema(
     gstPercentX100: { type: Number, default: 0, min: 0, max: 10000 }, // 18% = 1800
     subtotalPaise: { type: Number, required: true, min: 0 }, // quantity x unit price
     gstPaise: { type: Number, default: 0, min: 0 },
+    cgstPaise: { type: Number, default: null }, sgstPaise: { type: Number, default: null }, igstPaise: { type: Number, default: null }, // null = states not known
     // stock effect, filled when the stock is applied
     previousStock: { type: Number, default: null },
     newStock: { type: Number, default: null },
@@ -37,6 +38,10 @@ const schema = new mongoose.Schema(
     adminId: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin', required: true, index: true },
     adminName: { type: String, default: '' },
     adminRole: { type: String, default: '' },
+    cgstPaise: { type: Number, default: null }, sgstPaise: { type: Number, default: null }, igstPaise: { type: Number, default: null }, // null = states not known
+    supplierGstin: { type: String, default: '', trim: true, uppercase: true },
+    supplierStateCode: { type: String, default: '' },
+    buyerStateCode: { type: String, default: '' },
     brandId: { type: String, default: '', index: true }, // the brand scope the admin was working in ('' = consolidated)
     storeName: { type: String, default: '' },
     idempotencyKey: { type: String, default: undefined },

@@ -1,6 +1,8 @@
 import fs from 'fs';
+import { unitLabel } from '../utils/unitLabel.js';
 import path from 'path';
 import mongoose from 'mongoose';
+import { SUPPLIER_STATE_REQUIRED, readSupplierState, splitGst, stateOfGstin } from '../utils/gstSplit.js';
 import { HSN_REQUIRED, HSN_RX, cleanHsn, fillProductHsn, gstOn, parseGstRate } from '../utils/gstFields.js';
 import { uploadToCloudinary } from '../config/cloudinary.js';
 import Product from '../models/Product.model.js';
@@ -246,6 +248,10 @@ export const createSellerPurchase = async (req, res, next) => {
     if (gstPercent === undefined) return res.status(400).json({ success: false, message: 'GST rate must be a number from 0 to 100.' });
     const taxable = round2(quantity * unitPrice);
     const gstAmount = gstOn(taxable, gstPercent);
+    const supplier = readSupplierState(b);
+    if (supplier.error) return res.status(400).json({ success: false, message: supplier.error });
+    const buyerStateCode = stateOfGstin((await Seller.findById(sellerId).select('gstNumber').lean())?.gstNumber);
+    if (buyerStateCode && gstAmount > 0 && !supplier.supplierStateCode) return res.status(400).json({ success: false, message: SUPPLIER_STATE_REQUIRED });
 
     const addToStock = b.addToStock !== false && b.addToStock !== 'false';
     const updateCostPrice = b.updateCostPrice !== false && b.updateCostPrice !== 'false';
@@ -287,11 +293,15 @@ export const createSellerPurchase = async (req, res, next) => {
       purchaseHeadName: headCheck.head.name,
       purchaseSubHead: headCheck.subHead._id,
       purchaseSubHeadName: headCheck.subHead.name,
-      unit: String(product.unit || ''),
+      unit: unitLabel(product.unit),
       quantity,
       unitPrice: round2(unitPrice),
       gstPercent,
       gstAmount,
+      ...splitGst(Math.round(gstAmount * 100), supplier.supplierStateCode, buyerStateCode),
+      supplierGstin: supplier.supplierGstin,
+      supplierStateCode: supplier.supplierStateCode,
+      buyerStateCode,
       totalAmount: round2(taxable + gstAmount),
       supplierName,
       supplierPhone: String(b.supplierPhone || '').trim().slice(0, 20),
@@ -363,19 +373,19 @@ export const listMySellerSuppliers = async (req, res, next) => {
   try {
     const sellerId = new mongoose.Types.ObjectId(String(req.user.id));
     const rows = await SellerPurchase.find({ sellerId }).sort({ purchaseDate: -1, createdAt: -1 }).limit(SUPPLIER_BOOK_SCAN)
-      .select('supplierName supplierPhone purchaseDate createdAt').lean();
-    const book = buildSupplierBook(rows, ['supplierPhone']).map((s) => ({ name: s.name, phone: s.supplierPhone, lastPurchaseAt: s.lastPurchaseAt, purchases: s.purchases }));
+      .select('supplierName supplierPhone supplierGstin supplierStateCode purchaseDate createdAt').lean();
+    const book = buildSupplierBook(rows, ['supplierPhone', 'supplierGstin', 'supplierStateCode']).map((s) => ({ gstin: s.supplierGstin, stateCode: s.supplierStateCode, name: s.name, phone: s.supplierPhone, lastPurchaseAt: s.lastPurchaseAt, purchases: s.purchases }));
     // vendors registered by the Super Admin / Admin for this seller's brand (or for every brand) come first; only name and phone are shared
-    const me = await Seller.findById(sellerId).select('brandId').lean();
+    const me = await Seller.findById(sellerId).select('brandId gstNumber').lean();
     const brand = String(me?.brandId || '');
-    const vendors = await Vendor.find({ status: 'ACTIVE', ...(brand ? { brandId: { $in: [brand, ''] } } : {}) }).select('name nameKey phone isImportant').sort({ isImportant: -1, name: 1 }).limit(500).lean();
+    const vendors = await Vendor.find({ status: 'ACTIVE', ...(brand ? { brandId: { $in: [brand, ''] } } : {}) }).select('name nameKey phone gstin isImportant').sort({ isImportant: -1, name: 1 }).limit(500).lean();
     const byKey = new Map(book.map((x) => [x.name.trim().replace(/\s+/g, ' ').toLowerCase(), x]));
     for (const v of vendors) {
       const old = byKey.get(v.nameKey);
-      byKey.set(v.nameKey, { name: v.name, phone: v.phone || old?.phone || '', lastPurchaseAt: old?.lastPurchaseAt || null, purchases: old?.purchases || 0, vendor: true, important: Boolean(v.isImportant) });
+      byKey.set(v.nameKey, { gstin: v.gstin || old?.gstin || '', stateCode: old?.stateCode || '', name: v.name, phone: v.phone || old?.phone || '', lastPurchaseAt: old?.lastPurchaseAt || null, purchases: old?.purchases || 0, vendor: true, important: Boolean(v.isImportant) });
     }
     const suppliers = [...byKey.values()].sort((x, y) => Number(Boolean(y.vendor)) - Number(Boolean(x.vendor)));
-    res.status(200).json({ success: true, suppliers });
+    res.status(200).json({ success: true, suppliers, buyerStateCode: stateOfGstin(me?.gstNumber) });
   } catch (error) {
     next(error);
   }
@@ -585,6 +595,9 @@ export const getSuperAdminSellerPurchaseReport = async (req, res, next) => {
     const stats = {
       totalSpend: { $sum: '$totalAmount' },
       gstAmount: { $sum: { $ifNull: ['$gstAmount', 0] } },
+      cgstPaise: { $sum: '$cgstPaise' },
+      sgstPaise: { $sum: '$sgstPaise' },
+      igstPaise: { $sum: '$igstPaise' },
       purchases: { $sum: 1 },
       units: { $sum: '$quantity' },
     };
@@ -613,6 +626,9 @@ export const getSuperAdminSellerPurchaseReport = async (req, res, next) => {
         current: b.start <= today && today <= b.end,
         totalSpend: round2(hit?.totalSpend || 0),
         gstAmount: round2(hit?.gstAmount || 0),
+        cgst: (hit?.cgstPaise || 0) / 100,
+        sgst: (hit?.sgstPaise || 0) / 100,
+        igst: (hit?.igstPaise || 0) / 100,
         purchases: hit?.purchases || 0,
         units: hit?.units || 0,
         sellers: hit?.sellers?.length || 0,
@@ -637,6 +653,9 @@ export const getSuperAdminSellerPurchaseReport = async (req, res, next) => {
       totals: {
         totalSpend: round2(t?.totalSpend || 0),
         gstAmount: round2(t?.gstAmount || 0),
+        cgst: (t?.cgstPaise || 0) / 100,
+        sgst: (t?.sgstPaise || 0) / 100,
+        igst: (t?.igstPaise || 0) / 100,
         purchases: t?.purchases || 0,
         units: t?.units || 0,
         sellers: t?.sellers?.length || 0,
@@ -719,13 +738,13 @@ export const exportSuperAdminSellerPurchases = async (req, res, next) => {
       .sort({ purchaseDate: -1, createdAt: -1 })
       .limit(5000)
       .lean();
-    const head = ['Purchase ID', 'Date', 'Seller', 'Purchase Head', 'Purchase Sub-Head', 'Product', 'SKU', 'HSN Code', 'Variant', 'Category', 'Quantity', 'Unit', 'Unit Price (INR)', 'Taxable Value (INR)', 'GST Rate %', 'GST Amount (INR)', 'Total (INR)', 'Supplier', 'Supplier Phone', 'Invoice No', 'Invoice File', 'Status', 'Stock Added', 'Notes'];
+    const head = ['Purchase ID', 'Date', 'Seller', 'Purchase Head', 'Purchase Sub-Head', 'Product', 'SKU', 'HSN Code', 'Variant', 'Category', 'Quantity', 'Unit', 'Unit Price (INR)', 'Taxable Value (INR)', 'Supplier GSTIN', 'GST Rate %', 'CGST (INR)', 'SGST (INR)', 'IGST (INR)', 'GST Amount (INR)', 'Total (INR)', 'Supplier', 'Supplier Phone', 'Invoice No', 'Invoice File', 'Status', 'Stock Added', 'Notes'];
     const lines = [head.map(csvCell).join(',')];
     for (const p of rows) {
       const s = p.sellerId && typeof p.sellerId === 'object' ? p.sellerId : null;
       lines.push([
         p.purchaseId, new Date(p.purchaseDate).toISOString().slice(0, 10), s ? s.businessName || s.ownerName : '', p.purchaseHeadName || '', p.purchaseSubHeadName || '', p.productName, p.sku, p.hsnCode, p.variantTitle,
-        p.category, p.quantity, p.unit, p.unitPrice, round2(p.totalAmount - (p.gstAmount || 0)), p.gstPercent ?? '', p.gstPercent == null ? '' : p.gstAmount, p.totalAmount, p.supplierName, p.supplierPhone, p.invoiceNumber, p.invoiceFile?.url ? 'Attached' : 'No', p.status, p.stockUpdated ? 'Yes' : 'No', p.notes,
+        p.category, p.quantity, p.unit, p.unitPrice, round2(p.totalAmount - (p.gstAmount || 0)), p.supplierGstin || '', p.gstPercent ?? '', p.cgstPaise == null ? '' : p.cgstPaise / 100, p.sgstPaise == null ? '' : p.sgstPaise / 100, p.igstPaise == null ? '' : p.igstPaise / 100, p.gstPercent == null ? '' : p.gstAmount, p.totalAmount, p.supplierName, p.supplierPhone, p.invoiceNumber, p.invoiceFile?.url ? 'Attached' : 'No', p.status, p.stockUpdated ? 'Yes' : 'No', p.notes,
       ].map(csvCell).join(','));
     }
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');

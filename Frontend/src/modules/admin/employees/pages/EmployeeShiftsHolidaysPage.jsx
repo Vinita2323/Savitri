@@ -26,7 +26,7 @@ const to12h = (hhmm) => {
 };
 
 export const EmployeeShiftsHolidaysPage = ({ onNavigate }) => {
-  const { shifts = [], holidays = [], handleCreateShift, handleUpdateShift, handleDeleteShift, handleCreateHoliday } = useEmployee();
+  const { shifts = [], holidays = [], handleCreateShift, handleUpdateShift, handleDeleteShift, handleCreateHoliday, handleDeleteHoliday } = useEmployee();
 
   const [activeTab, setActiveTab] = useState('SHIFTS'); // 'SHIFTS' | 'HOLIDAYS'
 
@@ -251,6 +251,7 @@ export const EmployeeShiftsHolidaysPage = ({ onNavigate }) => {
                   <th className="py-3.5 px-4">Scope</th>
                   <th className="py-3.5 px-4">Description</th>
                   <th className="py-3.5 px-4">Day</th>
+                  <th className="py-3.5 px-4 text-right">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-slate-700">
@@ -270,6 +271,18 @@ export const EmployeeShiftsHolidaysPage = ({ onNavigate }) => {
                       <td className="py-3 px-4 text-slate-500">{h.description || '-'}</td>
                       <td className="py-3 px-4 text-slate-600 font-semibold">
                         {d.toLocaleDateString('en-IN', { weekday: 'long' })}
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        <button
+                          type="button"
+                          data-perm="attendance.edit" data-testid="holiday-delete"
+                          aria-label={`Delete ${h.name}`}
+                          title="Delete holiday"
+                          onClick={() => { if (window.confirm(`Delete the holiday "${h.name}" on ${h.dateString}? That date will count as a normal day again.`)) handleDeleteHoliday(h._id); }}
+                          className="p-1.5 rounded-lg border-0 bg-transparent text-rose-600 hover:bg-rose-50 cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
                       </td>
                     </tr>
                   );

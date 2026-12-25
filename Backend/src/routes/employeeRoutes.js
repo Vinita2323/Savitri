@@ -26,6 +26,7 @@ import {
   deleteShift,
   getHolidays,
   createHoliday,
+  deleteHoliday,
   getEmployeeDashboardSummary,
 } from '../controllers/employeeController.js';
 import { correctAttendance } from '../controllers/employeeAdminController.js';
@@ -83,6 +84,7 @@ router.put('/shifts/:id', requireBrandForWrite, updateShift);
 router.delete('/shifts/:id', requireBrandForWrite, deleteShift);
 router.get('/holidays', getHolidays);
 router.post('/holidays', requireBrandForWrite, createHoliday);
+router.delete('/holidays/:id', requireBrandForWrite, deleteHoliday);
 
 // 6. Employee CRUD
 router.get('/', getEmployees);

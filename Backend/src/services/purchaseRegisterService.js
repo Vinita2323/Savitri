@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { unitLabel } from '../utils/unitLabel.js';
 import AdminPurchase from '../models/AdminPurchase.model.js';
 import SellerPurchase from '../models/SellerPurchase.model.js';
 import DungPurchase from '../models/DungPurchase.model.js';
@@ -9,6 +10,8 @@ import { istDateString, isValidDateString } from './employeeCore.js';
 import { istStart, istEnd } from '../utils/reportPeriods.js';
 
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+/** CGST / SGST / IGST in rupees; null where the states were not known. */
+const parts = (x) => ({ cgst: x.cgstPaise == null ? null : r2(x.cgstPaise / 100), sgst: x.sgstPaise == null ? null : r2(x.sgstPaise / 100), igst: x.igstPaise == null ? null : r2(x.igstPaise / 100) });
 const rs = (paise) => r2((Number(paise) || 0) / 100);
 export const TYPE_LABEL = { admin: 'Admin purchase', seller: 'Seller purchase', dung: 'Dung purchase' };
 
@@ -52,15 +55,15 @@ export const buildRegister = async ({ scope, sellerIds, query = {} }) => {
   for (const p of admins) {
     const total = rs(p.finalPaise); const paid = rs(p.paidPaise);
     const names = p.lines.map((l) => l.productName);
-    rows.push({ type: 'admin', date: istDateString(p.purchaseDate), voucher: p.purchaseId, party: p.supplierName, phone: p.supplierPhone || '', invoiceNo: p.invoiceNumber || '', head: p.purchaseHeadName || 'Uncategorised', subHead: p.purchaseSubHeadName || '', items: names.join(', '), hsn: hsnLabel(p.lines.map(hsnOf)), gstRate: rateLabel(p.lines.map((l) => (l.gstPercentX100 || 0) / 100)), qty: p.totalQuantity || p.lines.reduce((t, l) => t + l.quantity, 0), taxable: rs(p.subtotalPaise), gst: rs(p.gstPaise), other: rs(p.additionalExpensesPaise), discount: rs(p.discountPaise), total, paid, balance: r2(Math.max(0, total - paid)), status: payStatus(total, paid), by: p.adminName || '', notes: p.notes || '' });
-    p.lines.forEach((l) => items.push({ date: istDateString(p.purchaseDate), voucher: p.purchaseId, type: TYPE_LABEL.admin, party: p.supplierName, product: l.productName + (l.variantTitle ? ` (${l.variantTitle})` : ''), sku: l.variantSku || l.sku || '', hsn: hsnOf(l), unit: l.unit || '', qty: l.quantity, rate: rs(l.unitPricePaise), taxable: rs(l.subtotalPaise), gstPct: (l.gstPercentX100 || 0) / 100, gst: rs(l.gstPaise), total: rs((l.subtotalPaise || 0) + (l.gstPaise || 0)) }));
+    rows.push({ ...parts(p), type: 'admin', date: istDateString(p.purchaseDate), voucher: p.purchaseId, party: p.supplierName, phone: p.supplierPhone || '', invoiceNo: p.invoiceNumber || '', head: p.purchaseHeadName || 'Uncategorised', subHead: p.purchaseSubHeadName || '', items: names.join(', '), hsn: hsnLabel(p.lines.map(hsnOf)), gstRate: rateLabel(p.lines.map((l) => (l.gstPercentX100 || 0) / 100)), qty: p.totalQuantity || p.lines.reduce((t, l) => t + l.quantity, 0), taxable: rs(p.subtotalPaise), gst: rs(p.gstPaise), other: rs(p.additionalExpensesPaise), discount: rs(p.discountPaise), total, paid, balance: r2(Math.max(0, total - paid)), status: payStatus(total, paid), by: p.adminName || '', notes: p.notes || '' });
+    p.lines.forEach((l) => items.push({ ...parts(l), date: istDateString(p.purchaseDate), voucher: p.purchaseId, type: TYPE_LABEL.admin, party: p.supplierName, product: l.productName + (l.variantTitle ? ` (${l.variantTitle})` : ''), sku: l.variantSku || l.sku || '', hsn: hsnOf(l), unit: unitLabel(l.unit), qty: l.quantity, rate: rs(l.unitPricePaise), taxable: rs(l.subtotalPaise), gstPct: (l.gstPercentX100 || 0) / 100, gst: rs(l.gstPaise), total: rs((l.subtotalPaise || 0) + (l.gstPaise || 0)) }));
     pushPays(p, p.purchaseId, 'admin', p.supplierName);
   }
   for (const p of sellers) {
     const total = r2(p.totalAmount); const paid = rs(p.paidPaise);
     const buyer = sellerNames.get(String(p.sellerId)) || 'Seller';
-    rows.push({ type: 'seller', date: istDateString(p.purchaseDate), voucher: p.purchaseId, party: p.supplierName || '(not entered)', phone: p.supplierPhone || '', invoiceNo: p.invoiceNumber || '', head: p.purchaseHeadName || 'Uncategorised', subHead: p.purchaseSubHeadName || '', items: p.productName, hsn: p.hsnCode || '', gstRate: rateLabel([p.gstPercent]), qty: p.quantity, taxable: r2(total - (p.gstAmount || 0)), gst: r2(p.gstAmount || 0), other: 0, discount: 0, total, paid, balance: r2(Math.max(0, total - paid)), status: payStatus(total, paid), by: buyer, notes: p.notes || '' });
-    items.push({ date: istDateString(p.purchaseDate), voucher: p.purchaseId, type: TYPE_LABEL.seller, party: p.supplierName || '', product: p.productName + (p.variantTitle ? ` (${p.variantTitle})` : ''), sku: p.variantSku || p.sku || '', hsn: p.hsnCode || '', unit: p.unit || '', qty: p.quantity, rate: r2(p.unitPrice), taxable: r2(total - (p.gstAmount || 0)), gstPct: p.gstPercent ?? null, gst: r2(p.gstAmount || 0), total });
+    rows.push({ ...parts(p), type: 'seller', date: istDateString(p.purchaseDate), voucher: p.purchaseId, party: p.supplierName || '(not entered)', phone: p.supplierPhone || '', invoiceNo: p.invoiceNumber || '', head: p.purchaseHeadName || 'Uncategorised', subHead: p.purchaseSubHeadName || '', items: p.productName, hsn: p.hsnCode || '', gstRate: rateLabel([p.gstPercent]), qty: p.quantity, taxable: r2(total - (p.gstAmount || 0)), gst: r2(p.gstAmount || 0), other: 0, discount: 0, total, paid, balance: r2(Math.max(0, total - paid)), status: payStatus(total, paid), by: buyer, notes: p.notes || '' });
+    items.push({ ...parts(p), date: istDateString(p.purchaseDate), voucher: p.purchaseId, type: TYPE_LABEL.seller, party: p.supplierName || '', product: p.productName + (p.variantTitle ? ` (${p.variantTitle})` : ''), sku: p.variantSku || p.sku || '', hsn: p.hsnCode || '', unit: p.unit || '', qty: p.quantity, rate: r2(p.unitPrice), taxable: r2(total - (p.gstAmount || 0)), gstPct: p.gstPercent ?? null, gst: r2(p.gstAmount || 0), total });
     pushPays(p, p.purchaseId, 'seller', p.supplierName || '');
   }
   for (const p of dungs) {
@@ -74,10 +77,10 @@ export const buildRegister = async ({ scope, sellerIds, query = {} }) => {
   items.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   payments.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
 
-  const sumOf = (list) => ({ count: list.length, taxable: r2(list.reduce((t, x) => t + x.taxable, 0)), gst: r2(list.reduce((t, x) => t + x.gst, 0)), other: r2(list.reduce((t, x) => t + x.other, 0)), discount: r2(list.reduce((t, x) => t + x.discount, 0)), total: r2(list.reduce((t, x) => t + x.total, 0)), paid: r2(list.reduce((t, x) => t + x.paid, 0)), balance: r2(list.reduce((t, x) => t + x.balance, 0)) });
+  const sumOf = (list) => ({ count: list.length, taxable: r2(list.reduce((t, x) => t + x.taxable, 0)), gst: r2(list.reduce((t, x) => t + x.gst, 0)), cgst: r2(list.reduce((t, x) => t + (x.cgst || 0), 0)), sgst: r2(list.reduce((t, x) => t + (x.sgst || 0), 0)), igst: r2(list.reduce((t, x) => t + (x.igst || 0), 0)), other: r2(list.reduce((t, x) => t + x.other, 0)), discount: r2(list.reduce((t, x) => t + x.discount, 0)), total: r2(list.reduce((t, x) => t + x.total, 0)), paid: r2(list.reduce((t, x) => t + x.paid, 0)), balance: r2(list.reduce((t, x) => t + x.balance, 0)) });
   const groupBy = (list, keyFn) => { const m = new Map(); for (const x of list) { const k = keyFn(x); m.set(k, [...(m.get(k) || []), x]); } return [...m.entries()].map(([key, l]) => ({ key, ...sumOf(l) })); };
   const gstMap = new Map();
-  for (const it of items) { if (it.gstPct === null) continue; const k = it.gstPct; const g = gstMap.get(k) || { rate: k, taxable: 0, gst: 0 }; g.taxable = r2(g.taxable + it.taxable); g.gst = r2(g.gst + it.gst); gstMap.set(k, g); }
+  for (const it of items) { if (it.gstPct === null) continue; const k = it.gstPct; const g = gstMap.get(k) || { rate: k, taxable: 0, gst: 0, cgst: 0, sgst: 0, igst: 0 }; g.cgst = r2(g.cgst + (it.cgst || 0)); g.sgst = r2(g.sgst + (it.sgst || 0)); g.igst = r2(g.igst + (it.igst || 0)); g.taxable = r2(g.taxable + it.taxable); g.gst = r2(g.gst + it.gst); gstMap.set(k, g); }
 
   return {
     meta: { from, to, kind, brandName: scope?.isAll ? 'All brands' : (scope?.brand?.name || scope?.brandId || ''), generatedAt: new Date(), fy: financialYearOf(to).label },

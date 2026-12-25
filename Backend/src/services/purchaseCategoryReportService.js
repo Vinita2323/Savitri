@@ -1,4 +1,6 @@
 import mongoose from 'mongoose';
+import { unitLabel } from '../utils/unitLabel.js';
+import { companyGstins } from './companyGst.js';
 import AdminPurchase from '../models/AdminPurchase.model.js';
 import SellerPurchase from '../models/SellerPurchase.model.js';
 import DungPurchase from '../models/DungPurchase.model.js';
@@ -54,8 +56,6 @@ const byId = async (Model, ids, fields) => {
   return new Map((await Model.find({ _id: { $in: wanted } }).select(fields).lean()).map((d) => [String(d._id), d]));
 };
 
-/** The business's own GSTIN (set COMPANY_GSTIN in the backend .env). */
-const companyGstin = () => String(process.env.COMPANY_GSTIN || '').trim().toUpperCase();
 
 /** GSTIN saved on the Vendors page, matched by vendor name; the purchase's own brand wins over an all-brand vendor. */
 const vendorGstins = async (docs) => {
@@ -91,6 +91,7 @@ const finish = (t) => {
 };
 
 const loadAdmin = async ({ brandOnly, range, extra }) => {
+  const companyGstin = await companyGstins();
   const docs = await AdminPurchase.find({ ...brandOnly, ...extra, status: 'RECORDED', ...dateMatch(range) }).lean();
   const [products, admins, gstinOf, brandOf] = await Promise.all([
     byId(Product, docs.flatMap((d) => d.lines.map((l) => l.product)), 'category hsnCode'),
@@ -104,13 +105,14 @@ const loadAdmin = async ({ brandOnly, range, extra }) => {
       id: String(d._id), createdAt: d.createdAt, purchaseId: d.purchaseId, invoiceNumber: d.invoiceNumber || '', date: istDateString(d.purchaseDate), brandName: brandOf(d.brandId),
       purchaserName: d.adminName || admin?.name || admin?.email || 'Name not recorded',
       purchaserRole: String(d.adminRole || '').replace(/-/g, '_') === 'super_admin' ? 'Super Admin' : 'Admin',
-      vendorName: d.supplierName || '', vendorPhone: d.supplierPhone || '', vendorGstin: gstinOf(d.supplierName, d.brandId), purchaserGstin: companyGstin(), ...paymentInfo(d, d.paymentMethod), notes: d.notes || '',
+      vendorName: d.supplierName || '', vendorPhone: d.supplierPhone || '', vendorGstin: d.supplierGstin || gstinOf(d.supplierName, d.brandId), purchaserGstin: companyGstin(d.brandId), ...paymentInfo(d, d.paymentMethod), notes: d.notes || '',
+      cgst: d.cgstPaise == null ? null : rs(d.cgstPaise), sgst: d.sgstPaise == null ? null : rs(d.sgstPaise), igst: d.igstPaise == null ? null : rs(d.igstPaise),
       subtotalPaise: d.subtotalPaise || 0, taxPaise: d.gstPaise || 0, otherPaise: d.additionalExpensesPaise || 0, discountPaise: d.discountPaise || 0,
       totalPaise: d.finalPaise || 0, paidPaise: d.paidPaise || 0,
       lines: d.lines.map((l) => ({
         productName: l.productName + (l.variantTitle ? ` (${l.variantTitle})` : ''), sku: l.variantSku || l.sku || '', hsnCode: l.hsnCode || products.get(String(l.product))?.hsnCode || '',
-        category: products.get(String(l.product))?.category || d.purchaseHeadName || '', quantity: l.quantity, unit: l.unit || '',
-        price: rs(l.unitPricePaise), amount: rs(l.subtotalPaise), gstPercent: (l.gstPercentX100 || 0) / 100, gst: rs(l.gstPaise),
+        category: products.get(String(l.product))?.category || d.purchaseHeadName || '', quantity: l.quantity, unit: unitLabel(l.unit),
+        price: rs(l.unitPricePaise), amount: rs(l.subtotalPaise), gstPercent: (l.gstPercentX100 || 0) / 100, gst: rs(l.gstPaise), cgst: l.cgstPaise == null ? null : rs(l.cgstPaise), sgst: l.sgstPaise == null ? null : rs(l.sgstPaise), igst: l.igstPaise == null ? null : rs(l.igstPaise),
       })),
     });
   });
@@ -127,17 +129,20 @@ const loadSeller = async ({ sellerIds, range, extra }) => {
     return finish({
       id: String(d._id), createdAt: d.createdAt, purchaseId: d.purchaseId, invoiceNumber: d.invoiceNumber || '', date: istDateString(d.purchaseDate), brandName: brandOf(s?.brandId),
       purchaserName: name.length > 1 ? `${name[0]} (${name[1]})` : name[0] || 'Seller account removed', purchaserRole: 'Seller',
-      vendorName: d.supplierName || '', vendorPhone: d.supplierPhone || '', vendorGstin: gstinOf(d.supplierName, s?.brandId), purchaserGstin: String(s?.gstNumber || '').toUpperCase(), ...paymentInfo(d), notes: d.notes || '',
+      vendorName: d.supplierName || '', vendorPhone: d.supplierPhone || '', vendorGstin: d.supplierGstin || gstinOf(d.supplierName, s?.brandId), purchaserGstin: String(s?.gstNumber || '').toUpperCase(), ...paymentInfo(d), notes: d.notes || '',
+      cgst: d.cgstPaise == null ? null : rs(d.cgstPaise), sgst: d.sgstPaise == null ? null : rs(d.sgstPaise), igst: d.igstPaise == null ? null : rs(d.igstPaise),
       subtotalPaise: totalPaise - toPaise(d.gstAmount), taxPaise: toPaise(d.gstAmount), otherPaise: 0, discountPaise: 0, totalPaise, paidPaise: d.paidPaise || 0,
       lines: [{
         productName: d.productName + (d.variantTitle ? ` (${d.variantTitle})` : ''), sku: d.variantSku || d.sku || '', category: d.category || d.purchaseHeadName || '', hsnCode: d.hsnCode || products.get(String(d.product))?.hsnCode || '',
-        quantity: d.quantity, unit: d.unit || '', price: Number(d.unitPrice) || 0, amount: rs(totalPaise - toPaise(d.gstAmount)), gstPercent: d.gstPercent ?? null, gst: Number(d.gstAmount) || 0, // null = entered without GST
+        quantity: d.quantity, unit: unitLabel(d.unit), price: Number(d.unitPrice) || 0, amount: rs(totalPaise - toPaise(d.gstAmount)), gstPercent: d.gstPercent ?? null, gst: Number(d.gstAmount) || 0, // null = entered without GST
+        cgst: d.cgstPaise == null ? null : rs(d.cgstPaise), sgst: d.sgstPaise == null ? null : rs(d.sgstPaise), igst: d.igstPaise == null ? null : rs(d.igstPaise),
       }],
     });
   });
 };
 
 const loadEmployee = async ({ brandOnly, range, extra }) => {
+  const companyGstin = await companyGstins();
   const docs = await DungPurchase.find({ ...brandOnly, ...extra, status: 'RECORDED', ...dayMatch(range) }).lean();
   const employees = await byId(Employee, docs.filter((d) => !d.employeeName).map((d) => d.employee), 'name');
   const brandOf = await brandNames(docs.map((d) => d.brandId));
@@ -150,7 +155,7 @@ const loadEmployee = async ({ brandOnly, range, extra }) => {
     return finish({
       id: String(d._id), createdAt: d.createdAt, purchaseId: d.code, invoiceNumber: '', date: d.purchaseDate, brandName: brandOf(d.brandId),
       purchaserName: d.employeeName || employees.get(String(d.employee))?.name || 'Name not recorded', purchaserRole: 'Employee',
-      vendorName: d.farmer?.name || '', vendorPhone: d.farmer?.phone || '', vendorGstin: '', purchaserGstin: companyGstin(), ...info, notes: d.notes || '',
+      vendorName: d.farmer?.name || '', vendorPhone: d.farmer?.phone || '', vendorGstin: '', purchaserGstin: companyGstin(d.brandId), ...info, notes: d.notes || '',
       subtotalPaise: totalPaise, taxPaise: 0, otherPaise: 0, discountPaise: 0, totalPaise, paidPaise,
       lines: [{
         productName: `${words(d.dungType)} dung${d.quality ? ` (${words(d.quality)})` : ''}`, sku: '', category: 'Dung', hsnCode: '', quantity, unit: words(d.unit),

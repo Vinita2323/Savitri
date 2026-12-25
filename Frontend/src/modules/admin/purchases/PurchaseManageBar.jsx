@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Download, Paperclip, Pencil, Trash2, Wallet } from 'lucide-react';
 import purchaseManageService from '../../../services/purchaseManageService';
+import { SupplierStateFields } from '../../../components/GstSplitFields';
 import PurchaseHeadSelector from '../../../components/PurchaseHeadSelector';
 import { Notice, btnDanger, btnGhost, btnPrimary, inputCls } from '../../employee/components/ui';
 import { Labeled, Modal, METHODS, PayChip, fmtMoney, today } from './purchaseUi';
@@ -8,7 +9,7 @@ import { Labeled, Modal, METHODS, PayChip, fmtMoney, today } from './purchaseUi'
 /** The edit form's starting values for one purchase */
 const editValues = (kind, p) => (kind === 'dung'
   ? { farmerName: p.farmer.name, farmerPhone: p.farmer.phone, village: p.farmer.village, dungType: p.dungType, vehicleNo: p.vehicleNo, notes: p.notes, purchaseDate: p.purchaseDate, quantity: String(p.quantity), unit: p.unit, rate: String(p.ratePaise / 100), reason: '' }
-  : { ...(kind === 'seller' ? { hsnCode: p.hsnCode || '', gstPercent: p.gstPercent != null ? String(p.gstPercent) : '', unitPrice: p.unitPrice != null ? String(p.unitPrice) : '' } : {}), supplierName: p.supplierName, supplierPhone: p.supplierPhone, supplierEmail: p.supplierEmail, supplierAddress: p.supplierAddress, invoiceNumber: p.invoiceNumber, notes: p.notes, purchaseDate: p.purchaseDate, purchaseHeadId: p.purchaseHeadId, purchaseSubHeadId: p.purchaseSubHeadId, reason: '' });
+  : { ...(kind === 'seller' ? { hsnCode: p.hsnCode || '', gstPercent: p.gstPercent != null ? String(p.gstPercent) : '', unitPrice: p.unitPrice != null ? String(p.unitPrice) : '' } : {}), supplierName: p.supplierName, supplierGstin: p.supplierGstin || '', supplierStateCode: p.supplierStateCode || '', supplierPhone: p.supplierPhone, supplierEmail: p.supplierEmail, supplierAddress: p.supplierAddress, invoiceNumber: p.invoiceNumber, notes: p.notes, purchaseDate: p.purchaseDate, purchaseHeadId: p.purchaseHeadId, purchaseSubHeadId: p.purchaseSubHeadId, reason: '' });
 
 /**
  * Edit / Pay / Delete for one purchase (dung, admin or seller). Buttons carry data-perm, so an admin only sees what the
@@ -146,6 +147,7 @@ export default function PurchaseManageBar({ kind, id, onChanged, onDeleted, payO
               {lockedAmount && <p className="sm:col-span-2 m-0 text-xs text-amber-700">Quantity and rate are locked because a payment or biogas return exists. Reverse the payments first, or delete and re-enter the purchase.</p>}
             </>) : (<>
               <Labeled label="Supplier name"><input className={inputCls} value={f.supplierName} onChange={set('supplierName')} /></Labeled>
+              <SupplierStateFields gstin={f.supplierGstin} stateCode={f.supplierStateCode} inputClass={inputCls} onChange={(patch) => setF((x) => ({ ...x, ...patch }))} />
               <Labeled label="Supplier phone"><input className={inputCls} value={f.supplierPhone} onChange={set('supplierPhone')} /></Labeled>
               {kind === 'admin' && <Labeled label="Supplier email"><input className={inputCls} value={f.supplierEmail} onChange={set('supplierEmail')} /></Labeled>}
               {kind === 'admin' && <Labeled label="Supplier address"><input className={inputCls} value={f.supplierAddress} onChange={set('supplierAddress')} /></Labeled>}

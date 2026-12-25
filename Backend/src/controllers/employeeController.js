@@ -1169,6 +1169,24 @@ export const createHoliday = async (req, res) => {
   }
 };
 
+/** Removes a holiday, so the date counts as a normal day again. Same brand rules as shifts. */
+export const deleteHoliday = async (req, res) => {
+  try {
+    const holiday = mongoose.isValidObjectId(req.params.id) ? await Holiday.findById(req.params.id) : null;
+    const scoped = req.scope && !req.scope.isAll;
+    if (!holiday || (scoped && ![req.scope.brandId, 'ALL'].includes(holiday.brandId))) {
+      return res.status(404).json({ success: false, message: 'Holiday not found.' });
+    }
+    if (scoped && holiday.brandId === 'ALL') {
+      return res.status(403).json({ success: false, message: 'This holiday is shared by all brands. Only an all-brands admin can delete it.' });
+    }
+    await holiday.deleteOne();
+    return res.status(200).json({ success: true, message: 'Holiday deleted.' });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: err.message });
+  }
+};
+
 // ==========================================
 // 6. DASHBOARD METRICS & SUMMARY
 // ==========================================

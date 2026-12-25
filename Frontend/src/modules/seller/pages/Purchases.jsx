@@ -4,7 +4,8 @@ import { AlertCircle, Boxes, Camera, CheckCircle2, ChevronLeft, ChevronRight, Fi
 import { productService, authService } from '../../../services/authService';
 import { sellerPurchaseService } from '../../../services/sellerPurchaseService';
 import SupplierNameInput from '../../../components/SupplierNameInput';
-import { GST_RATES, gstRupees, rateDigits, rateText, validHsn, validRate } from '../../../utils/gst';
+import { GST_RATES, gstRupees, rateDigits, rateText, validHsn, validRate, splitPreview, stateOfGstin } from '../../../utils/gst';
+import { SupplierStateFields, SplitLines } from '../../../components/GstSplitFields';
 import PurchaseHeadSelector from '../../../components/PurchaseHeadSelector';
 import ProofPhotoThumbs from '../../../components/ProofPhotoThumbs';
 import BillLinks from '../../../components/BillLinks';
@@ -20,7 +21,7 @@ const inr = (v) => new Intl.NumberFormat('en-IN', { style: 'currency', currency:
 const day = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }); };
 const input = 'w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 outline-none focus:border-[#F7941D]';
 const label = 'mb-1 block text-xs font-semibold text-slate-600';
-const EMPTY = { productId: '', variantSku: '', hsnCode: '', gstPercent: '', purchaseHeadId: '', purchaseSubHeadId: '', quantity: '', unitPrice: '', supplierName: '', supplierPhone: '', invoiceNumber: '', purchaseDate: todayStr(), notes: '', addToStock: true, updateCostPrice: true };
+const EMPTY = { productId: '', variantSku: '', hsnCode: '', gstPercent: '', supplierGstin: '', supplierStateCode: '', purchaseHeadId: '', purchaseSubHeadId: '', quantity: '', unitPrice: '', supplierName: '', supplierPhone: '', invoiceNumber: '', purchaseDate: todayStr(), notes: '', addToStock: true, updateCostPrice: true };
 
 const Purchases = () => {
   // products for the picker
@@ -191,9 +192,10 @@ const Purchases = () => {
 
   // suppliers bought from before: choosing one fills in the saved phone number
   const [suppliers, setSuppliers] = useState([]);
-  const loadSuppliers = useCallback(() => sellerPurchaseService.suppliers().then((r) => setSuppliers(r.suppliers || [])).catch(() => {}), []);
+  const [buyerState, setBuyerState] = useState('');
+  const loadSuppliers = useCallback(() => sellerPurchaseService.suppliers().then((r) => { setSuppliers(r.suppliers || []); setBuyerState(r.buyerStateCode || ''); }).catch(() => {}), []);
   useEffect(() => { loadSuppliers(); }, [loadSuppliers]);
-  const pickSupplier = (s, { typed } = {}) => setForm((x) => ({ ...x, supplierName: s.name, supplierPhone: typed && x.supplierPhone ? x.supplierPhone : s.phone || (typed ? x.supplierPhone : '') }));
+  const pickSupplier = (s, { typed } = {}) => setForm((x) => ({ ...x, supplierName: s.name, supplierGstin: typed && x.supplierGstin ? x.supplierGstin : s.gstin || '', supplierStateCode: typed && x.supplierStateCode ? x.supplierStateCode : stateOfGstin(s.gstin) || s.stateCode || '', supplierPhone: typed && x.supplierPhone ? x.supplierPhone : s.phone || (typed ? x.supplierPhone : '') }));
 
   const addPhotos = (e) => {
     const files = [...(e.target.files || [])];
@@ -261,6 +263,8 @@ const Purchases = () => {
     if (!validHsn(form.hsnCode)) return setFormError('Enter the HSN code (4 to 8 digits).');
     if (!validRate(form.gstPercent)) return setFormError('Enter the GST rate (0 if there is no GST).');
     if (!form.supplierName.trim()) return setFormError('Supplier name is required.');
+    if (form.supplierGstin && !stateOfGstin(form.supplierGstin)) return setFormError('The supplier GSTIN is not valid (15 characters, starting with the state code).');
+    if (buyerState && gstRupees(gstBase, form.gstPercent) > 0 && !form.supplierStateCode) return setFormError('Enter the supplier GSTIN or choose the supplier state.');
     setSaving(true);
     try {
       let invoiceFiles;
@@ -461,11 +465,13 @@ const Purchases = () => {
             <label className={label}>GST amount (₹)</label>
             <input data-testid="pur-gstamt" readOnly tabIndex={-1} className={`${input} !bg-slate-50`} value={inr(gstRupees(gstBase, validRate(form.gstPercent) ? form.gstPercent : 0))} />
             <p className="m-0 mt-1 text-xs text-slate-500">Total with GST: <b data-testid="pur-gst-total">{inr(gstBase + gstRupees(gstBase, validRate(form.gstPercent) ? form.gstPercent : 0))}</b></p>
+            <SplitLines split={splitPreview(Math.round(gstRupees(gstBase, validRate(form.gstPercent) ? form.gstPercent : 0) * 100), form.supplierStateCode, buyerState)} format={(p) => inr(p / 100)} />
           </div>
           <div>
             <label className={label}>Supplier *</label>
             <SupplierNameInput testId="pur-supplier" className={input} value={form.supplierName} onChange={(v) => setForm((x) => ({ ...x, supplierName: v }))} onPick={pickSupplier} suppliers={suppliers} />
           </div>
+          <SupplierStateFields gstin={form.supplierGstin} stateCode={form.supplierStateCode} buyerState={buyerState} inputClass={input} labelClass={label} warning="Your GSTIN is missing or not valid in your profile, so CGST / SGST / IGST will not be worked out." onChange={(patch) => setForm((x) => ({ ...x, ...patch }))} />
           <div>
             <label className={label}>Supplier phone</label>
             <input data-testid="pur-supplier-phone" className={input} value={form.supplierPhone} onChange={(e) => setForm({ ...form, supplierPhone: e.target.value })} maxLength={20} placeholder="Optional" />
@@ -561,12 +567,12 @@ const Purchases = () => {
           </div>
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[1360px] border-collapse text-left text-sm">
-            <thead><tr className="bg-slate-50 text-xs uppercase tracking-wider text-slate-500">{['Purchase', 'Date', 'Head / Sub-Head', 'Product', 'HSN', 'Qty', 'Unit price', 'GST rate', 'GST amt', 'Total', 'Supplier', 'Invoice', 'Proof', 'Status', ''].map((h) => <th key={h} className="border-b border-slate-100 px-3 py-3 font-medium">{h}</th>)}</tr></thead>
+          <table className="w-full min-w-[1600px] border-collapse text-left text-sm">
+            <thead><tr className="bg-slate-50 text-xs uppercase tracking-wider text-slate-500">{['Purchase', 'Date', 'Head / Sub-Head', 'Product', 'HSN', 'Qty', 'Unit price', 'GST rate', 'CGST', 'SGST', 'IGST', 'GST amt', 'Total', 'Supplier', 'Invoice', 'Proof', 'Status', ''].map((h) => <th key={h} className="border-b border-slate-100 px-3 py-3 font-medium">{h}</th>)}</tr></thead>
             <tbody className="divide-y divide-slate-100" data-testid="pur-rows">
-              {listLoading ? <tr><td colSpan={15} className="px-4 py-12 text-center text-slate-500"><span className="inline-flex items-center gap-2"><Loader2 size={15} className="animate-spin" /> Loading…</span></td></tr>
-                : listError ? <tr><td colSpan={15} className="px-4 py-12 text-center text-rose-700">{listError}</td></tr>
-                : list.purchases.length === 0 ? <tr><td colSpan={15} className="px-4 py-12 text-center text-slate-500">No purchases yet. Record your first restock above.</td></tr>
+              {listLoading ? <tr><td colSpan={18} className="px-4 py-12 text-center text-slate-500"><span className="inline-flex items-center gap-2"><Loader2 size={15} className="animate-spin" /> Loading…</span></td></tr>
+                : listError ? <tr><td colSpan={18} className="px-4 py-12 text-center text-rose-700">{listError}</td></tr>
+                : list.purchases.length === 0 ? <tr><td colSpan={18} className="px-4 py-12 text-center text-slate-500">No purchases yet. Record your first restock above.</td></tr>
                 : list.purchases.map((p) => (
                   <tr key={p._id} data-testid="pur-row" className="hover:bg-slate-50/70">
                     <td className="px-3 py-3 font-mono text-xs text-slate-600">{p.purchaseId}{p.invoiceNumber ? <div className="text-slate-400">{p.invoiceNumber}</div> : null}</td>
@@ -577,6 +583,7 @@ const Purchases = () => {
                     <td className="px-3 py-3 font-mono">{p.quantity}</td>
                     <td className="px-3 py-3 font-mono">{inr(p.unitPrice)}</td>
                     <td className="px-3 py-3 font-mono">{rateText(p.gstPercent)}</td>
+                    {[p.cgstPaise, p.sgstPaise, p.igstPaise].map((v, n) => <td key={n} className="px-3 py-3 font-mono">{v == null ? '—' : inr(v / 100)}</td>)}
                     <td className="px-3 py-3 font-mono">{p.gstPercent == null ? '—' : inr(p.gstAmount)}</td>
                     <td className="px-3 py-3 font-mono font-semibold">{inr(p.totalAmount)}</td>
                     <td className="px-3 py-3">{p.supplierName}</td>

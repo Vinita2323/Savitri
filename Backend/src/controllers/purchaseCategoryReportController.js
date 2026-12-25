@@ -96,6 +96,9 @@ const COLUMNS = [
   { h: 'Purchase Price', w: 15, n: true, v: (t, l) => l.price },
   { h: 'Total Product Amount', w: 18, n: true, v: (t, l) => l.amount },
   { h: 'GST Rate %', w: 11, v: (t, l) => l.gstPercent ?? '' },
+  { h: 'CGST', w: 11, n: true, v: (t, l) => l.cgst ?? '' },
+  { h: 'SGST', w: 11, n: true, v: (t, l) => l.sgst ?? '' },
+  { h: 'IGST', w: 11, n: true, v: (t, l) => l.igst ?? '' },
   { h: 'GST Amount', w: 12, n: true, v: (t, l) => l.gst },
   { h: 'Other Charges', w: 13, n: true, once: true, v: (t) => t.otherCharges },
   { h: 'Discount', w: 12, n: true, once: true, v: (t) => t.discount },
@@ -141,13 +144,13 @@ export const toExcel = (list, title, subtitle) => {
   // 1. one row per purchase
   const pCols = [
     { h: 'Purchase ID', w: 22 }, { h: 'Invoice Number', w: 18 }, { h: 'Purchase Date', w: 13 }, { h: 'Purchaser Name', w: 26 }, { h: 'Purchaser Role', w: 13 }, { h: 'Brand', w: 28 }, { h: 'Vendor Name', w: 26 }, { h: 'Vendor GSTIN', w: 19 }, { h: 'Purchaser GSTIN', w: 19 },
-    { h: 'Products', w: 10 }, { h: 'Quantity', w: 10 }, { h: 'Subtotal', w: 15, n: true }, { h: 'GST / Tax', w: 12, n: true }, { h: 'Other Charges', w: 13, n: true }, { h: 'Discount', w: 12, n: true },
+    { h: 'Products', w: 10 }, { h: 'Quantity', w: 10 }, { h: 'Subtotal', w: 15, n: true }, { h: 'GST / Tax', w: 12, n: true }, { h: 'CGST', w: 11, n: true }, { h: 'SGST', w: 11, n: true }, { h: 'IGST', w: 11, n: true }, { h: 'Other Charges', w: 13, n: true }, { h: 'Discount', w: 12, n: true },
     { h: 'Grand Total', w: 15, n: true }, { h: 'Paid', w: 14, n: true }, { h: 'Balance Due', w: 14, n: true }, { h: 'Payment Method', w: 18 }, { h: 'Transaction Reference', w: 24 }, { h: 'Payment Status', w: 14 },
   ];
   const p = sheetWith(wb, 'Purchases', title, subtitle, pCols);
-  ordered.forEach((t) => p.addRow([t.purchaseId, t.invoiceNumber, dmy(t.date), t.purchaserName, t.purchaserRole, t.brandName, t.vendorName, t.vendorGstin, t.purchaserGstin, t.totalItems, t.totalQuantity, t.subtotal, t.tax, t.otherCharges, t.discount, t.grandTotal, t.paid, t.balance, t.paymentMethod, t.transactionReference, t.paymentStatus]));
+  ordered.forEach((t) => p.addRow([t.purchaseId, t.invoiceNumber, dmy(t.date), t.purchaserName, t.purchaserRole, t.brandName, t.vendorName, t.vendorGstin, t.purchaserGstin, t.totalItems, t.totalQuantity, t.subtotal, t.tax, t.cgst ?? '', t.sgst ?? '', t.igst ?? '', t.otherCharges, t.discount, t.grandTotal, t.paid, t.balance, t.paymentMethod, t.transactionReference, t.paymentStatus]));
   p.autoFilter = { from: { row: 4, column: 1 }, to: { row: 4, column: pCols.length } };
-  totalStyle(p.addRow([`TOTAL (${s.totalPurchases} purchases${list.some((t) => t.purchaserRole === 'Employee') ? ', quantity in kg' : ''})`, '', '', '', '', '', '', '', '', s.totalProducts, s.totalQuantity, sumOf('subtotal'), s.totalTax, sumOf('otherCharges'), sumOf('discount'), s.totalAmount, s.totalPaid, sumOf('balance'), '', '', '']), 'FFD1FAE5');
+  totalStyle(p.addRow([`TOTAL (${s.totalPurchases} purchases${list.some((t) => t.purchaserRole === 'Employee') ? ', quantity in kg' : ''})`, '', '', '', '', '', '', '', '', s.totalProducts, s.totalQuantity, sumOf('subtotal'), s.totalTax, sumOf('cgst'), sumOf('sgst'), sumOf('igst'), sumOf('otherCharges'), sumOf('discount'), s.totalAmount, s.totalPaid, sumOf('balance'), '', '', '']), 'FFD1FAE5');
 
   // 2. every product, grouped under its purchase with a total row per purchase
   const d = sheetWith(wb, 'Purchase Details', `${title} - product details`, subtitle, COLUMNS);
@@ -159,6 +162,7 @@ export const toExcel = (list, title, subtitle) => {
     total[col('Quantity')] = t.totalQuantity;
     total[col('Total Product Amount')] = t.subtotal;
     total[col('GST Amount')] = t.tax;
+    ['CGST', 'SGST', 'IGST'].forEach((h) => { total[col(h)] = t[h.toLowerCase()] ?? ''; });
     total[col('Other Charges')] = t.otherCharges;
     total[col('Discount')] = t.discount;
     total[col('Grand Total')] = t.grandTotal;
@@ -168,6 +172,7 @@ export const toExcel = (list, title, subtitle) => {
   grand[0] = 'GRAND TOTAL';
   grand[col('Total Product Amount')] = sumOf('subtotal');
   grand[col('GST Amount')] = s.totalTax;
+  ['CGST', 'SGST', 'IGST'].forEach((h) => { grand[col(h)] = sumOf(h.toLowerCase()); });
   grand[col('Other Charges')] = sumOf('otherCharges');
   grand[col('Discount')] = sumOf('discount');
   grand[col('Grand Total')] = s.totalAmount;
@@ -221,7 +226,7 @@ export const toPdf = (list, title, subtitle, out) => {
     doc.y = y + infoH + 24;
     row(['Product', 'SKU', 'Category', 'HSN', 'Qty', 'Unit', 'Price', 'GST Rate', 'GST Amt', 'Amount'], { bold: true, fill: '#047857', color: '#FFFFFF' });
     t.lines.forEach((l) => row([l.productName, l.sku || '-', l.category || '-', l.hsnCode || '-', l.quantity, l.unit || '-', money(l.price), l.gstPercent == null ? '-' : `${l.gstPercent}%`, l.gstPercent == null ? '-' : money(l.gst), money(l.amount)]));
-    const extra = [`Subtotal ${money(t.subtotal)}`, `GST ${money(t.tax)}`, t.otherCharges ? `Other charges ${money(t.otherCharges)}` : '', t.discount ? `Discount ${money(t.discount)}` : '', `Paid ${money(t.paid)}`, `Balance ${money(t.balance)}`].filter(Boolean).join('   |   ');
+    const extra = [`Subtotal ${money(t.subtotal)}`, `GST ${money(t.tax)}`, t.cgst == null ? '' : `CGST ${money(t.cgst)}`, t.sgst == null ? '' : `SGST ${money(t.sgst)}`, t.igst == null ? '' : `IGST ${money(t.igst)}`, t.otherCharges ? `Other charges ${money(t.otherCharges)}` : '', t.discount ? `Discount ${money(t.discount)}` : '', `Paid ${money(t.paid)}`, `Balance ${money(t.balance)}`].filter(Boolean).join('   |   ');
     if (doc.y + 34 > bottom()) doc.addPage();
     doc.fillColor('#6B7280').font('Helvetica').fontSize(8).text(extra, left, doc.y + 4, { width: W, align: 'right' });
     doc.fillColor('#111827').font('Helvetica-Bold').fontSize(10).text(`Grand total: Rs. ${money(t.grandTotal)}`, left, doc.y + 2, { width: W, align: 'right' });

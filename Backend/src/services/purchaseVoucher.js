@@ -40,7 +40,7 @@ const rate = (l) => (l.gstPercent == null ? '-' : `${num(l.gstPercent)}%`); // '
 const gstAmt = (l) => (l.gstPercent == null ? '-' : money(l.gst));
 const describe = (l) => [l.sku ? `SKU: ${l.sku}` : '', l.category].filter(Boolean).join('  |  ');
 const summaryRows = (t) => [
-  ['Tax / GST', t.tax],
+  ...(t.cgst == null ? [['Tax / GST', t.tax]] : [['CGST', t.cgst], ['SGST', t.sgst], ['IGST', t.igst]]),
   ...(t.otherCharges ? [['Other Charges', t.otherCharges]] : []),
   ...(t.discount ? [['Discount', -t.discount]] : []),
   ['Total', t.grandTotal],

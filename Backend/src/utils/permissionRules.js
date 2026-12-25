@@ -194,6 +194,7 @@ rule('PATCH', '/employees/leaves/:/review', decide('leaves', (b) => b.status, ['
 rule('GET', '/employees/(shifts|holidays)', ['attendance.view', 'employees.view']);
 rule('POST', '/employees/(shifts|holidays)', ['attendance.edit']);
 rule('PUT DELETE', '/employees/shifts/:', ['attendance.edit']);
+rule('DELETE', '/employees/holidays/:', ['attendance.edit']);
 // the staff list is the picker on the attendance, task and leave screens
 rule('GET', '/employees', ['employees.view', 'attendance.view', 'tasks.view', 'leaves.view', 'payroll.view']);
 rule('GET', '/employees/:', ['employees.view']);

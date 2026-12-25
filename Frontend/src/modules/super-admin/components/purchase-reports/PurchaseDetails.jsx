@@ -10,7 +10,7 @@ const describe = (l) => [l.sku && `SKU: ${l.sku}`, l.category].filter(Boolean).j
 function InvoiceSheet({ p, company, brandName }) {
   const meta = [['Purchase ID', p.purchaseId], ['Invoice No.', p.invoiceNumber], ['Purchase Date', dmy(p.date)], ['Payment Method', p.paymentMethod], ['Reference', p.transactionReference], ['Payment Status', p.paymentStatus]];
   const summary = [
-    ['Tax / GST', inr(p.tax)],
+    ...(p.cgst == null ? [['Tax / GST', inr(p.tax)]] : [['CGST', inr(p.cgst)], ['SGST', inr(p.sgst)], ['IGST', inr(p.igst)]]),
     ...(p.otherCharges ? [['Other Charges', inr(p.otherCharges)]] : []),
     ...(p.discount ? [['Discount', `− ${inr(p.discount)}`]] : []),
     ['Total', inr(p.grandTotal)],

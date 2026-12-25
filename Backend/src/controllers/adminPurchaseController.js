@@ -1,9 +1,12 @@
 import fs from 'fs';
+import { unitLabel } from '../utils/unitLabel.js';
 import path from 'path';
 import crypto from 'crypto';
 import mongoose from 'mongoose';
 import { HSN_REQUIRED, HSN_RX, cleanHsn, fillProductHsn, hsnLabel, parseGstRate, rateLabel } from '../utils/gstFields.js';
 import multer from 'multer';
+import { SUPPLIER_STATE_REQUIRED, readSupplierState, splitGstList, sumSplit } from '../utils/gstSplit.js';
+import { companyState } from '../services/companyGst.js';
 import { adminPurchaseWorkbook } from '../services/adminPurchaseExcel.js';
 import Product from '../models/Product.model.js';
 import Seller from '../models/Seller.model.js';
@@ -138,7 +141,7 @@ export const listEligibleProducts = async (req, res) => {
     return res.json({
       success: true,
       products: rows.map((p) => ({
-        id: String(p._id), name: p.name, sku: p.sku || '', unit: p.unitType || p.unit || '', category: p.category, stock: p.stock || 0, taxRate: p.taxRate || '', hsnCode: p.hsnCode || '', purchasePrice: p.purchasePrice || 0,
+        id: String(p._id), name: p.name, sku: p.sku || '', unit: unitLabel(p.unitType || p.unit), category: p.category, stock: p.stock || 0, taxRate: p.taxRate || '', hsnCode: p.hsnCode || '', purchasePrice: p.purchasePrice || 0,
         ownStore: Boolean(p.ownerAdminId), hasVariants: Boolean(p.hasVariants),
         variants: (p.variants || []).filter((v) => v && v.active !== false).map((v) => ({ sku: v.sku, title: v.title, stock: v.stock || 0 })),
       })),
@@ -162,7 +165,7 @@ export const quickAddProduct = async (req, res) => {
     const gstRate = parseGstRate(b.gstRate);
     if (gstRate === null || gstRate === undefined) return fail(res, 400, 'Enter the GST rate (0 to 100).');
     const p = await Product.create({ name, sku, hsnCode, taxRate: `${gstRate}%`, category: String(b.category || 'Groceries').trim().slice(0, 80) || 'Groceries', unitType: String(b.unit || '').trim().slice(0, 20), stock: 0, ownerAdminId: req.user.id, isPublished: false, status: 'Draft', listingStatus: 'inactive', seller: `${req.user.name || 'Admin'} Store` });
-    return res.status(201).json({ success: true, product: { id: String(p._id), name: p.name, sku: p.sku, unit: p.unitType || '', stock: 0, hsnCode: p.hsnCode, taxRate: p.taxRate, ownStore: true, hasVariants: false, variants: [] } });
+    return res.status(201).json({ success: true, product: { id: String(p._id), name: p.name, sku: p.sku, unit: unitLabel(p.unitType), stock: 0, hsnCode: p.hsnCode, taxRate: p.taxRate, ownStore: true, hasVariants: false, variants: [] } });
   } catch (err) {
     console.error('[AdminPurchase] quick add', err);
     return fail(res, 500, 'Could not add the product.');
@@ -292,7 +295,7 @@ const buildPurchase = async (req) => {
     if (!Number.isSafeInteger(subtotalPaise)) return { error: `Line ${n}: the amount is too large.` };
     lines.push({
       product: product._id, productName: product.name, sku: variant ? String(variant.sku) : String(product.sku || ''), variantSku: variant ? String(variant.sku) : '', variantTitle: variant ? String(variant.title || '') : '',
-      unit: String(product.unitType || product.unit || ''), hsnCode, quantity, unitPricePaise, gstPercentX100, subtotalPaise, gstPaise: ratio([subtotalPaise, gstPercentX100], [10000]),
+      unit: unitLabel(product.unitType || product.unit), hsnCode, quantity, unitPricePaise, gstPercentX100, subtotalPaise, gstPaise: ratio([subtotalPaise, gstPercentX100], [10000]),
       _owner: ownerOf(req, product),
     });
   }
@@ -300,6 +303,13 @@ const buildPurchase = async (req) => {
   try { additionalExpensesPaise = paise(b.additionalExpenses, 'Additional expenses', { optional: true }); discountPaise = paise(b.discount, 'Discount', { optional: true }); } catch (e) { return { error: e.message }; }
   const subtotalPaise = lines.reduce((t, l) => t + l.subtotalPaise, 0);
   const gstPaise = lines.reduce((t, l) => t + l.gstPaise, 0);
+  const supplier = readSupplierState(b);
+  if (supplier.error) return { error: supplier.error };
+  const buyerStateCode = await companyState(req.scope && !req.scope.isAll ? req.scope.brandId : '');
+  if (buyerStateCode && gstPaise > 0 && !supplier.supplierStateCode) return { error: SUPPLIER_STATE_REQUIRED };
+  const split = splitGstList(lines.map((l) => l.gstPaise), supplier.supplierStateCode, buyerStateCode);
+  lines.forEach((l, i) => Object.assign(l, split[i]));
+  const gstSplit = { ...sumSplit(split), supplierGstin: supplier.supplierGstin, supplierStateCode: supplier.supplierStateCode, buyerStateCode };
   const gross = subtotalPaise + gstPaise + additionalExpensesPaise;
   if (discountPaise > gross) return { error: 'The discount can not be more than the purchase total.' };
   const finalPaise = gross - discountPaise;
@@ -354,7 +364,7 @@ const buildPurchase = async (req) => {
       supplierName, supplierPhone, supplierEmail, supplierAddress: String(b.supplierAddress || '').trim().slice(0, 250), purchaseDate,
       purchaseHead: headCheck.head._id, purchaseHeadName: headCheck.head.name, purchaseSubHead: headCheck.subHead._id, purchaseSubHeadName: headCheck.subHead.name,
       invoiceNumber: String(b.invoiceNumber || '').trim().slice(0, 60), notes: String(b.notes || '').trim().slice(0, 500),
-      lines, totalQuantity: round3(lines.reduce((t, l) => t + l.quantity, 0)), subtotalPaise, gstPaise, additionalExpensesPaise, discountPaise, finalPaise,
+      gstSplit, lines, totalQuantity: round3(lines.reduce((t, l) => t + l.quantity, 0)), subtotalPaise, gstPaise, additionalExpensesPaise, discountPaise, finalPaise,
       paymentStatus, paidPaise, paymentMethod, invoiceFile, invoiceFiles, proofPhotos, updateCostPrice: b.updateCostPrice !== false && b.updateCostPrice !== 'false',
     },
   };
@@ -377,6 +387,7 @@ export const shape = (p, { full = true } = {}) => {
     id: String(o._id), purchaseId: o.purchaseId, adminId: String(o.adminId), adminName: o.adminName, storeName: o.storeName, brandId: o.brandId, supplierName: o.supplierName, supplierPhone: o.supplierPhone,
     purchaseHead: o.purchaseHead ? String(o.purchaseHead) : '', purchaseHeadName: o.purchaseHeadName || '', purchaseSubHead: o.purchaseSubHead ? String(o.purchaseSubHead) : '', purchaseSubHeadName: o.purchaseSubHeadName || '',
     purchaseDate: o.purchaseDate, invoiceNumber: o.invoiceNumber, status: o.status, totalQuantity: o.totalQuantity, lineCount: (o.lines || []).length,
+    cgstPaise: o.cgstPaise ?? null, sgstPaise: o.sgstPaise ?? null, igstPaise: o.igstPaise ?? null, supplierGstin: o.supplierGstin || '', supplierStateCode: o.supplierStateCode || '', buyerStateCode: o.buyerStateCode || '',
     subtotalPaise: o.subtotalPaise, gstPaise: o.gstPaise, additionalExpensesPaise: o.additionalExpensesPaise, discountPaise: o.discountPaise, finalPaise: o.finalPaise,
     paymentStatus: o.paymentStatus, paidPaise: o.paidPaise, balancePaise: Math.max(0, o.finalPaise - o.paidPaise), paymentMethod: o.paymentMethod, hasInvoice: billsOf(o, 'key').length > 0, createdAt: o.createdAt,
     productsText: (o.lines || []).map((l) => l.productName).join(', ').slice(0, 160),
@@ -387,7 +398,7 @@ export const shape = (p, { full = true } = {}) => {
     ...base, supplierEmail: o.supplierEmail, supplierAddress: o.supplierAddress, notes: o.notes, invoiceFile: o.invoiceFile?.key ? { name: o.invoiceFile.name, mime: o.invoiceFile.mime, size: o.invoiceFile.size } : null,
     invoiceFiles: billsOf(o, 'key').map((x, n) => ({ n, name: x.name, mime: x.mime, size: x.size })),
     proofPhotos: (o.proofPhotos || []).map((ph, n) => ({ n, name: ph.name, mime: ph.mime, size: ph.size })),
-    lines: (o.lines || []).map((l) => ({ product: String(l.product), productName: l.productName, sku: l.sku, variantSku: l.variantSku, variantTitle: l.variantTitle, unit: l.unit, hsnCode: l.hsnCode || '', quantity: l.quantity, unitPricePaise: l.unitPricePaise, gstPercentX100: l.gstPercentX100, subtotalPaise: l.subtotalPaise, gstPaise: l.gstPaise, previousStock: l.previousStock, newStock: l.newStock, stockApplied: l.stockApplied })),
+    lines: (o.lines || []).map((l) => ({ product: String(l.product), productName: l.productName, sku: l.sku, variantSku: l.variantSku, variantTitle: l.variantTitle, unit: unitLabel(l.unit), hsnCode: l.hsnCode || '', cgstPaise: l.cgstPaise ?? null, sgstPaise: l.sgstPaise ?? null, igstPaise: l.igstPaise ?? null, quantity: l.quantity, unitPricePaise: l.unitPricePaise, gstPercentX100: l.gstPercentX100, subtotalPaise: l.subtotalPaise, gstPaise: l.gstPaise, previousStock: l.previousStock, newStock: l.newStock, stockApplied: l.stockApplied })),
     cancelledAt: o.cancelledAt, cancelledBy: o.cancelledBy?.name || '', cancelReason: o.cancelReason, history: o.history,
   };
 };
@@ -435,7 +446,7 @@ export const createAdminPurchase = async (req, res) => {
       supplierName: d.supplierName, supplierPhone: d.supplierPhone, supplierEmail: d.supplierEmail, supplierAddress: d.supplierAddress, purchaseDate: d.purchaseDate,
       purchaseHead: d.purchaseHead, purchaseHeadName: d.purchaseHeadName, purchaseSubHead: d.purchaseSubHead, purchaseSubHeadName: d.purchaseSubHeadName,
       invoiceNumber: d.invoiceNumber, notes: d.notes,
-      lines, totalQuantity: d.totalQuantity, subtotalPaise: d.subtotalPaise, gstPaise: d.gstPaise, additionalExpensesPaise: d.additionalExpensesPaise, discountPaise: d.discountPaise, finalPaise: d.finalPaise,
+      ...d.gstSplit, lines, totalQuantity: d.totalQuantity, subtotalPaise: d.subtotalPaise, gstPaise: d.gstPaise, additionalExpensesPaise: d.additionalExpensesPaise, discountPaise: d.discountPaise, finalPaise: d.finalPaise,
       paymentStatus: d.paymentStatus, paidPaise: d.paidPaise, paymentMethod: d.paymentMethod, invoiceFile: d.invoiceFile, invoiceFiles: d.invoiceFiles, proofPhotos: d.proofPhotos, status: 'PROCESSING', history: [{ action: 'CREATED', by: req.user.name || '', note: 'Purchase received' }],
     };
 
@@ -560,18 +571,18 @@ export const listMySuppliers = async (req, res) => {
   try {
     const rows = await AdminPurchase.find({ adminId: new mongoose.Types.ObjectId(String(req.user.id)) })
       .sort({ purchaseDate: -1, createdAt: -1 }).limit(SUPPLIER_BOOK_SCAN)
-      .select('supplierName supplierPhone supplierEmail supplierAddress purchaseDate createdAt').lean();
-    const suppliers = buildSupplierBook(rows).map((s) => ({ name: s.name, phone: s.supplierPhone, email: s.supplierEmail, address: s.supplierAddress, lastPurchaseAt: s.lastPurchaseAt, purchases: s.purchases }));
+      .select('supplierName supplierPhone supplierEmail supplierAddress supplierGstin supplierStateCode purchaseDate createdAt').lean();
+    const suppliers = buildSupplierBook(rows, ['supplierPhone', 'supplierEmail', 'supplierAddress', 'supplierGstin', 'supplierStateCode']).map((s) => ({ gstin: s.supplierGstin, stateCode: s.supplierStateCode, name: s.name, phone: s.supplierPhone, email: s.supplierEmail, address: s.supplierAddress, lastPurchaseAt: s.lastPurchaseAt, purchases: s.purchases }));
     // vendors saved on the Vendors page come first and fill in their saved details
     const vendors = await Vendor.find({ status: 'ACTIVE', ...vendorFilter(req) }).sort({ isImportant: -1, name: 1 }).limit(500).lean();
     const byKey = new Map(suppliers.map((s) => [nameKey(s.name), s]));
     for (const v of vendors) {
       const old = byKey.get(v.nameKey);
-      const merged = { name: v.name, phone: v.phone || old?.phone || '', email: v.email || old?.email || '', address: [v.address, v.city].filter(Boolean).join(', ') || old?.address || '', lastPurchaseAt: old?.lastPurchaseAt || null, purchases: old?.purchases || 0, vendor: true, important: v.isImportant };
+      const merged = { gstin: v.gstin || old?.gstin || '', stateCode: old?.stateCode || '', name: v.name, phone: v.phone || old?.phone || '', email: v.email || old?.email || '', address: [v.address, v.city].filter(Boolean).join(', ') || old?.address || '', lastPurchaseAt: old?.lastPurchaseAt || null, purchases: old?.purchases || 0, vendor: true, important: v.isImportant };
       byKey.set(v.nameKey, merged);
     }
     const out = [...byKey.values()].sort((a, b) => Number(Boolean(b.vendor)) - Number(Boolean(a.vendor)));
-    return res.json({ success: true, suppliers: out });
+    return res.json({ success: true, suppliers: out, buyerStateCode: await companyState(req.scope && !req.scope.isAll ? req.scope.brandId : '') });
   } catch (err) {
     console.error('[AdminPurchase] suppliers', err);
     return fail(res, 500, 'Could not load your suppliers.');
@@ -789,7 +800,7 @@ export const listAssociatedSellerPurchases = async (req, res) => {
       purchases: rows.map((r) => {
         const s = sellers.get(String(r.sellerId));
         return {
-          id: String(r._id), purchaseId: r.purchaseId, sellerId: String(r.sellerId), sellerName: s ? s.ownerName || s.businessName : '', storeName: s?.businessName || '', productName: r.productName, sku: r.sku, supplierName: r.supplierName, hsnCode: r.hsnCode || '', gstPercent: r.gstPercent ?? null, gstPaise: rupeesToPaise(r.gstAmount || 0),
+          id: String(r._id), purchaseId: r.purchaseId, sellerId: String(r.sellerId), sellerName: s ? s.ownerName || s.businessName : '', storeName: s?.businessName || '', productName: r.productName, sku: r.sku, supplierName: r.supplierName, hsnCode: r.hsnCode || '', gstPercent: r.gstPercent ?? null, gstPaise: rupeesToPaise(r.gstAmount || 0), cgstPaise: r.cgstPaise ?? null, sgstPaise: r.sgstPaise ?? null, igstPaise: r.igstPaise ?? null,
           purchaseHead: r.purchaseHead ? String(r.purchaseHead) : '', purchaseHeadName: r.purchaseHeadName || '', purchaseSubHead: r.purchaseSubHead ? String(r.purchaseSubHead) : '', purchaseSubHeadName: r.purchaseSubHeadName || '',
           purchaseDate: r.purchaseDate, quantity: r.quantity, amountPaise: rupeesToPaise(r.totalAmount), paymentStatus: r.paymentStatus || 'UNPAID', paidPaise: r.paidPaise || 0, balancePaise: Math.max(0, rupeesToPaise(r.totalAmount) - (r.paidPaise || 0)), status: r.status, hasInvoice: Boolean(r.invoiceFile?.url),
         };
@@ -814,7 +825,7 @@ export const getAssociatedSellerPurchase = async (req, res) => {
         id: String(r._id), purchaseId: r.purchaseId, seller: s ? sellerShape(s) : { id: String(r.sellerId) }, supplierName: r.supplierName, supplierPhone: r.supplierPhone, invoiceNumber: r.invoiceNumber, notes: r.notes, purchaseDate: r.purchaseDate, status: r.status, cancelReason: r.cancelReason,
         purchaseHead: r.purchaseHead ? String(r.purchaseHead) : '', purchaseHeadName: r.purchaseHeadName || '', purchaseSubHead: r.purchaseSubHead ? String(r.purchaseSubHead) : '', purchaseSubHeadName: r.purchaseSubHeadName || '',
         paymentStatus: r.paymentStatus || 'UNPAID', paidPaise: r.paidPaise || 0, balancePaise: Math.max(0, rupeesToPaise(r.totalAmount) - (r.paidPaise || 0)), stockUpdated: r.stockUpdated, previousStock: r.previousStock, newStock: r.newStock,
-        products: [{ hsnCode: r.hsnCode || '', gstPercent: r.gstPercent ?? null, gstPaise: rupeesToPaise(r.gstAmount || 0), productName: r.productName, sku: r.sku, variantTitle: r.variantTitle, unit: r.unit, quantity: r.quantity, unitPricePaise: rupeesToPaise(r.unitPrice), amountPaise: rupeesToPaise(r.totalAmount) }],
+        products: [{ cgstPaise: r.cgstPaise ?? null, sgstPaise: r.sgstPaise ?? null, igstPaise: r.igstPaise ?? null, hsnCode: r.hsnCode || '', gstPercent: r.gstPercent ?? null, gstPaise: rupeesToPaise(r.gstAmount || 0), productName: r.productName, sku: r.sku, variantTitle: r.variantTitle, unit: r.unit, quantity: r.quantity, unitPricePaise: rupeesToPaise(r.unitPrice), amountPaise: rupeesToPaise(r.totalAmount) }],
         totalAmountPaise: rupeesToPaise(r.totalAmount), invoice: r.invoiceFile?.url ? { url: r.invoiceFile.url, name: r.invoiceFile.name, mime: r.invoiceFile.mime, size: r.invoiceFile.size } : null,
         invoices: billsOf(r, 'url').map((x) => ({ url: x.url, name: x.name, mime: x.mime, size: x.size })),
       },
@@ -831,11 +842,11 @@ export const sellerWiseSummary = async (req, res) => {
     const { filter } = await associatedFilter(req);
     const rows = await SellerPurchase.aggregate([
       { $match: { ...filter, status: 'RECORDED' } },
-      { $group: { _id: '$sellerId', purchases: { $sum: 1 }, quantity: { $sum: '$quantity' }, amount: { $sum: '$totalAmount' }, gst: { $sum: { $ifNull: ['$gstAmount', 0] } }, last: { $max: '$purchaseDate' }, suppliers: { $addToSet: { $toLower: '$supplierName' } } } },
+      { $group: { _id: '$sellerId', purchases: { $sum: 1 }, quantity: { $sum: '$quantity' }, amount: { $sum: '$totalAmount' }, gst: { $sum: { $ifNull: ['$gstAmount', 0] } }, cgst: { $sum: '$cgstPaise' }, sgst: { $sum: '$sgstPaise' }, igst: { $sum: '$igstPaise' }, last: { $max: '$purchaseDate' }, suppliers: { $addToSet: { $toLower: '$supplierName' } } } },
       { $sort: { amount: -1 } },
     ]);
     const sellers = new Map((await Seller.find({ _id: { $in: rows.map((r) => r._id) } }).select('businessName ownerName phone').lean()).map((s) => [String(s._id), s]));
-    const out = rows.map((r) => ({ ...sellerShape(sellers.get(String(r._id)) || { _id: r._id }), purchases: r.purchases, quantity: r.quantity, amountPaise: rupeesToPaise(r.amount), gstPaise: rupeesToPaise(r.gst), lastPurchaseDate: r.last, suppliers: r.suppliers.length }));
+    const out = rows.map((r) => ({ ...sellerShape(sellers.get(String(r._id)) || { _id: r._id }), purchases: r.purchases, quantity: r.quantity, amountPaise: rupeesToPaise(r.amount), gstPaise: rupeesToPaise(r.gst), cgstPaise: r.cgst || 0, sgstPaise: r.sgst || 0, igstPaise: r.igst || 0, lastPurchaseDate: r.last, suppliers: r.suppliers.length }));
     return res.json({ success: true, readOnly: true, sellers: out, totalAmountPaise: out.reduce((t, x) => t + x.amountPaise, 0) });
   } catch (err) {
     console.error('[AdminPurchase] seller summary', err);

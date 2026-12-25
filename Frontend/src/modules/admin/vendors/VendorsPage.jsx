@@ -3,6 +3,7 @@ import { Building2, FileText, Mail, MapPin, Pencil, Phone, Plus, Search, Star, T
 import vendorService from '../../../services/vendorService';
 import { Notice, Spinner, btnDanger, btnGhost, btnPrimary, inputCls } from '../../employee/components/ui';
 import { Drawer, Labeled, Modal, fmtDate, fmtMoney, PayChip } from '../purchases/purchaseUi';
+import { STATE_CODES, stateOfGstin } from '../../../utils/gst';
 
 const EMPTY = {
   name: '', vendorType: 'Supplier', category: '', isImportant: false, status: 'ACTIVE', contactPerson: '', phone: '', altPhone: '', email: '', website: '',
@@ -105,7 +106,7 @@ function VendorForm({ initial, types, onSave, onClose }) {
           <Labeled label="Pincode"><input className={inputCls} value={f.pincode} onChange={set('pincode')} inputMode="numeric" /></Labeled>
         </Section>
         <Section title="Tax">
-          <Labeled label="GSTIN"><input className={inputCls} value={f.gstin} onChange={set('gstin')} maxLength={15} placeholder="07ABCDE1234F1Z5" /></Labeled>
+          <Labeled label="GSTIN" hint={stateOfGstin(f.gstin) ? `State: ${STATE_CODES[stateOfGstin(f.gstin)]} (${stateOfGstin(f.gstin)})` : 'The first 2 digits give the state'}><input className={inputCls} value={f.gstin} onChange={set('gstin')} maxLength={15} placeholder="07ABCDE1234F1Z5" /></Labeled>
           <Labeled label="PAN"><input className={inputCls} value={f.pan} onChange={set('pan')} maxLength={10} placeholder="ABCDE1234F" /></Labeled>
         </Section>
         <Section title="Documents">
@@ -177,7 +178,7 @@ function VendorDetail({ id, onClose, onEdit, onChanged }) {
               <Row label="Address" value={[v.address, v.city, v.state, v.pincode].filter(Boolean).join(', ')} />
             </div>
             <div className="space-y-3"><p className="m-0 text-[12px] font-extrabold uppercase tracking-wide text-slate-400">Tax & bank</p>
-              <Row label="GSTIN" value={v.gstin} /><Row label="PAN" value={v.pan} />
+              <Row label="GSTIN" value={v.gstin} /><Row label="GST state" value={STATE_CODES[stateOfGstin(v.gstin)]} /><Row label="PAN" value={v.pan} />
               <Row label="Account holder" value={v.bank.accountName} /><Row label="Account number" value={v.bank.accountNumber} /><Row label="IFSC" value={v.bank.ifsc} />
               <Row label="Bank" value={[v.bank.bankName, v.bank.branch].filter(Boolean).join(' · ')} /><Row label="UPI" value={v.bank.upi} />
               <Row label="Payment terms" value={[v.paymentTerms, v.creditDays ? `${v.creditDays} days credit` : ''].filter(Boolean).join(' · ')} />
