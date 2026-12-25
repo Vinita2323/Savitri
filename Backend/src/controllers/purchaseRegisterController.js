@@ -52,14 +52,14 @@ const toExcel = async (reg) => {
 
   // 2. Register
   const w = wb.addWorksheet('Purchase Register'); title(w, 'Purchase Register', 17);
-  const wh = header(w, [{ h: 'Date', w: 12 }, { h: 'Voucher no.', w: 18 }, { h: 'Type', w: 16 }, { h: 'Supplier / party', w: 28 }, { h: 'Phone', w: 14 }, { h: 'Supplier invoice no.', w: 18 }, { h: 'Purchase head', w: 20 }, { h: 'Sub-head', w: 18 }, { h: 'Items', w: 36 }, { h: 'HSN', w: 10 }, { h: 'Qty', w: 9 }, { h: 'Taxable value', w: 15, n: 1 }, { h: 'GST', w: 12, n: 1 }, { h: 'Other charges', w: 13, n: 1 }, { h: 'Discount', w: 12, n: 1 }, { h: 'Total', w: 15, n: 1 }, { h: 'Paid', w: 15, n: 1 }, { h: 'Balance', w: 15, n: 1 }, { h: 'Payment', w: 11 }, { h: 'Recorded by', w: 20 }]);
-  reg.rows.forEach((r) => w.addRow([dmy(r.date), r.voucher, { admin: 'Admin', seller: 'Seller', dung: 'Dung' }[r.type], r.party, r.phone, r.invoiceNo, r.head, r.subHead, r.items, r.hsn, r.qty, r.taxable, r.gst, r.other, r.discount, r.total, r.paid, r.balance, r.status, r.by]));
-  const wt = w.addRow(['Total', '', '', '', '', '', '', '', '', '', '', t.taxable, t.gst, t.other, t.discount, t.total, t.paid, t.balance, '', '']);
-  finish(w, wh.number, 20, wt);
+  const wh = header(w, [{ h: 'Date', w: 12 }, { h: 'Voucher no.', w: 18 }, { h: 'Type', w: 16 }, { h: 'Supplier / party', w: 28 }, { h: 'Phone', w: 14 }, { h: 'Supplier invoice no.', w: 18 }, { h: 'Purchase head', w: 20 }, { h: 'Sub-head', w: 18 }, { h: 'Items', w: 36 }, { h: 'HSN', w: 12 }, { h: 'Qty', w: 9 }, { h: 'Taxable value', w: 15, n: 1 }, { h: 'GST rate', w: 10 }, { h: 'GST amount', w: 13, n: 1 }, { h: 'Other charges', w: 13, n: 1 }, { h: 'Discount', w: 12, n: 1 }, { h: 'Total', w: 15, n: 1 }, { h: 'Paid', w: 15, n: 1 }, { h: 'Balance', w: 15, n: 1 }, { h: 'Payment', w: 11 }, { h: 'Recorded by', w: 20 }]);
+  reg.rows.forEach((r) => w.addRow([dmy(r.date), r.voucher, { admin: 'Admin', seller: 'Seller', dung: 'Dung' }[r.type], r.party, r.phone, r.invoiceNo, r.head, r.subHead, r.items, r.hsn, r.qty, r.taxable, r.gstRate, r.gst, r.other, r.discount, r.total, r.paid, r.balance, r.status, r.by]));
+  const wt = w.addRow(['Total', '', '', '', '', '', '', '', '', '', '', t.taxable, '', t.gst, t.other, t.discount, t.total, t.paid, t.balance, '', '']);
+  finish(w, wh.number, 21, wt);
 
   // 3. Item details
   const d = wb.addWorksheet('Item Details'); title(d, 'Item-wise Details', 13);
-  const dh = header(d, [{ h: 'Date', w: 12 }, { h: 'Voucher no.', w: 18 }, { h: 'Type', w: 16 }, { h: 'Supplier / party', w: 28 }, { h: 'Item', w: 34 }, { h: 'SKU', w: 16 }, { h: 'HSN', w: 10 }, { h: 'Unit', w: 8 }, { h: 'Qty', w: 9 }, { h: 'Rate', w: 13, n: 1 }, { h: 'Taxable value', w: 15, n: 1 }, { h: 'GST %', w: 8 }, { h: 'GST', w: 12, n: 1 }, { h: 'Line total', w: 15, n: 1 }]);
+  const dh = header(d, [{ h: 'Date', w: 12 }, { h: 'Voucher no.', w: 18 }, { h: 'Type', w: 16 }, { h: 'Supplier / party', w: 28 }, { h: 'Item', w: 34 }, { h: 'SKU', w: 16 }, { h: 'HSN', w: 10 }, { h: 'Unit', w: 8 }, { h: 'Qty', w: 9 }, { h: 'Rate', w: 13, n: 1 }, { h: 'Taxable value', w: 15, n: 1 }, { h: 'GST rate %', w: 11 }, { h: 'GST amount', w: 13, n: 1 }, { h: 'Line total', w: 15, n: 1 }]);
   reg.items.forEach((i) => d.addRow([dmy(i.date), i.voucher, i.type, i.party, i.product, i.sku, i.hsn, i.unit, i.qty, i.rate, i.taxable, i.gstPct, i.gst, i.total]));
   finish(d, dh.number, 14);
 
@@ -147,15 +147,15 @@ const toPdf = (reg, res) => {
   table('Summary by type', [{ h: 'Particulars', w: 22 }, { h: 'No.', w: 7, r: 1 }, { h: 'Taxable value', w: 14, r: 1 }, { h: 'GST', w: 11, r: 1 }, { h: 'Total', w: 14, r: 1 }, { h: 'Paid', w: 14, r: 1 }, { h: 'Balance due', w: 14, r: 1 }],
     reg.byType.map((x) => [x.key, x.count, money(x.taxable), money(x.gst), money(x.total), money(x.paid), money(x.balance)]),
     ['Grand total', t.count, money(t.taxable), money(t.gst), money(t.total), money(t.paid), money(t.balance)]);
-  if (reg.gstSummary.length) table('GST summary (admin purchases)', [{ h: 'GST rate', w: 12 }, { h: 'Taxable value', w: 20, r: 1 }, { h: 'GST amount', w: 20, r: 1 }, { h: 'Invoice value', w: 20, r: 1 }], reg.gstSummary.map((x) => [`${x.rate}%`, money(x.taxable), money(x.gst), money(x.taxable + x.gst)]), ['Total', money(reg.gstSummary.reduce((a, x) => a + x.taxable, 0)), money(reg.gstSummary.reduce((a, x) => a + x.gst, 0)), money(reg.gstSummary.reduce((a, x) => a + x.taxable + x.gst, 0))]);
+  if (reg.gstSummary.length) table('GST summary (purchases with GST recorded)', [{ h: 'GST rate', w: 12 }, { h: 'Taxable value', w: 20, r: 1 }, { h: 'GST amount', w: 20, r: 1 }, { h: 'Invoice value', w: 20, r: 1 }], reg.gstSummary.map((x) => [`${x.rate}%`, money(x.taxable), money(x.gst), money(x.taxable + x.gst)]), ['Total', money(reg.gstSummary.reduce((a, x) => a + x.taxable, 0)), money(reg.gstSummary.reduce((a, x) => a + x.gst, 0)), money(reg.gstSummary.reduce((a, x) => a + x.taxable + x.gst, 0))]);
   table('Month-wise', [{ h: 'Month', w: 22 }, { h: 'No.', w: 7, r: 1 }, { h: 'Total', w: 16, r: 1 }, { h: 'Paid', w: 16, r: 1 }, { h: 'Balance due', w: 16, r: 1 }], reg.byMonth.map((m) => [new Date(`${m.key}-01T00:00:00`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' }), m.count, money(m.total), money(m.paid), money(m.balance)]));
   table('Purchase head-wise', [{ h: 'Purchase head', w: 30 }, { h: 'No.', w: 7, r: 1 }, { h: 'Total', w: 16, r: 1 }, { h: 'Paid', w: 16, r: 1 }, { h: 'Balance due', w: 16, r: 1 }], reg.byHead.map((m) => [m.key, m.count, money(m.total), money(m.paid), money(m.balance)]));
   table('Supplier-wise', [{ h: 'Supplier / party', w: 32 }, { h: 'No.', w: 7, r: 1 }, { h: 'Total', w: 16, r: 1 }, { h: 'Paid', w: 16, r: 1 }, { h: 'Balance due', w: 16, r: 1 }], reg.bySupplier.map((m) => [m.key, m.count, money(m.total), money(m.paid), money(m.balance)]));
 
   doc.addPage();
-  table('Purchase register (all entries)', [{ h: 'Date', w: 9 }, { h: 'Voucher', w: 13 }, { h: 'Supplier / party', w: 18 }, { h: 'Invoice no.', w: 10 }, { h: 'Head', w: 12 }, { h: 'Items', w: 22 }, { h: 'Taxable', w: 10, r: 1 }, { h: 'GST', w: 8, r: 1 }, { h: 'Total', w: 10, r: 1 }, { h: 'Paid', w: 10, r: 1 }, { h: 'Balance', w: 10, r: 1 }, { h: 'Status', w: 8 }],
-    reg.rows.map((r) => [dmy(r.date), r.voucher, r.party, r.invoiceNo, r.head, r.items, money(r.taxable), money(r.gst), money(r.total), money(r.paid), money(r.balance), r.status]),
-    ['Total', '', '', '', '', '', money(t.taxable), money(t.gst), money(t.total), money(t.paid), money(t.balance), '']);
+  table('Purchase register (all entries)', [{ h: 'Date', w: 9 }, { h: 'Voucher', w: 13 }, { h: 'Supplier / party', w: 18 }, { h: 'Invoice no.', w: 10 }, { h: 'Head', w: 12 }, { h: 'Items', w: 18 }, { h: 'HSN', w: 9 }, { h: 'Taxable', w: 10, r: 1 }, { h: 'GST %', w: 6, r: 1 }, { h: 'GST amt', w: 8, r: 1 }, { h: 'Total', w: 10, r: 1 }, { h: 'Paid', w: 10, r: 1 }, { h: 'Balance', w: 10, r: 1 }, { h: 'Status', w: 8 }],
+    reg.rows.map((r) => [dmy(r.date), r.voucher, r.party, r.invoiceNo, r.head, r.items, r.hsn || '-', money(r.taxable), r.gstRate || '-', money(r.gst), money(r.total), money(r.paid), money(r.balance), r.status]),
+    ['Total', '', '', '', '', '', '', money(t.taxable), '', money(t.gst), money(t.total), money(t.paid), money(t.balance), '']);
 
   ensure(80);
   doc.y += 20;

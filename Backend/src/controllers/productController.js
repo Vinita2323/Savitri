@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { HSN_REQUIRED, HSN_RX, cleanHsn, parseGstRate } from '../utils/gstFields.js';
 import { requestedBrand } from '../utils/restrictedAdmin.js';
 import { findBrandByParam } from '../middleware/scopeMiddleware.js';
 import Product from '../models/Product.model.js';
@@ -160,6 +161,10 @@ export const createProduct = async (req, res) => {
       variants
     } = req.body;
 
+    if (!HSN_RX.test(cleanHsn(hsnCode))) return res.status(400).json({ success: false, message: HSN_REQUIRED });
+    const gstRate = parseGstRate(taxRate);
+    if (gstRate === null || gstRate === undefined) return res.status(400).json({ success: false, message: 'Select the GST rate of this product.' });
+
     // Phase 1 shipping details (optional; validated only when sent)
     const shipping = normalizeProductShipping(req.body);
     if (shipping.errors.length) {
@@ -238,8 +243,8 @@ export const createProduct = async (req, res) => {
       description: description || '',
       mrp: Number.isFinite(parsedMrp) ? parsedMrp : 0,
       salePrice: Number.isFinite(parsedSalePrice) ? parsedSalePrice : 0,
-      taxRate: taxRate || '5%',
-      hsnCode: hsnCode || '',
+      taxRate: `${gstRate}%`,
+      hsnCode: cleanHsn(hsnCode),
       stock: parsedStock,
       minStockLimit: minStockLimit ? Number(minStockLimit) : 10,
       sku: sku || (firstActiveVariant?.sku) || `SKU-${Math.floor(1000 + Math.random() * 9000)}`,
@@ -490,7 +495,7 @@ export const getProducts = async (req, res) => {
       : 50;
 
     let dbQuery = Product.find(query)
-      .select(`name category subCategory brand unitValue unitType unit seller sellerId mrp salePrice stock mainImage homeSections status isFeatured isReturnable returnWindow returnPolicy sku createdAt hasVariants variantOptions variants isPublished adminBlocked listingStatus fulfillmentType shippingReady${privileged ? ' purchasePrice barcode weight blockedReason source importId hsnCode shippingEnabled fulfillmentType weightKg length breadth height countryOfOrigin isFragile requiresSpecialHandling shippingReady' : ''}`)
+      .select(`name category subCategory brand unitValue unitType unit seller sellerId mrp salePrice stock mainImage homeSections status isFeatured isReturnable returnWindow returnPolicy sku taxRate hsnCode createdAt hasVariants variantOptions variants isPublished adminBlocked listingStatus fulfillmentType shippingReady${privileged ? ' purchasePrice barcode weight blockedReason source importId shippingEnabled fulfillmentType weightKg length breadth height countryOfOrigin isFragile requiresSpecialHandling shippingReady' : ''}`)
       .sort({ createdAt: -1 })
       .lean();
 

@@ -11,6 +11,7 @@ import BillLinks from '../../../components/BillLinks';
 import PurchaseHeadSelector from '../../../components/PurchaseHeadSelector';
 import { PurchaseReportView } from '../components/seller-purchases/PurchaseReportView';
 import { downloadTablePdf, pdfMoney } from '../utils/tablePdf';
+import { rateText } from '../../../utils/gst';
 import {
   DetailDrawer, Fact, PurchaseSummaryCards, selectClass, tableClass, tableWrap, tdClass, textButtonClass, thClass,
 } from '../components/seller-purchases/purchaseUi';
@@ -149,10 +150,10 @@ export const SuperAdminSellerPurchases = () => {
       downloadTablePdf({
         title: `Seller Purchases - ${brandName}`,
         subtitle: used ? `Filters: ${used}` : 'All purchases',
-        columns: ['Date', 'Purchase ID', 'Seller', 'Head / Sub-Head', 'Product', 'SKU', 'Qty', 'Unit price', 'Total', 'Supplier', 'Status'],
-        rows: all.map((p) => [day(p.purchaseDate), p.purchaseId, p.seller?.name || '', [p.purchaseHeadName, p.purchaseSubHeadName].filter(Boolean).join(' / ') || 'Uncategorized', `${p.productName}${p.variantTitle ? ` (${p.variantTitle})` : ''}`, p.sku || '', `${p.quantity}${p.unit ? ` ${p.unit}` : ''}`, pdfMoney(p.unitPrice), pdfMoney(p.totalAmount), p.supplierName, p.status === 'CANCELLED' ? 'Cancelled' : 'Recorded']),
-        totals: ['Total (recorded)', '', '', '', '', '', String(recorded.reduce((t, p) => t + (p.quantity || 0), 0)), '', pdfMoney(recorded.reduce((t, p) => t + (p.totalAmount || 0), 0)), '', ''],
-        numericColumns: [6, 7, 8],
+        columns: ['Date', 'Purchase ID', 'Seller', 'Head / Sub-Head', 'Product', 'SKU', 'HSN', 'Qty', 'Unit price', 'GST rate', 'GST amt', 'Total', 'Supplier', 'Status'],
+        rows: all.map((p) => [day(p.purchaseDate), p.purchaseId, p.seller?.name || '', [p.purchaseHeadName, p.purchaseSubHeadName].filter(Boolean).join(' / ') || 'Uncategorized', `${p.productName}${p.variantTitle ? ` (${p.variantTitle})` : ''}`, p.sku || '', p.hsnCode || '—', `${p.quantity}${p.unit ? ` ${p.unit}` : ''}`, pdfMoney(p.unitPrice), rateText(p.gstPercent), p.gstPercent == null ? '—' : pdfMoney(p.gstAmount), pdfMoney(p.totalAmount), p.supplierName, p.status === 'CANCELLED' ? 'Cancelled' : 'Recorded']),
+        totals: ['Total (recorded)', '', '', '', '', '', '', String(recorded.reduce((t, p) => t + (p.quantity || 0), 0)), '', '', pdfMoney(recorded.reduce((t, p) => t + (p.gstAmount || 0), 0)), pdfMoney(recorded.reduce((t, p) => t + (p.totalAmount || 0), 0)), '', ''],
+        numericColumns: [7, 8, 9, 10, 11],
         filename: `seller-purchases-${new Date().toISOString().slice(0, 10)}.pdf`,
       });
     } catch (err) {
@@ -265,18 +266,18 @@ export const SuperAdminSellerPurchases = () => {
           <div className="overflow-x-auto">
             <table className={tableClass} style={{ minWidth: 1100 }}>
               <thead>
-                <tr>{['Purchase', 'Date', 'Seller', 'Head / Sub-Head', 'Product', 'Qty', 'Unit Price', 'Total', 'Supplier', 'Invoice', 'Payment', 'Status', 'Actions'].map((h) => <th key={h} className={thClass}>{h}</th>)}</tr>
+                <tr>{['Purchase', 'Date', 'Seller', 'Head / Sub-Head', 'Product', 'HSN', 'Qty', 'Unit Price', 'GST Rate', 'GST Amt', 'Total', 'Supplier', 'Invoice', 'Payment', 'Status', 'Actions'].map((h) => <th key={h} className={thClass}>{h}</th>)}</tr>
               </thead>
               <tbody className="divide-y divide-slate-100" data-testid="sp-rows">
                 {loading ? (
-                  <tr><td colSpan={13} className="px-4 py-14 text-center text-sm font-medium text-slate-600"><span className="inline-flex items-center gap-2"><Loader2 size={16} className="animate-spin" /> Loading purchases...</span></td></tr>
+                  <tr><td colSpan={16} className="px-4 py-14 text-center text-sm font-medium text-slate-600"><span className="inline-flex items-center gap-2"><Loader2 size={16} className="animate-spin" /> Loading purchases...</span></td></tr>
                 ) : error ? (
-                  <tr><td colSpan={13} className="px-4 py-14 text-center">
+                  <tr><td colSpan={16} className="px-4 py-14 text-center">
                     <p className="m-0 inline-flex items-center gap-2 text-sm font-medium text-rose-700"><AlertCircle size={16} /> {error}</p>
                     <div className="mt-3"><button type="button" onClick={() => setReload((n) => n + 1)} className="cursor-pointer rounded-lg border border-rose-200 bg-white px-3 py-1.5 text-sm font-medium text-rose-700">Retry</button></div>
                   </td></tr>
                 ) : data.purchases.length === 0 ? (
-                  <tr><td colSpan={13} className="px-4 py-14 text-center text-sm font-medium text-slate-500">{dirty ? 'No purchases match these filters.' : `No seller purchases recorded yet for ${brandName}. They appear here as soon as a seller records a restock.`}</td></tr>
+                  <tr><td colSpan={16} className="px-4 py-14 text-center text-sm font-medium text-slate-500">{dirty ? 'No purchases match these filters.' : `No seller purchases recorded yet for ${brandName}. They appear here as soon as a seller records a restock.`}</td></tr>
                 ) : (
                   data.purchases.map((p) => (
                     <tr key={p._id} data-testid="sp-row" className="hover:bg-slate-50/70">
@@ -290,8 +291,11 @@ export const SuperAdminSellerPurchases = () => {
                         <div className="font-medium text-slate-900">{p.productName}</div>
                         <div className="text-xs text-slate-400">{[p.variantTitle, p.sku, p.category].filter(Boolean).join(' · ')}</div>
                       </td>
+                      <td className={`${tdClass} font-mono text-xs`}>{p.hsnCode || '—'}</td>
                       <td className={`${tdClass} font-mono`}>{p.quantity}{p.unit ? <span className="ml-1 text-xs text-slate-400">{p.unit}</span> : null}</td>
                       <td className={`${tdClass} font-mono`}>{formatINR(p.unitPrice)}</td>
+                      <td className={`${tdClass} font-mono`}>{rateText(p.gstPercent)}</td>
+                      <td className={`${tdClass} font-mono`}>{p.gstPercent == null ? '—' : formatINR(p.gstAmount)}</td>
                       <td className={`${tdClass} font-mono font-medium`}>{formatINR(p.totalAmount)}</td>
                       <td className={tdClass}>{p.supplierName}</td>
                       <td className={tdClass}><BillLinks files={billsOf(p)} linkTestId="sp-invoice-link" /></td>
@@ -341,6 +345,8 @@ export const SuperAdminSellerPurchases = () => {
             <Fact label="Category" value={sel.category || '—'} />
             <Fact label="Quantity" value={`${sel.quantity}${sel.unit ? ` ${sel.unit}` : ''}`} />
             <Fact label="Unit price" value={formatINR(sel.unitPrice)} />
+            <Fact label="GST rate" value={rateText(sel.gstPercent)} />
+            <Fact label="GST amount" value={sel.gstPercent == null ? '—' : formatINR(sel.gstAmount)} />
             <Fact label="Total" value={formatINR(sel.totalAmount)} />
             <Fact label="Supplier" value={sel.supplierName} />
             <Fact label="Supplier phone" value={sel.supplierPhone || '—'} />

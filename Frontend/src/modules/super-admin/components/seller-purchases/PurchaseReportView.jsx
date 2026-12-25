@@ -179,10 +179,10 @@ export const PurchaseReportView = ({ brandId, facets, reloadKey, onLive }) => {
   ] : [];
 
   const exportCsv = () => {
-    const head = ['Period', 'From', 'To', 'Purchases', 'Units', 'Sellers', 'Suppliers', 'Total (INR)'];
+    const head = ['Period', 'From', 'To', 'Purchases', 'Units', 'Sellers', 'Suppliers', 'GST Amount (INR)', 'Total (INR)'];
     const lines = [head.join(',')];
-    rows.forEach((b) => lines.push([`"${periodLabel(b, period)}${b.current ? ' (in progress)' : ''}"`, b.start, b.end, b.purchases, b.units, b.sellers, b.suppliers, b.totalSpend].join(',')));
-    lines.push(['"Total"', data.from, data.to, data.totals.purchases, data.totals.units, data.totals.sellers, data.totals.suppliers, data.totals.totalSpend].join(','));
+    rows.forEach((b) => lines.push([`"${periodLabel(b, period)}${b.current ? ' (in progress)' : ''}"`, b.start, b.end, b.purchases, b.units, b.sellers, b.suppliers, b.gstAmount, b.totalSpend].join(',')));
+    lines.push(['"Total"', data.from, data.to, data.totals.purchases, data.totals.units, data.totals.sellers, data.totals.suppliers, data.totals.gstAmount, data.totals.totalSpend].join(','));
     const url = URL.createObjectURL(new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' }));
     const a = document.createElement('a');
     a.href = url; a.download = `seller-purchases-${period}ly-report-${new Date().toISOString().slice(0, 10)}.csv`;
@@ -194,10 +194,10 @@ export const PurchaseReportView = ({ brandId, facets, reloadKey, onLive }) => {
     downloadTablePdf({
       title: `Seller Purchases - ${period === 'week' ? 'Weekly' : 'Monthly'} Report`,
       subtitle: `${dmy(data.from)} to ${dmy(data.to)}. Cancelled purchases are not counted.`,
-      columns: [period === 'week' ? 'Week' : 'Month', 'Purchases', 'Units', 'Sellers', 'Suppliers', 'Total value'],
-      rows: rows.map((b) => [`${periodLabel(b, period)}${b.current ? ' (in progress)' : ''}`, String(b.purchases), String(b.units), String(b.sellers), String(b.suppliers), pdfMoney(b.totalSpend)]),
-      totals: ['Total', String(data.totals.purchases), String(data.totals.units), String(data.totals.sellers), String(data.totals.suppliers), pdfMoney(data.totals.totalSpend)],
-      numericColumns: [1, 2, 3, 4, 5],
+      columns: [period === 'week' ? 'Week' : 'Month', 'Purchases', 'Units', 'Sellers', 'Suppliers', 'GST amount', 'Total value'],
+      rows: rows.map((b) => [`${periodLabel(b, period)}${b.current ? ' (in progress)' : ''}`, String(b.purchases), String(b.units), String(b.sellers), String(b.suppliers), pdfMoney(b.gstAmount), pdfMoney(b.totalSpend)]),
+      totals: ['Total', String(data.totals.purchases), String(data.totals.units), String(data.totals.sellers), String(data.totals.suppliers), pdfMoney(data.totals.gstAmount), pdfMoney(data.totals.totalSpend)],
+      numericColumns: [1, 2, 3, 4, 5, 6],
       filename: `seller-purchases-${period}ly-report-${new Date().toISOString().slice(0, 10)}.pdf`,
     });
   };
@@ -260,7 +260,7 @@ export const PurchaseReportView = ({ brandId, facets, reloadKey, onLive }) => {
           <div className={tableWrap}>
             <div className="overflow-x-auto">
               <table className={tableClass} style={{ minWidth: 820 }} data-testid="pr-table">
-                <thead><tr>{[period === 'week' ? 'Week' : 'Month', 'Purchases', 'Units', 'Sellers', 'Suppliers', 'Total value', `vs previous ${unit}`].map((h) => <th key={h} className={thClass}>{h}</th>)}</tr></thead>
+                <thead><tr>{[period === 'week' ? 'Week' : 'Month', 'Purchases', 'Units', 'Sellers', 'Suppliers', 'GST amount', 'Total value', `vs previous ${unit}`].map((h) => <th key={h} className={thClass}>{h}</th>)}</tr></thead>
                 <tbody className="divide-y divide-slate-100">
                   {[...rows].reverse().map((b) => {
                     const prevRow = rows[rows.indexOf(b) - 1];
@@ -271,6 +271,7 @@ export const PurchaseReportView = ({ brandId, facets, reloadKey, onLive }) => {
                         <td className={`${tdClass} font-mono`}>{b.units.toLocaleString('en-IN')}</td>
                         <td className={`${tdClass} font-mono`}>{b.sellers}</td>
                         <td className={`${tdClass} font-mono`}>{b.suppliers}</td>
+                        <td className={`${tdClass} font-mono`}>{inr(b.gstAmount)}</td>
                         <td className={`${tdClass} font-mono font-medium`}>{inr(b.totalSpend)}</td>
                         <td className={tdClass}>{prevRow ? <Change cur={b.totalSpend} prev={prevRow.totalSpend} /> : <span className="text-slate-300">—</span>}</td>
                       </tr>
@@ -284,6 +285,7 @@ export const PurchaseReportView = ({ brandId, facets, reloadKey, onLive }) => {
                     <td className={`${tdClass} font-mono`}>{data.totals.units.toLocaleString('en-IN')}</td>
                     <td className={`${tdClass} font-mono`}>{data.totals.sellers}</td>
                     <td className={`${tdClass} font-mono`}>{data.totals.suppliers}</td>
+                    <td className={`${tdClass} font-mono`}>{inr(data.totals.gstAmount)}</td>
                     <td className={`${tdClass} font-mono`} data-testid="pr-total">{inr(data.totals.totalSpend)}</td>
                     <td className={tdClass} />
                   </tr>

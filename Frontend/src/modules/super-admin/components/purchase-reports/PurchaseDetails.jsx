@@ -4,7 +4,7 @@ import { superAdminService } from '../../../../services/superAdminService';
 import { Notice, Spinner } from '../../../employee/components/ui';
 import { dmy, inr, num } from './shared';
 
-const describe = (l) => [l.sku && `SKU: ${l.sku}`, l.category, l.gst > 0 && `GST ${l.gstPercent}%: ${inr(l.gst)}`].filter(Boolean).join('  ·  ');
+const describe = (l) => [l.sku && `SKU: ${l.sku}`, l.category].filter(Boolean).join('  ·  ');
 
 /** The purchase as an invoice sheet; the PDF and Excel downloads use the same layout. */
 function InvoiceSheet({ p, company, brandName }) {
@@ -56,7 +56,7 @@ function InvoiceSheet({ p, company, brandName }) {
       <table className="w-full border-collapse text-[12.5px] tabular-nums">
         <thead>
           <tr className="bg-[#14399A] text-white">
-            {[['#', 'w-10 text-left'], ['Item & Description', 'text-left'], ['HSN', 'w-20 text-left'], ['Qty', 'w-16 text-right'], ['Rate', 'w-24 text-right'], ['GST %', 'w-16 text-right'], ['Amount', 'w-28 text-right']].map(([label, style]) => (
+            {[['#', 'w-10 text-left'], ['Item & Description', 'text-left'], ['HSN', 'w-20 text-left'], ['Qty', 'w-16 text-right'], ['Rate', 'w-24 text-right'], ['GST %', 'w-16 text-right'], ['GST Amt', 'w-24 text-right'], ['Amount', 'w-28 text-right']].map(([label, style]) => (
               <th key={label} className={`border border-slate-800 px-3 py-2.5 font-medium ${style}`}>{label}</th>
             ))}
           </tr>
@@ -70,11 +70,12 @@ function InvoiceSheet({ p, company, brandName }) {
               <td className={`${cell} text-right`}>{num(l.quantity)}{l.unit && <span className="mt-0.5 block text-[11.5px] text-slate-500">{l.unit}</span>}</td>
               <td className={`${cell} text-right`}>{inr(l.price)}</td>
               <td className={`${cell} text-right`} data-testid="pr-gst">{l.gstPercent == null ? '—' : `${l.gstPercent}%`}</td>
+              <td className={`${cell} text-right`} data-testid="pr-gstamt">{l.gstPercent == null ? '—' : inr(l.gst)}</td>
               <td className={`${cell} text-right`}>{inr(l.amount)}</td>
             </tr>
           ))}
           <tr>
-            <td className="border border-slate-800 px-3 py-2" colSpan={6}>
+            <td className="border border-slate-800 px-3 py-2" colSpan={7}>
               <span className="flex items-center justify-between gap-3"><span className="text-[11.5px] text-slate-500">Products: {num(p.totalItems)} · Total quantity: {num(p.totalQuantity)}</span><strong>Sub Total</strong></span>
             </td>
             <td className="border border-slate-800 px-3 py-2 text-right">{inr(p.subtotal)}</td>

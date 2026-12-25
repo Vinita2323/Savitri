@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { GST_RATES, cleanHsnInput, rateDigits, validHsn } from '../../../utils/gst';
 import { useAdmin } from '../context/useAdmin';
 import { StatusBadge, Drawer, Modal } from '../components/AdminUIComponents';
 import { categoryService, bannerService, productService, walletService, captainService, fcmService, adminService } from '../../../services/authService';
@@ -11318,8 +11319,8 @@ export const AddProductPage = () => {
     description: editingProductData.description || '',
     mrp: editingProductData.mrp || editingProductData.originalPrice || editingProductData.price || '',
     salePrice: editingProductData.salePrice || editingProductData.price || '',
-    taxRate: editingProductData.taxRate || '5%',
-    hsnCode: editingProductData.hsnCode || '0713',
+    taxRate: rateDigits(editingProductData.taxRate) ? `${rateDigits(editingProductData.taxRate)}%` : '',
+    hsnCode: editingProductData.hsnCode || '',
     stock: editingProductData.stock !== undefined ? editingProductData.stock : '',
     minStockLimit: editingProductData.minStockLimit || '10',
     sku: editingProductData.sku || editingProductData.id || '',
@@ -11346,8 +11347,8 @@ export const AddProductPage = () => {
     description: '',
     mrp: '',
     salePrice: '',
-    taxRate: '5%',
-    hsnCode: '0713',
+    taxRate: '',
+    hsnCode: '',
     stock: '',
     minStockLimit: '10',
     sku: '',
@@ -11543,6 +11544,15 @@ export const AddProductPage = () => {
 
   const handleFormSubmit = async (e, statusToSave = 'Published') => {
     e.preventDefault();
+
+    if (!validHsn(String(formData.hsnCode || '').trim())) {
+      showToast('Enter the HSN code of this product (4 to 8 digits).');
+      return;
+    }
+    if (!rateDigits(formData.taxRate)) {
+      showToast('Select the GST rate of this product.');
+      return;
+    }
 
     if (formData.hasVariants) {
       const validOptions = (formData.variantOptions || []).filter(
@@ -12048,26 +12058,24 @@ export const AddProductPage = () => {
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1.5">GST Tax Rate</label>
+              <label className="block text-sm font-medium text-slate-700 mb-1.5">GST Tax Rate *</label>
               <select 
                 value={formData.taxRate}
                 onChange={(e) => handleInputChange('taxRate', e.target.value)}
                 className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:border-[#F7941D]"
               >
-                <option value="0%">0% (Exempt)</option>
-                <option value="5%">5% GST</option>
-                <option value="12%">12% GST</option>
-                <option value="18%">18% GST</option>
+                <option value="">Select GST rate…</option>
+                {GST_RATES.map((r) => <option key={r} value={`${r}%`}>{r === '0' ? '0% (Exempt)' : `${r}% GST`}</option>)}
               </select>
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1.5">HSN Code</label>
+              <label className="block text-sm font-medium text-slate-700 mb-1.5">HSN Code *</label>
               <input 
                 type="text" 
                 placeholder="e.g. 0713"
                 value={formData.hsnCode}
-                onChange={(e) => handleInputChange('hsnCode', e.target.value)}
+                onChange={(e) => handleInputChange('hsnCode', cleanHsnInput(e.target.value))}
                 className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:border-[#F7941D]"
               />
             </div>

@@ -8,7 +8,7 @@ import { Labeled, Modal, METHODS, PayChip, fmtMoney, today } from './purchaseUi'
 /** The edit form's starting values for one purchase */
 const editValues = (kind, p) => (kind === 'dung'
   ? { farmerName: p.farmer.name, farmerPhone: p.farmer.phone, village: p.farmer.village, dungType: p.dungType, vehicleNo: p.vehicleNo, notes: p.notes, purchaseDate: p.purchaseDate, quantity: String(p.quantity), unit: p.unit, rate: String(p.ratePaise / 100), reason: '' }
-  : { ...(kind === 'seller' ? { hsnCode: p.hsnCode || '', unitPrice: p.unitPrice != null ? String(p.unitPrice) : '' } : {}), supplierName: p.supplierName, supplierPhone: p.supplierPhone, supplierEmail: p.supplierEmail, supplierAddress: p.supplierAddress, invoiceNumber: p.invoiceNumber, notes: p.notes, purchaseDate: p.purchaseDate, purchaseHeadId: p.purchaseHeadId, purchaseSubHeadId: p.purchaseSubHeadId, reason: '' });
+  : { ...(kind === 'seller' ? { hsnCode: p.hsnCode || '', gstPercent: p.gstPercent != null ? String(p.gstPercent) : '', unitPrice: p.unitPrice != null ? String(p.unitPrice) : '' } : {}), supplierName: p.supplierName, supplierPhone: p.supplierPhone, supplierEmail: p.supplierEmail, supplierAddress: p.supplierAddress, invoiceNumber: p.invoiceNumber, notes: p.notes, purchaseDate: p.purchaseDate, purchaseHeadId: p.purchaseHeadId, purchaseSubHeadId: p.purchaseSubHeadId, reason: '' });
 
 /**
  * Edit / Pay / Delete for one purchase (dung, admin or seller). Buttons carry data-perm, so an admin only sees what the
@@ -76,6 +76,7 @@ export default function PurchaseManageBar({ kind, id, onChanged, onDeleted, payO
     if (isDung && lockedAmount) { delete body.quantity; delete body.unit; delete body.rate; }
     if (!isDung && !body.purchaseHeadId) { delete body.purchaseHeadId; delete body.purchaseSubHeadId; }
     if (kind === 'seller' && (priceLocked || String(body.unitPrice) === String(p.unitPrice))) delete body.unitPrice;
+    if (kind === 'seller' && (priceLocked || String(body.gstPercent) === String(p.gstPercent ?? ''))) delete body.gstPercent;
     return run(() => purchaseManageService.edit(kind, id, body));
   };
   const livePays = (p.payments || []);
@@ -150,6 +151,7 @@ export default function PurchaseManageBar({ kind, id, onChanged, onDeleted, payO
               {kind === 'admin' && <Labeled label="Supplier address"><input className={inputCls} value={f.supplierAddress} onChange={set('supplierAddress')} /></Labeled>}
               <Labeled label="Invoice no."><input className={inputCls} value={f.invoiceNumber} onChange={set('invoiceNumber')} /></Labeled>
               {kind === 'seller' && <Labeled label="HSN code" hint="4 to 8 digits"><input data-testid="mg-hsn" className={inputCls} inputMode="numeric" maxLength={8} value={f.hsnCode} onChange={(e) => setF((x) => ({ ...x, hsnCode: e.target.value.replace(/\D/g, '').slice(0, 8) }))} /></Labeled>}
+              {kind === 'seller' && <Labeled label="GST rate %" hint={priceLocked ? 'Locked: a payment was recorded' : 'GST is added on the price'}><input data-testid="mg-gst" className={inputCls} inputMode="decimal" disabled={priceLocked} value={f.gstPercent} onChange={set('gstPercent')} /></Labeled>}
               {kind === 'seller' && <Labeled label="Price per unit (₹)" hint={priceLocked ? 'Locked: a payment was recorded' : `Quantity ${p.quantity} stays the same; the total follows the price`}><input data-testid="mg-unitprice" className={inputCls} inputMode="decimal" disabled={priceLocked} value={f.unitPrice} onChange={set('unitPrice')} /></Labeled>}
               <Labeled label="Purchase date"><input type="date" className={inputCls} max={today()} value={f.purchaseDate} onChange={set('purchaseDate')} /></Labeled>
               <div className="sm:col-span-2"><PurchaseHeadSelector mode="form" headId={f.purchaseHeadId} subHeadId={f.purchaseSubHeadId} selectClassName={inputCls} labelClassName="block text-xs font-semibold text-slate-600 mb-1" onChange={({ purchaseHeadId, purchaseSubHeadId }) => setF((x) => ({ ...x, purchaseHeadId, purchaseSubHeadId }))} /></div>

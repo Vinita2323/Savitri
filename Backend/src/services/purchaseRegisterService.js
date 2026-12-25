@@ -3,6 +3,8 @@ import AdminPurchase from '../models/AdminPurchase.model.js';
 import SellerPurchase from '../models/SellerPurchase.model.js';
 import DungPurchase from '../models/DungPurchase.model.js';
 import Seller from '../models/Seller.model.js';
+import Product from '../models/Product.model.js';
+import { hsnLabel, rateLabel } from '../utils/gstFields.js';
 import { istDateString, isValidDateString } from './employeeCore.js';
 import { istStart, istEnd } from '../utils/reportPeriods.js';
 
@@ -41,27 +43,31 @@ export const buildRegister = async ({ scope, sellerIds, query = {} }) => {
   const sellerNames = new Map((await Seller.find({ _id: { $in: [...new Set(sellers.map((s) => String(s.sellerId)))] } }).select('businessName').lean()).map((s) => [String(s._id), s.businessName || '']));
 
   const rows = []; const items = []; const payments = [];
+  // admin lines saved before HSN was recorded fall back to the product's code
+  const productIds = [...new Set(admins.flatMap((p) => p.lines.filter((l) => !l.hsnCode).map((l) => String(l.product))))];
+  const productHsn = new Map((productIds.length ? await Product.find({ _id: { $in: productIds } }).select('hsnCode').lean() : []).map((x) => [String(x._id), x.hsnCode || '']));
+  const hsnOf = (l) => l.hsnCode || productHsn.get(String(l.product)) || '';
   const pushPays = (doc, voucher, type, party) => (doc.payments || []).filter((p) => !p.reversed).forEach((p) => payments.push({ date: p.paidOn || istDateString(p.at), voucher, type: TYPE_LABEL[type], party, method: String(p.method || '').replace(/_/g, ' '), reference: p.reference || '', amount: rs(p.amountPaise), by: p.by?.name || '' }));
 
   for (const p of admins) {
     const total = rs(p.finalPaise); const paid = rs(p.paidPaise);
     const names = p.lines.map((l) => l.productName);
-    rows.push({ type: 'admin', date: istDateString(p.purchaseDate), voucher: p.purchaseId, party: p.supplierName, phone: p.supplierPhone || '', invoiceNo: p.invoiceNumber || '', head: p.purchaseHeadName || 'Uncategorised', subHead: p.purchaseSubHeadName || '', items: names.join(', '), hsn: '', qty: p.totalQuantity || p.lines.reduce((t, l) => t + l.quantity, 0), taxable: rs(p.subtotalPaise), gst: rs(p.gstPaise), other: rs(p.additionalExpensesPaise), discount: rs(p.discountPaise), total, paid, balance: r2(Math.max(0, total - paid)), status: payStatus(total, paid), by: p.adminName || '', notes: p.notes || '' });
-    p.lines.forEach((l) => items.push({ date: istDateString(p.purchaseDate), voucher: p.purchaseId, type: TYPE_LABEL.admin, party: p.supplierName, product: l.productName + (l.variantTitle ? ` (${l.variantTitle})` : ''), sku: l.variantSku || l.sku || '', hsn: '', unit: l.unit || '', qty: l.quantity, rate: rs(l.unitPricePaise), taxable: rs(l.subtotalPaise), gstPct: (l.gstPercentX100 || 0) / 100, gst: rs(l.gstPaise), total: rs((l.subtotalPaise || 0) + (l.gstPaise || 0)) }));
+    rows.push({ type: 'admin', date: istDateString(p.purchaseDate), voucher: p.purchaseId, party: p.supplierName, phone: p.supplierPhone || '', invoiceNo: p.invoiceNumber || '', head: p.purchaseHeadName || 'Uncategorised', subHead: p.purchaseSubHeadName || '', items: names.join(', '), hsn: hsnLabel(p.lines.map(hsnOf)), gstRate: rateLabel(p.lines.map((l) => (l.gstPercentX100 || 0) / 100)), qty: p.totalQuantity || p.lines.reduce((t, l) => t + l.quantity, 0), taxable: rs(p.subtotalPaise), gst: rs(p.gstPaise), other: rs(p.additionalExpensesPaise), discount: rs(p.discountPaise), total, paid, balance: r2(Math.max(0, total - paid)), status: payStatus(total, paid), by: p.adminName || '', notes: p.notes || '' });
+    p.lines.forEach((l) => items.push({ date: istDateString(p.purchaseDate), voucher: p.purchaseId, type: TYPE_LABEL.admin, party: p.supplierName, product: l.productName + (l.variantTitle ? ` (${l.variantTitle})` : ''), sku: l.variantSku || l.sku || '', hsn: hsnOf(l), unit: l.unit || '', qty: l.quantity, rate: rs(l.unitPricePaise), taxable: rs(l.subtotalPaise), gstPct: (l.gstPercentX100 || 0) / 100, gst: rs(l.gstPaise), total: rs((l.subtotalPaise || 0) + (l.gstPaise || 0)) }));
     pushPays(p, p.purchaseId, 'admin', p.supplierName);
   }
   for (const p of sellers) {
     const total = r2(p.totalAmount); const paid = rs(p.paidPaise);
     const buyer = sellerNames.get(String(p.sellerId)) || 'Seller';
-    rows.push({ type: 'seller', date: istDateString(p.purchaseDate), voucher: p.purchaseId, party: p.supplierName || '(not entered)', phone: p.supplierPhone || '', invoiceNo: p.invoiceNumber || '', head: p.purchaseHeadName || 'Uncategorised', subHead: p.purchaseSubHeadName || '', items: p.productName, hsn: p.hsnCode || '', qty: p.quantity, taxable: total, gst: 0, other: 0, discount: 0, total, paid, balance: r2(Math.max(0, total - paid)), status: payStatus(total, paid), by: buyer, notes: p.notes || '' });
-    items.push({ date: istDateString(p.purchaseDate), voucher: p.purchaseId, type: TYPE_LABEL.seller, party: p.supplierName || '', product: p.productName + (p.variantTitle ? ` (${p.variantTitle})` : ''), sku: p.variantSku || p.sku || '', hsn: p.hsnCode || '', unit: p.unit || '', qty: p.quantity, rate: r2(p.unitPrice), taxable: total, gstPct: 0, gst: 0, total });
+    rows.push({ type: 'seller', date: istDateString(p.purchaseDate), voucher: p.purchaseId, party: p.supplierName || '(not entered)', phone: p.supplierPhone || '', invoiceNo: p.invoiceNumber || '', head: p.purchaseHeadName || 'Uncategorised', subHead: p.purchaseSubHeadName || '', items: p.productName, hsn: p.hsnCode || '', gstRate: rateLabel([p.gstPercent]), qty: p.quantity, taxable: r2(total - (p.gstAmount || 0)), gst: r2(p.gstAmount || 0), other: 0, discount: 0, total, paid, balance: r2(Math.max(0, total - paid)), status: payStatus(total, paid), by: buyer, notes: p.notes || '' });
+    items.push({ date: istDateString(p.purchaseDate), voucher: p.purchaseId, type: TYPE_LABEL.seller, party: p.supplierName || '', product: p.productName + (p.variantTitle ? ` (${p.variantTitle})` : ''), sku: p.variantSku || p.sku || '', hsn: p.hsnCode || '', unit: p.unit || '', qty: p.quantity, rate: r2(p.unitPrice), taxable: r2(total - (p.gstAmount || 0)), gstPct: p.gstPercent ?? null, gst: r2(p.gstAmount || 0), total });
     pushPays(p, p.purchaseId, 'seller', p.supplierName || '');
   }
   for (const p of dungs) {
     const total = rs(p.amountPaise); const paid = rs((p.cashPaidPaise || 0) + (p.biogas?.valuePaise || 0));
     const qty = (p.quantityMilli || 0) / 1000;
-    rows.push({ type: 'dung', date: p.purchaseDate, voucher: p.code, party: p.farmer?.name || '', phone: p.farmer?.phone || '', invoiceNo: '', head: 'Dung', subHead: p.dungType || '', items: `${p.dungType} dung${p.quality ? ` (${p.quality})` : ''}`, hsn: '', qty, taxable: total, gst: 0, other: 0, discount: 0, total, paid, balance: rs(p.balancePaise), status: payStatus(total, paid), by: p.employeeName || '', notes: p.notes || '' });
-    items.push({ date: p.purchaseDate, voucher: p.code, type: TYPE_LABEL.dung, party: p.farmer?.name || '', product: `${p.dungType} dung${p.quality ? ` (${p.quality})` : ''}`, sku: '', hsn: '', unit: p.unit || '', qty, rate: rs(p.ratePaise), taxable: total, gstPct: 0, gst: 0, total });
+    rows.push({ type: 'dung', date: p.purchaseDate, voucher: p.code, party: p.farmer?.name || '', phone: p.farmer?.phone || '', invoiceNo: '', head: 'Dung', subHead: p.dungType || '', items: `${p.dungType} dung${p.quality ? ` (${p.quality})` : ''}`, hsn: '', gstRate: '', qty, taxable: total, gst: 0, other: 0, discount: 0, total, paid, balance: rs(p.balancePaise), status: payStatus(total, paid), by: p.employeeName || '', notes: p.notes || '' });
+    items.push({ date: p.purchaseDate, voucher: p.code, type: TYPE_LABEL.dung, party: p.farmer?.name || '', product: `${p.dungType} dung${p.quality ? ` (${p.quality})` : ''}`, sku: '', hsn: '', unit: p.unit || '', qty, rate: rs(p.ratePaise), taxable: total, gstPct: null, gst: 0, total });
     pushPays(p, p.code, 'dung', p.farmer?.name || '');
   }
   rows.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
@@ -71,7 +77,7 @@ export const buildRegister = async ({ scope, sellerIds, query = {} }) => {
   const sumOf = (list) => ({ count: list.length, taxable: r2(list.reduce((t, x) => t + x.taxable, 0)), gst: r2(list.reduce((t, x) => t + x.gst, 0)), other: r2(list.reduce((t, x) => t + x.other, 0)), discount: r2(list.reduce((t, x) => t + x.discount, 0)), total: r2(list.reduce((t, x) => t + x.total, 0)), paid: r2(list.reduce((t, x) => t + x.paid, 0)), balance: r2(list.reduce((t, x) => t + x.balance, 0)) });
   const groupBy = (list, keyFn) => { const m = new Map(); for (const x of list) { const k = keyFn(x); m.set(k, [...(m.get(k) || []), x]); } return [...m.entries()].map(([key, l]) => ({ key, ...sumOf(l) })); };
   const gstMap = new Map();
-  for (const it of items) { if (it.type !== TYPE_LABEL.admin) continue; const k = it.gstPct; const g = gstMap.get(k) || { rate: k, taxable: 0, gst: 0 }; g.taxable = r2(g.taxable + it.taxable); g.gst = r2(g.gst + it.gst); gstMap.set(k, g); }
+  for (const it of items) { if (it.gstPct === null) continue; const k = it.gstPct; const g = gstMap.get(k) || { rate: k, taxable: 0, gst: 0 }; g.taxable = r2(g.taxable + it.taxable); g.gst = r2(g.gst + it.gst); gstMap.set(k, g); }
 
   return {
     meta: { from, to, kind, brandName: scope?.isAll ? 'All brands' : (scope?.brand?.name || scope?.brandId || ''), generatedAt: new Date(), fy: financialYearOf(to).label },

@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import mongoose from 'mongoose';
+import { HSN_REQUIRED, HSN_RX, cleanHsn, fillProductHsn, gstOn, parseGstRate } from '../utils/gstFields.js';
 import { uploadToCloudinary } from '../config/cloudinary.js';
 import Product from '../models/Product.model.js';
 import Seller from '../models/Seller.model.js';
@@ -237,9 +238,14 @@ export const createSellerPurchase = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Product not found in your catalogue.' });
     }
 
-    const hsnInput = String(b.hsnCode ?? '').replace(/\s+/g, '');
-    if (hsnInput && !/^\d{4,8}$/.test(hsnInput)) return res.status(400).json({ success: false, message: 'HSN code must be 4 to 8 digits.' });
-    const hsnCode = hsnInput || String(product.hsnCode || '');
+    const hsnInput = cleanHsn(b.hsnCode);
+    if (hsnInput && !HSN_RX.test(hsnInput)) return res.status(400).json({ success: false, message: 'HSN code must be 4 to 8 digits.' });
+    const hsnCode = hsnInput || cleanHsn(product.hsnCode);
+    if (!HSN_RX.test(hsnCode)) return res.status(400).json({ success: false, message: HSN_REQUIRED });
+    const gstPercent = parseGstRate(b.gstPercent);
+    if (gstPercent === undefined) return res.status(400).json({ success: false, message: 'GST rate must be a number from 0 to 100.' });
+    const taxable = round2(quantity * unitPrice);
+    const gstAmount = gstOn(taxable, gstPercent);
 
     const addToStock = b.addToStock !== false && b.addToStock !== 'false';
     const updateCostPrice = b.updateCostPrice !== false && b.updateCostPrice !== 'false';
@@ -284,7 +290,9 @@ export const createSellerPurchase = async (req, res, next) => {
       unit: String(product.unit || ''),
       quantity,
       unitPrice: round2(unitPrice),
-      totalAmount: round2(quantity * unitPrice),
+      gstPercent,
+      gstAmount,
+      totalAmount: round2(taxable + gstAmount),
       supplierName,
       supplierPhone: String(b.supplierPhone || '').trim().slice(0, 20),
       invoiceNumber: String(b.invoiceNumber || '').trim().slice(0, 60),
@@ -320,7 +328,7 @@ export const createSellerPurchase = async (req, res, next) => {
       await Product.updateOne({ _id: product._id }, { $set: { purchasePrice: round2(unitPrice) } });
     }
     // a product with no HSN code yet keeps the one given here (a code already on the product is never overwritten)
-    if (hsnInput && !product.hsnCode) await Product.updateOne({ _id: product._id, $or: [{ hsnCode: '' }, { hsnCode: null }, { hsnCode: { $exists: false } }] }, { $set: { hsnCode: hsnInput } });
+    if (hsnInput && !product.hsnCode) await fillProductHsn(Product, product._id, hsnInput);
     if (addToStock || updateCostPrice || hsnInput) invalidateProductsCache();
     notifyChanged(product.sellerId);
 
@@ -386,10 +394,13 @@ export const quickAddSellerProduct = async (req, res, next) => {
     const sku = String(b.sku || '').trim().slice(0, 60);
     if (sku && (await Product.exists({ sellerId: req.user.id, sku }))) return res.status(409).json({ success: false, message: 'You already have a product with this SKU.' });
     const unit = String(b.unit || '').trim().slice(0, 20);
-    const hsn = String(b.hsnCode || '').replace(/\s+/g, '');
-    if (hsn && !/^\d{4,8}$/.test(hsn)) return res.status(400).json({ success: false, message: 'HSN code must be 4 to 8 digits.' });
+    const hsn = cleanHsn(b.hsnCode);
+    if (!HSN_RX.test(hsn)) return res.status(400).json({ success: false, message: HSN_REQUIRED });
+    const gstRate = parseGstRate(b.gstRate);
+    if (gstRate === null || gstRate === undefined) return res.status(400).json({ success: false, message: 'Enter the GST rate (0 to 100).' });
     const p = await Product.create({
       hsnCode: hsn,
+      taxRate: `${gstRate}%`,
       name, sku: sku || `SKU-${Date.now().toString().slice(-7)}`, category: String(b.category || 'Groceries').trim().slice(0, 80) || 'Groceries',
       unitType: unit || 'kg', unitValue: '1', unit: unit ? `1 ${unit}` : '1 kg', seller: me.businessName || '', sellerId: req.user.id,
       stock: 0, mrp: 0, salePrice: 0, status: 'Draft', isPublished: false, listingStatus: 'inactive',
@@ -573,6 +584,7 @@ export const getSuperAdminSellerPurchaseReport = async (req, res, next) => {
     const fmt = period === 'week' ? '%G-W%V' : '%Y-%m';
     const stats = {
       totalSpend: { $sum: '$totalAmount' },
+      gstAmount: { $sum: { $ifNull: ['$gstAmount', 0] } },
       purchases: { $sum: 1 },
       units: { $sum: '$quantity' },
     };
@@ -600,6 +612,7 @@ export const getSuperAdminSellerPurchaseReport = async (req, res, next) => {
         end: b.end,
         current: b.start <= today && today <= b.end,
         totalSpend: round2(hit?.totalSpend || 0),
+        gstAmount: round2(hit?.gstAmount || 0),
         purchases: hit?.purchases || 0,
         units: hit?.units || 0,
         sellers: hit?.sellers?.length || 0,
@@ -623,6 +636,7 @@ export const getSuperAdminSellerPurchaseReport = async (req, res, next) => {
       buckets: rows,
       totals: {
         totalSpend: round2(t?.totalSpend || 0),
+        gstAmount: round2(t?.gstAmount || 0),
         purchases: t?.purchases || 0,
         units: t?.units || 0,
         sellers: t?.sellers?.length || 0,
@@ -705,13 +719,13 @@ export const exportSuperAdminSellerPurchases = async (req, res, next) => {
       .sort({ purchaseDate: -1, createdAt: -1 })
       .limit(5000)
       .lean();
-    const head = ['Purchase ID', 'Date', 'Seller', 'Purchase Head', 'Purchase Sub-Head', 'Product', 'SKU', 'HSN Code', 'Variant', 'Category', 'Quantity', 'Unit', 'Unit Price (INR)', 'Total (INR)', 'Supplier', 'Supplier Phone', 'Invoice No', 'Invoice File', 'Status', 'Stock Added', 'Notes'];
+    const head = ['Purchase ID', 'Date', 'Seller', 'Purchase Head', 'Purchase Sub-Head', 'Product', 'SKU', 'HSN Code', 'Variant', 'Category', 'Quantity', 'Unit', 'Unit Price (INR)', 'Taxable Value (INR)', 'GST Rate %', 'GST Amount (INR)', 'Total (INR)', 'Supplier', 'Supplier Phone', 'Invoice No', 'Invoice File', 'Status', 'Stock Added', 'Notes'];
     const lines = [head.map(csvCell).join(',')];
     for (const p of rows) {
       const s = p.sellerId && typeof p.sellerId === 'object' ? p.sellerId : null;
       lines.push([
         p.purchaseId, new Date(p.purchaseDate).toISOString().slice(0, 10), s ? s.businessName || s.ownerName : '', p.purchaseHeadName || '', p.purchaseSubHeadName || '', p.productName, p.sku, p.hsnCode, p.variantTitle,
-        p.category, p.quantity, p.unit, p.unitPrice, p.totalAmount, p.supplierName, p.supplierPhone, p.invoiceNumber, p.invoiceFile?.url ? 'Attached' : 'No', p.status, p.stockUpdated ? 'Yes' : 'No', p.notes,
+        p.category, p.quantity, p.unit, p.unitPrice, round2(p.totalAmount - (p.gstAmount || 0)), p.gstPercent ?? '', p.gstPercent == null ? '' : p.gstAmount, p.totalAmount, p.supplierName, p.supplierPhone, p.invoiceNumber, p.invoiceFile?.url ? 'Attached' : 'No', p.status, p.stockUpdated ? 'Yes' : 'No', p.notes,
       ].map(csvCell).join(','));
     }
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');

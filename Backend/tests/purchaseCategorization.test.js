@@ -6,6 +6,7 @@ import PurchaseHead from '../src/models/PurchaseHead.model.js';
 import PurchaseSubHead from '../src/models/PurchaseSubHead.model.js';
 import AdminPurchase from '../src/models/AdminPurchase.model.js';
 import SellerPurchase from '../src/models/SellerPurchase.model.js';
+import Product from '../src/models/Product.model.js';
 import { validateActiveHeadPair } from '../src/controllers/purchaseHeadController.js';
 import { buildCategorizedReport } from '../src/controllers/purchaseReportController.js';
 
@@ -96,6 +97,7 @@ test('buildCategorizedReport aggregates head, sub-head, and product quantities a
       ],
     }),
   }));
+  t.mock.method(Product, 'find', () => ({ select: () => ({ lean: async () => [{ _id: prod1, hsnCode: '4819' }] }) }));
   t.mock.method(AdminPurchase, 'find', () => ({
     select: () => ({
       lean: async () => [

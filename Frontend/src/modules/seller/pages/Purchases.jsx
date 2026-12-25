@@ -4,6 +4,7 @@ import { AlertCircle, Boxes, Camera, CheckCircle2, ChevronLeft, ChevronRight, Fi
 import { productService, authService } from '../../../services/authService';
 import { sellerPurchaseService } from '../../../services/sellerPurchaseService';
 import SupplierNameInput from '../../../components/SupplierNameInput';
+import { GST_RATES, gstRupees, rateDigits, rateText, validHsn, validRate } from '../../../utils/gst';
 import PurchaseHeadSelector from '../../../components/PurchaseHeadSelector';
 import ProofPhotoThumbs from '../../../components/ProofPhotoThumbs';
 import BillLinks from '../../../components/BillLinks';
@@ -19,7 +20,7 @@ const inr = (v) => new Intl.NumberFormat('en-IN', { style: 'currency', currency:
 const day = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }); };
 const input = 'w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 outline-none focus:border-[#F7941D]';
 const label = 'mb-1 block text-xs font-semibold text-slate-600';
-const EMPTY = { productId: '', variantSku: '', hsnCode: '', purchaseHeadId: '', purchaseSubHeadId: '', quantity: '', unitPrice: '', supplierName: '', supplierPhone: '', invoiceNumber: '', purchaseDate: todayStr(), notes: '', addToStock: true, updateCostPrice: true };
+const EMPTY = { productId: '', variantSku: '', hsnCode: '', gstPercent: '', purchaseHeadId: '', purchaseSubHeadId: '', quantity: '', unitPrice: '', supplierName: '', supplierPhone: '', invoiceNumber: '', purchaseDate: todayStr(), notes: '', addToStock: true, updateCostPrice: true };
 
 const Purchases = () => {
   // products for the picker
@@ -153,7 +154,7 @@ const Purchases = () => {
 
   const choose = (p) => {
     setFormError('');
-    setForm((f) => ({ ...f, productId: String(p._id || p.id), variantSku: '', hsnCode: p.hsnCode || '', unitPrice: f.unitPrice || (Number(p.purchasePrice) > 0 ? String(p.purchasePrice) : '') }));
+    setForm((f) => ({ ...f, productId: String(p._id || p.id), variantSku: '', hsnCode: p.hsnCode || '', gstPercent: rateDigits(p.taxRate), unitPrice: f.unitPrice || (Number(p.purchasePrice) > 0 ? String(p.purchasePrice) : '') }));
     setPickerText(p.name);
     setPickerOpen(false);
   };
@@ -162,9 +163,11 @@ const Purchases = () => {
   const [quick, setQuick] = useState(null); // { name, sku, unit } while the dialog is open
   const [quickErr, setQuickErr] = useState('');
   const [quickBusy, setQuickBusy] = useState(false);
-  const openQuick = () => { setQuickErr(''); setPickerOpen(false); setQuick({ name: pickerText.trim(), sku: '', unit: '', hsnCode: '' }); };
+  const openQuick = () => { setQuickErr(''); setPickerOpen(false); setQuick({ name: pickerText.trim(), sku: '', unit: '', hsnCode: '', gstRate: '' }); };
   const saveQuick = async (e) => {
     e.preventDefault();
+    if (!validHsn(quick.hsnCode)) return setQuickErr('Enter the HSN code (4 to 8 digits).');
+    if (quick.gstRate === '') return setQuickErr('Select the GST rate.');
     setQuickBusy(true); setQuickErr('');
     try {
       const r = await sellerPurchaseService.quickAddProduct(quick);
@@ -244,6 +247,8 @@ const Purchases = () => {
     return refs;
   };
 
+  const gstBase = Number.isFinite(qty * price) ? Math.round(qty * price * 100) / 100 : 0;
+
   const submit = async (e) => {
     e.preventDefault();
     setFormError(''); setNotice('');
@@ -253,6 +258,8 @@ const Purchases = () => {
     if (!form.purchaseSubHeadId) return setFormError('Select a Purchase Sub-Head (subcategory).');
     if (!Number.isInteger(qty) || qty < 1) return setFormError('Quantity must be a whole number of at least 1.');
     if (!Number.isFinite(price) || price < 0) return setFormError('Enter the purchase price per unit.');
+    if (!validHsn(form.hsnCode)) return setFormError('Enter the HSN code (4 to 8 digits).');
+    if (!validRate(form.gstPercent)) return setFormError('Enter the GST rate (0 if there is no GST).');
     if (!form.supplierName.trim()) return setFormError('Supplier name is required.');
     setSaving(true);
     try {
@@ -367,7 +374,8 @@ const Purchases = () => {
             <div className="grid grid-cols-2 gap-3">
               <div><label className={label}>SKU / code</label><input className={input} value={quick.sku} onChange={(e) => setQuick({ ...quick, sku: e.target.value })} placeholder="Optional" /></div>
               <div><label className={label}>Unit</label><input className={input} value={quick.unit} onChange={(e) => setQuick({ ...quick, unit: e.target.value })} placeholder="kg, pcs, litre" /></div>
-              <div className="col-span-2"><label className={label}>HSN code</label><input data-testid="pur-quick-hsn" inputMode="numeric" className={input} value={quick.hsnCode} onChange={(e) => setQuick({ ...quick, hsnCode: e.target.value.replace(/\D/g, '').slice(0, 8) })} placeholder="Optional, 4 to 8 digits" /></div>
+              <div className="col-span-2"><label className={label}>HSN code *</label><input data-testid="pur-quick-hsn" inputMode="numeric" className={input} value={quick.hsnCode} onChange={(e) => setQuick({ ...quick, hsnCode: e.target.value.replace(/\D/g, '').slice(0, 8) })} placeholder="4 to 8 digits" /></div>
+              <div className="col-span-2"><label className={label}>GST rate *</label><select data-testid="pur-quick-gst" className={input} value={quick.gstRate} onChange={(e) => setQuick({ ...quick, gstRate: e.target.value })}><option value="">Select…</option>{GST_RATES.map((r) => <option key={r} value={r}>{r}%</option>)}</select></div>
             </div>
             <p className="m-0 text-xs text-slate-500">It is saved as a draft with stock 0 and is not shown to customers. After this purchase adds stock, set its price and photos on the Products page to start selling it.</p>
             {quickErr && <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-medium text-rose-700">{quickErr}</div>}
@@ -388,7 +396,7 @@ const Purchases = () => {
             <input
               data-testid="pur-product"
               value={pickerText}
-              onChange={(e) => { setPickerText(e.target.value); setPickerOpen(true); setForm((f) => ({ ...f, productId: '', variantSku: '', hsnCode: '' })); }}
+              onChange={(e) => { setPickerText(e.target.value); setPickerOpen(true); setForm((f) => ({ ...f, productId: '', variantSku: '', hsnCode: '', gstPercent: '' })); }}
               onFocus={() => setPickerOpen(true)}
               onBlur={() => setTimeout(() => setPickerOpen(false), 150)}
               placeholder={productsLoading ? 'Loading your products…' : 'Search your products by name or SKU'}
@@ -438,12 +446,21 @@ const Purchases = () => {
             <input data-testid="pur-qty" type="number" min="1" step="1" inputMode="numeric" className={input} value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} placeholder="e.g. 50" />
           </div>
           <div>
-            <label className={label}>Price per unit (₹) *</label>
+            <label className={label}>Price per unit before GST (₹) *</label>
             <input data-testid="pur-price" type="number" min="0" step="0.01" inputMode="decimal" className={input} value={form.unitPrice} onChange={(e) => setForm({ ...form, unitPrice: e.target.value })} placeholder="What you paid" />
           </div>
           <div>
-            <label className={label}>HSN code</label>
-            <input data-testid="pur-hsn" inputMode="numeric" maxLength={8} className={input} value={form.hsnCode} onChange={(e) => setForm({ ...form, hsnCode: e.target.value.replace(/\D/g, '').slice(0, 8) })} placeholder="4 to 8 digits (optional)" />
+            <label className={label}>HSN code *</label>
+            <input data-testid="pur-hsn" inputMode="numeric" maxLength={8} className={input} value={form.hsnCode} onChange={(e) => setForm({ ...form, hsnCode: e.target.value.replace(/\D/g, '').slice(0, 8) })} placeholder="4 to 8 digits" />
+          </div>
+          <div>
+            <label className={label}>GST rate % *</label>
+            <input data-testid="pur-gst" inputMode="decimal" className={input} value={form.gstPercent} onChange={(e) => setForm({ ...form, gstPercent: e.target.value.replace(/[^\d.]/g, '').slice(0, 5) })} placeholder="0 if no GST" />
+          </div>
+          <div>
+            <label className={label}>GST amount (₹)</label>
+            <input data-testid="pur-gstamt" readOnly tabIndex={-1} className={`${input} !bg-slate-50`} value={inr(gstRupees(gstBase, validRate(form.gstPercent) ? form.gstPercent : 0))} />
+            <p className="m-0 mt-1 text-xs text-slate-500">Total with GST: <b data-testid="pur-gst-total">{inr(gstBase + gstRupees(gstBase, validRate(form.gstPercent) ? form.gstPercent : 0))}</b></p>
           </div>
           <div>
             <label className={label}>Supplier *</label>
@@ -544,20 +561,23 @@ const Purchases = () => {
           </div>
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[1140px] border-collapse text-left text-sm">
-            <thead><tr className="bg-slate-50 text-xs uppercase tracking-wider text-slate-500">{['Purchase', 'Date', 'Head / Sub-Head', 'Product', 'Qty', 'Unit price', 'Total', 'Supplier', 'Invoice', 'Proof', 'Status', ''].map((h) => <th key={h} className="border-b border-slate-100 px-3 py-3 font-medium">{h}</th>)}</tr></thead>
+          <table className="w-full min-w-[1360px] border-collapse text-left text-sm">
+            <thead><tr className="bg-slate-50 text-xs uppercase tracking-wider text-slate-500">{['Purchase', 'Date', 'Head / Sub-Head', 'Product', 'HSN', 'Qty', 'Unit price', 'GST rate', 'GST amt', 'Total', 'Supplier', 'Invoice', 'Proof', 'Status', ''].map((h) => <th key={h} className="border-b border-slate-100 px-3 py-3 font-medium">{h}</th>)}</tr></thead>
             <tbody className="divide-y divide-slate-100" data-testid="pur-rows">
-              {listLoading ? <tr><td colSpan={12} className="px-4 py-12 text-center text-slate-500"><span className="inline-flex items-center gap-2"><Loader2 size={15} className="animate-spin" /> Loading…</span></td></tr>
-                : listError ? <tr><td colSpan={12} className="px-4 py-12 text-center text-rose-700">{listError}</td></tr>
-                : list.purchases.length === 0 ? <tr><td colSpan={12} className="px-4 py-12 text-center text-slate-500">No purchases yet. Record your first restock above.</td></tr>
+              {listLoading ? <tr><td colSpan={15} className="px-4 py-12 text-center text-slate-500"><span className="inline-flex items-center gap-2"><Loader2 size={15} className="animate-spin" /> Loading…</span></td></tr>
+                : listError ? <tr><td colSpan={15} className="px-4 py-12 text-center text-rose-700">{listError}</td></tr>
+                : list.purchases.length === 0 ? <tr><td colSpan={15} className="px-4 py-12 text-center text-slate-500">No purchases yet. Record your first restock above.</td></tr>
                 : list.purchases.map((p) => (
                   <tr key={p._id} data-testid="pur-row" className="hover:bg-slate-50/70">
                     <td className="px-3 py-3 font-mono text-xs text-slate-600">{p.purchaseId}{p.invoiceNumber ? <div className="text-slate-400">{p.invoiceNumber}</div> : null}</td>
                     <td className="whitespace-nowrap px-3 py-3 text-xs">{day(p.purchaseDate)}</td>
                     <td className="px-3 py-3 text-xs">{p.purchaseHeadName ? <><div className="font-semibold text-slate-800">{p.purchaseHeadName}</div><div className="text-slate-400">{p.purchaseSubHeadName}</div></> : <span className="text-slate-400">Uncategorized</span>}</td>
-                    <td className="px-3 py-3"><div className="font-medium text-slate-900">{p.productName}</div><div className="text-xs text-slate-400">{[p.variantTitle, p.sku, p.hsnCode ? `HSN ${p.hsnCode}` : ''].filter(Boolean).join(' · ')}{p.stockUpdated ? ` · stock ${p.previousStock}→${p.newStock}` : ' · record only'}</div></td>
+                    <td className="px-3 py-3"><div className="font-medium text-slate-900">{p.productName}</div><div className="text-xs text-slate-400">{[p.variantTitle, p.sku].filter(Boolean).join(' · ')}{p.stockUpdated ? ` · stock ${p.previousStock}→${p.newStock}` : ' · record only'}</div></td>
+                    <td className="px-3 py-3 font-mono text-xs">{p.hsnCode || '—'}</td>
                     <td className="px-3 py-3 font-mono">{p.quantity}</td>
                     <td className="px-3 py-3 font-mono">{inr(p.unitPrice)}</td>
+                    <td className="px-3 py-3 font-mono">{rateText(p.gstPercent)}</td>
+                    <td className="px-3 py-3 font-mono">{p.gstPercent == null ? '—' : inr(p.gstAmount)}</td>
                     <td className="px-3 py-3 font-mono font-semibold">{inr(p.totalAmount)}</td>
                     <td className="px-3 py-3">{p.supplierName}</td>
                     <td className="px-3 py-3">

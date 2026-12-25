@@ -255,7 +255,7 @@ export const acceptTransfer = async (req, res) => {
       const newStock = stockOf(added, t.variantSku);
       await SellerPurchase.create({
         purchaseId: t.transferId, sellerId: t.sellerId, product: target._id, productName: target.name, sku: t.variantSku || target.sku || '',
-        variantSku: t.variantSku, variantTitle: t.variantTitle, category: target.category || '', unit: target.unit || '',
+        variantSku: t.variantSku, variantTitle: t.variantTitle, category: target.category || '', unit: target.unit || '', hsnCode: target.hsnCode || admin.hsnCode || '',
         quantity: t.quantity, unitPrice: t.unitPrice, totalAmount: round2(t.quantity * t.unitPrice),
         supplierName: `${t.adminName} (Admin)`.slice(0, 120), notes: 'Stock given by your admin', purchaseDate: new Date(),
         stockUpdated: true, previousStock: newStock - t.quantity, newStock, status: 'RECORDED',

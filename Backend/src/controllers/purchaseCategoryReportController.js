@@ -89,13 +89,14 @@ const COLUMNS = [
   { h: 'Purchaser GSTIN', w: 19, v: (t) => t.purchaserGstin },
   { h: 'Product Name', w: 32, v: (t, l) => l.productName },
   { h: 'SKU', w: 16, v: (t, l) => l.sku },
+  { h: 'HSN Code', w: 11, v: (t, l) => l.hsnCode },
   { h: 'Category', w: 18, v: (t, l) => l.category },
   { h: 'Quantity', w: 10, v: (t, l) => l.quantity },
   { h: 'Unit', w: 9, v: (t, l) => l.unit },
   { h: 'Purchase Price', w: 15, n: true, v: (t, l) => l.price },
   { h: 'Total Product Amount', w: 18, n: true, v: (t, l) => l.amount },
-  { h: 'GST %', w: 8, v: (t, l) => l.gstPercent ?? '' },
-  { h: 'GST / Tax', w: 12, n: true, v: (t, l) => l.gst },
+  { h: 'GST Rate %', w: 11, v: (t, l) => l.gstPercent ?? '' },
+  { h: 'GST Amount', w: 12, n: true, v: (t, l) => l.gst },
   { h: 'Other Charges', w: 13, n: true, once: true, v: (t) => t.otherCharges },
   { h: 'Discount', w: 12, n: true, once: true, v: (t) => t.discount },
   { h: 'Grand Total', w: 15, n: true, once: true, v: (t) => t.grandTotal },
@@ -157,7 +158,7 @@ export const toExcel = (list, title, subtitle) => {
     total[0] = `${t.purchaseId} total`;
     total[col('Quantity')] = t.totalQuantity;
     total[col('Total Product Amount')] = t.subtotal;
-    total[col('GST / Tax')] = t.tax;
+    total[col('GST Amount')] = t.tax;
     total[col('Other Charges')] = t.otherCharges;
     total[col('Discount')] = t.discount;
     total[col('Grand Total')] = t.grandTotal;
@@ -166,7 +167,7 @@ export const toExcel = (list, title, subtitle) => {
   const grand = COLUMNS.map(() => '');
   grand[0] = 'GRAND TOTAL';
   grand[col('Total Product Amount')] = sumOf('subtotal');
-  grand[col('GST / Tax')] = s.totalTax;
+  grand[col('GST Amount')] = s.totalTax;
   grand[col('Other Charges')] = sumOf('otherCharges');
   grand[col('Discount')] = sumOf('discount');
   grand[col('Grand Total')] = s.totalAmount;
@@ -181,8 +182,8 @@ export const toPdf = (list, title, subtitle, out) => {
   const left = 30;
   const W = doc.page.width - 60;
   const bottom = () => doc.page.height - 40;
-  const widths = [26, 13, 13, 7, 8, 11, 7, 10, 12].map((w, _, a) => (w * W) / a.reduce((x, y) => x + y, 0));
-  const right = [3, 5, 6, 7, 8];
+  const widths = [23, 12, 11, 9, 7, 7, 11, 8, 10, 12].map((w, _, a) => (w * W) / a.reduce((x, y) => x + y, 0));
+  const right = [4, 6, 7, 8, 9];
   const text = (str, x, y, w, opts = {}) => doc.text(String(str ?? ''), x, y, { width: w, ...opts });
   const row = (cells, { bold = false, fill, color = '#1F2937' } = {}) => {
     doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(8);
@@ -218,8 +219,8 @@ export const toPdf = (list, title, subtitle, out) => {
     let ly = y + 20;
     info.forEach((l) => { doc.text(l, left + 8, ly, { width: W - 16 }); ly = doc.y; });
     doc.y = y + infoH + 24;
-    row(['Product', 'SKU', 'Category', 'Qty', 'Unit', 'Price', 'GST %', 'GST', 'Amount'], { bold: true, fill: '#047857', color: '#FFFFFF' });
-    t.lines.forEach((l) => row([l.productName, l.sku || '-', l.category || '-', l.quantity, l.unit || '-', money(l.price), l.gstPercent || '-', money(l.gst), money(l.amount)]));
+    row(['Product', 'SKU', 'Category', 'HSN', 'Qty', 'Unit', 'Price', 'GST Rate', 'GST Amt', 'Amount'], { bold: true, fill: '#047857', color: '#FFFFFF' });
+    t.lines.forEach((l) => row([l.productName, l.sku || '-', l.category || '-', l.hsnCode || '-', l.quantity, l.unit || '-', money(l.price), l.gstPercent == null ? '-' : `${l.gstPercent}%`, l.gstPercent == null ? '-' : money(l.gst), money(l.amount)]));
     const extra = [`Subtotal ${money(t.subtotal)}`, `GST ${money(t.tax)}`, t.otherCharges ? `Other charges ${money(t.otherCharges)}` : '', t.discount ? `Discount ${money(t.discount)}` : '', `Paid ${money(t.paid)}`, `Balance ${money(t.balance)}`].filter(Boolean).join('   |   ');
     if (doc.y + 34 > bottom()) doc.addPage();
     doc.fillColor('#6B7280').font('Helvetica').fontSize(8).text(extra, left, doc.y + 4, { width: W, align: 'right' });

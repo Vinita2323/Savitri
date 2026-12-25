@@ -8,6 +8,8 @@ import { CATEGORIES, DateFilter, dmy, inr, num, useDateFilter } from './shared';
 
 const PAGE_SIZE = 20;
 const FORMATS = [['xlsx', 'Excel', FileSpreadsheet], ['pdf', 'PDF', FileText], ['csv', 'CSV', FileDown]];
+import { hsnOf, ratesOf } from '../../../../utils/gst';
+
 const items = (n) => `${n} ${n === 1 ? 'Product' : 'Products'}`;
 
 export default function CategoryReport({ category, brandId }) {
@@ -102,7 +104,7 @@ export default function CategoryReport({ category, brandId }) {
                 <table className="w-full text-[13px]">
                   <thead>
                     <tr className="border-b border-slate-200 text-left text-[11px] uppercase tracking-wide text-slate-500">
-                      <th className="px-3 py-2">Purchase ID</th><th className="px-3 py-2">Purchased by</th><th className="px-3 py-2">Brand</th><th className="px-3 py-2">Purchase date</th><th className="px-3 py-2">Vendor</th><th className="px-3 py-2 text-right">Total items</th><th className="px-3 py-2 text-right">Total amount</th><th className="px-3 py-2" />
+                      <th className="px-3 py-2">Purchase ID</th><th className="px-3 py-2">Purchased by</th><th className="px-3 py-2">Brand</th><th className="px-3 py-2">Purchase date</th><th className="px-3 py-2">Vendor</th><th className="px-3 py-2 text-right">Total items</th><th className="px-3 py-2">HSN</th><th className="px-3 py-2 text-right">GST rate</th><th className="px-3 py-2 text-right">GST amount</th><th className="px-3 py-2 text-right">Total amount</th><th className="px-3 py-2" />
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -114,6 +116,9 @@ export default function CategoryReport({ category, brandId }) {
                         <td className="whitespace-nowrap px-3 py-2.5">{dmy(p.date)}</td>
                         <td className="px-3 py-2.5">{p.vendorName || '—'}</td>
                         <td className="whitespace-nowrap px-3 py-2.5 text-right">{items(p.totalItems)}</td>
+                        <td className="px-3 py-2.5 font-mono text-[12px]">{hsnOf(p.lines)}</td>
+                        <td className="whitespace-nowrap px-3 py-2.5 text-right">{ratesOf(p.lines)}</td>
+                        <td className="whitespace-nowrap px-3 py-2.5 text-right font-mono">{ratesOf(p.lines) === '—' ? '—' : inr(p.tax)}</td>
                         <td className="whitespace-nowrap px-3 py-2.5 text-right font-mono font-bold text-emerald-700">{inr(p.grandTotal)}</td>
                         <td className="px-3 py-2.5 text-right"><button type="button" className="inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[12px] font-semibold text-slate-700 hover:bg-slate-50" onClick={(e) => { e.stopPropagation(); setOpenId(p.id); }}><Eye size={13} /> View Details</button></td>
                       </tr>

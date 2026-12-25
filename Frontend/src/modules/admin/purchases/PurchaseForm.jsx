@@ -5,18 +5,22 @@ import SupplierNameInput from '../../../components/SupplierNameInput';
 import PurchaseHeadSelector from '../../../components/PurchaseHeadSelector';
 import { INVOICE_ACCEPT, INVOICE_MAX_FILES, checkInvoiceFile, formatFileSize } from '../../../utils/fileUrl';
 import { Card, Notice, btnGhost, btnPrimary, inputCls } from '../../employee/components/ui';
+import { GST_RATES, cleanHsnInput, rateDigits, validHsn, validRate } from '../../../utils/gst';
 import { Labeled, Modal, fmtMoney, parsePaise, parsePct, parseQtyMilli, mulDivInt, today, METHODS } from './purchaseUi';
 
 const newKey = () => (window.crypto?.randomUUID ? window.crypto.randomUUID() : `k${Date.now()}${Math.random().toString(36).slice(2)}`);
-const blankLine = () => ({ uid: Math.random().toString(36).slice(2), productId: '', variantSku: '', quantity: '', unitPrice: '', gst: '' });
+const blankLine = () => ({ uid: Math.random().toString(36).slice(2), productId: '', variantSku: '', quantity: '', unitPrice: '', hsn: '', gst: '' });
 
 /** Add a product that belongs to this admin's own store (no seller). Unpublished until finished in the product page. */
 const QuickAdd = ({ onClose, onAdded }) => {
-  const [f, setF] = useState({ name: '', sku: '', unit: '' });
+  const [f, setF] = useState({ name: '', sku: '', unit: '', hsnCode: '', gstRate: '' });
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const save = async (e) => {
-    e.preventDefault(); setBusy(true); setErr('');
+    e.preventDefault();
+    if (!validHsn(f.hsnCode)) { setErr('Enter the HSN code (4 to 8 digits).'); return; }
+    if (f.gstRate === '') { setErr('Select the GST rate.'); return; }
+    setBusy(true); setErr('');
     try { const r = await adminPurchaseService.quickAddProduct(f); onAdded(r.product); } catch (x) { setErr(x.message); setBusy(false); }
   };
   return (
@@ -26,6 +30,10 @@ const QuickAdd = ({ onClose, onAdded }) => {
         <div className="grid grid-cols-2 gap-3">
           <Labeled label="SKU / product code"><input data-testid="qa-sku" className={inputCls} value={f.sku} onChange={(e) => setF({ ...f, sku: e.target.value })} /></Labeled>
           <Labeled label="Unit (kg, pcs...)"><input data-testid="qa-unit" className={inputCls} value={f.unit} onChange={(e) => setF({ ...f, unit: e.target.value })} /></Labeled>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <Labeled label="HSN code *"><input data-testid="qa-hsn" inputMode="numeric" placeholder="4 to 8 digits" className={inputCls} value={f.hsnCode} onChange={(e) => setF({ ...f, hsnCode: cleanHsnInput(e.target.value) })} /></Labeled>
+          <Labeled label="GST rate *"><select data-testid="qa-gst" className={inputCls} value={f.gstRate} onChange={(e) => setF({ ...f, gstRate: e.target.value })}><option value="">Select…</option>{GST_RATES.map((r) => <option key={r} value={r}>{r}%</option>)}</select></Labeled>
         </div>
         <p className="m-0 text-[11px] text-slate-400">It is saved unpublished with stock 0, so stock can be tracked. Finish its selling details in the product page when you are ready to sell it.</p>
         {err && <Notice type="error">{err}</Notice>}
@@ -73,8 +81,7 @@ export default function PurchaseForm({ onSaved }) {
   const setLine = (uid, patch) => setLines((ls) => ls.map((l) => (l.uid === uid ? { ...l, ...patch } : l)));
   const pickProduct = (uid, id) => {
     const p = byId[id];
-    const pct = p?.taxRate ? String(p.taxRate).replace('%', '') : '';
-    setLine(uid, { productId: id, variantSku: '', gst: /^\d+(\.\d{1,2})?$/.test(pct) ? pct : '' });
+    setLine(uid, { productId: id, variantSku: '', hsn: p?.hsnCode || '', gst: rateDigits(p?.taxRate) });
   };
 
   // live totals, in exact integer paise (the server recomputes everything and is the source of truth)
@@ -147,12 +154,16 @@ export default function PurchaseForm({ onSaved }) {
     setError(''); setDup(null);
     if (!f.purchaseHeadId) { setError('Select a Purchase Head (category).'); return; }
     if (!f.purchaseSubHeadId) { setError('Select a Purchase Sub-Head (subcategory).'); return; }
+    const noHsn = lines.findIndex((l) => !validHsn(l.hsn));
+    if (noHsn >= 0) { setError(`Product ${noHsn + 1}: enter the HSN code (4 to 8 digits).`); return; }
+    const noGst = lines.findIndex((l) => !validRate(l.gst));
+    if (noGst >= 0) { setError(`Product ${noGst + 1}: enter the GST rate (0 if there is no GST).`); return; }
     setBusy(true);
     try {
       const body = {
         ...f, idempotencyKey: keyRef.current, confirmDuplicate: confirmDuplicate || undefined, invoiceFiles: invoices, invoiceFile: invoices[0],
         proofPhotos: photos.map(({ key, name, mime, size }) => ({ key, name, mime, size })),
-        items: lines.map((l) => ({ productId: l.productId, variantSku: l.variantSku || undefined, quantity: Number(l.quantity), unitPrice: l.unitPrice, gstPercent: l.gst })),
+        items: lines.map((l) => ({ productId: l.productId, variantSku: l.variantSku || undefined, quantity: Number(l.quantity), unitPrice: l.unitPrice, hsnCode: l.hsn, gstPercent: l.gst })),
       };
       const r = await adminPurchaseService.create(body);
       keyRef.current = newKey();
@@ -195,10 +206,12 @@ export default function PurchaseForm({ onSaved }) {
                 {p?.hasVariants && p.variants.length > 0 ? (
                   <Labeled label="Variant" className="sm:col-span-2"><select data-testid="pf-variant" className={inputCls} value={l.variantSku} onChange={(e) => setLine(l.uid, { variantSku: e.target.value })}><option value="">Choose…</option>{p.variants.map((v) => <option key={v.sku} value={v.sku}>{v.title} ({v.stock})</option>)}</select></Labeled>
                 ) : <div className="sm:col-span-2 text-xs text-slate-500" data-testid="pf-sku">{p ? <>SKU: <b>{p.sku || '-'}</b><br />Stock now: <b>{p.stock}</b></> : ''}</div>}
-                <Labeled label="Quantity" className="sm:col-span-1"><input data-testid="pf-qty" inputMode="decimal" className={inputCls} value={l.quantity} onChange={(e) => setLine(l.uid, { quantity: e.target.value })} /></Labeled>
+                <Labeled label="HSN code *" className="sm:col-span-2"><input data-testid="pf-hsn" inputMode="numeric" placeholder="4 to 8 digits" className={inputCls} value={l.hsn} onChange={(e) => setLine(l.uid, { hsn: cleanHsnInput(e.target.value) })} /></Labeled>
+                <Labeled label="Quantity" className="sm:col-span-2"><input data-testid="pf-qty" inputMode="decimal" className={inputCls} value={l.quantity} onChange={(e) => setLine(l.uid, { quantity: e.target.value })} /></Labeled>
                 <Labeled label="Price / unit (₹)" className="sm:col-span-2"><input data-testid="pf-price" inputMode="decimal" className={inputCls} value={l.unitPrice} onChange={(e) => setLine(l.uid, { unitPrice: e.target.value })} /></Labeled>
-                <Labeled label="GST %" className="sm:col-span-1"><input data-testid="pf-gst" inputMode="decimal" className={inputCls} value={l.gst} onChange={(e) => setLine(l.uid, { gst: e.target.value })} /></Labeled>
-                <div className="sm:col-span-2 flex items-center justify-between gap-2"><span className="text-sm font-bold text-slate-800" data-testid="pf-linetotal">{fmtMoney(calc.rows[i].sub + calc.rows[i].gst)}</span>{lines.length > 1 && <button type="button" data-testid="pf-remove" aria-label="Remove product" className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 border-0 bg-transparent cursor-pointer" onClick={() => setLines(lines.filter((x) => x.uid !== l.uid))}><Trash2 size={15} /></button>}</div>
+                <Labeled label="GST rate % *" className="sm:col-span-2"><input data-testid="pf-gst" inputMode="decimal" className={inputCls} value={l.gst} onChange={(e) => setLine(l.uid, { gst: e.target.value })} /></Labeled>
+                <Labeled label="GST amount (₹)" className="sm:col-span-2"><input data-testid="pf-gstamt" readOnly tabIndex={-1} className={`${inputCls} !bg-slate-50`} value={fmtMoney(calc.rows[i].gst)} /></Labeled>
+                <div className="sm:col-span-8 flex items-center justify-end gap-2"><span className="text-xs text-slate-500">Line total with GST</span><span className="text-sm font-bold text-slate-800" data-testid="pf-linetotal">{fmtMoney(calc.rows[i].sub + calc.rows[i].gst)}</span>{lines.length > 1 && <button type="button" data-testid="pf-remove" aria-label="Remove product" className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 border-0 bg-transparent cursor-pointer" onClick={() => setLines(lines.filter((x) => x.uid !== l.uid))}><Trash2 size={15} /></button>}</div>
                 {l.quantity !== '' && parseQtyMilli(l.quantity) === null && <p className="sm:col-span-12 m-0 text-xs font-semibold text-rose-600" data-testid="pf-qty-error">Quantity must be above 0 with at most 3 decimals, like 5.5 or 0.250.</p>}
               </div>
             );
@@ -213,7 +226,7 @@ export default function PurchaseForm({ onSaved }) {
           <Labeled label="Discount (₹, optional)" hint="Taken off the total after GST"><input data-testid="pf-discount" inputMode="decimal" className={inputCls} value={f.discount} onChange={(e) => setF({ ...f, discount: e.target.value })} /></Labeled>
           <div className="rounded-xl bg-slate-50 p-3 text-sm" data-testid="pf-totals">
             <p className="m-0 flex justify-between"><span>Total ({calc.qty} units)</span><b data-testid="pf-subtotal">{fmtMoney(calc.subtotal)}</b></p>
-            <p className="m-0 flex justify-between"><span>GST</span><b data-testid="pf-gsttotal">{fmtMoney(calc.gst)}</b></p>
+            <p className="m-0 flex justify-between"><span>GST amount</span><b data-testid="pf-gsttotal">{fmtMoney(calc.gst)}</b></p>
             <p className="m-0 flex justify-between text-base mt-1"><span>Final amount</span><b className="text-emerald-700" data-testid="pf-final">{fmtMoney(calc.final)}</b></p>
           </div>
           <Labeled label="Payment status"><select data-testid="pf-paystatus" className={inputCls} value={f.paymentStatus} onChange={(e) => setF({ ...f, paymentStatus: e.target.value })}><option value="PAID">Paid</option><option value="PARTIAL">Partial</option><option value="UNPAID">Unpaid</option></select></Labeled>
@@ -268,7 +281,7 @@ export default function PurchaseForm({ onSaved }) {
       <div className="flex justify-end">
         <button type="button" data-testid="pf-submit" className={btnPrimary} disabled={busy || uploading || !calc.ok} onClick={() => submit(false)}>{busy ? 'Saving…' : `Save purchase and add ${calc.qty} unit${calc.qty === 1 ? '' : 's'} to stock`}</button>
       </div>
-      {quick && <QuickAdd onClose={() => setQuick(false)} onAdded={(p) => { setQuick(false); setProducts((ps) => [p, ...ps]); setLines((ls) => { const first = ls.findIndex((x) => !x.productId); const next = [...ls]; if (first >= 0) next[first] = { ...next[first], productId: p.id }; else next.push({ ...blankLine(), productId: p.id }); return next; }); }} />}
+      {quick && <QuickAdd onClose={() => setQuick(false)} onAdded={(p) => { setQuick(false); setProducts((ps) => [p, ...ps]); setLines((ls) => { const first = ls.findIndex((x) => !x.productId); const next = [...ls]; if (first >= 0) next[first] = { ...next[first], productId: p.id, hsn: p.hsnCode || '', gst: rateDigits(p.taxRate) }; else next.push({ ...blankLine(), productId: p.id, hsn: p.hsnCode || '', gst: rateDigits(p.taxRate) }); return next; }); }} />}
     </div>
   );
 }

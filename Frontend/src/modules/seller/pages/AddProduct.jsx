@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { GST_RATES, cleanHsnInput, rateDigits, validHsn } from '../../../utils/gst';
 import { 
   FileText, Upload, Tag, DollarSign, Boxes, CheckCircle, Package, Plus, ArrowLeft, ShieldCheck, RotateCcw, AlertCircle, Sparkles, Truck, ChevronDown
 } from 'lucide-react';
@@ -47,8 +48,8 @@ const AddProduct = () => {
     description: '',
     mrp: '',
     salePrice: '',
-    taxRate: '5%',
-    hsnCode: '0713',
+    taxRate: '',
+    hsnCode: '',
     stock: '',
     minStockLimit: '10',
     sku: '',
@@ -90,7 +91,7 @@ const AddProduct = () => {
     if (bad(formData.length)) p.push('Length (cm) must be greater than 0');
     if (bad(formData.breadth)) p.push('Breadth (cm) must be greater than 0');
     if (bad(formData.height)) p.push('Height (cm) must be greater than 0');
-    if (formData.hsnCode && !/^\d{4,8}$/.test(String(formData.hsnCode).trim())) p.push('HSN code must be 4 to 8 digits');
+    if (!/^\d{4,8}$/.test(String(formData.hsnCode || '').trim())) p.push('HSN code (4 to 8 digits) is required');
     return p;
   })();
 
@@ -144,8 +145,8 @@ const AddProduct = () => {
             description: prod.description || '',
             mrp: prod.mrp !== undefined ? String(prod.mrp) : '',
             salePrice: prod.salePrice !== undefined ? String(prod.salePrice) : (prod.price !== undefined ? String(prod.price) : ''),
-            taxRate: prod.taxRate || '5%',
-            hsnCode: prod.hsnCode || '0713',
+            taxRate: rateDigits(prod.taxRate) ? `${rateDigits(prod.taxRate)}%` : '',
+            hsnCode: prod.hsnCode || '',
             stock: prod.stock !== undefined ? String(prod.stock) : '',
             minStockLimit: prod.minStockLimit !== undefined ? String(prod.minStockLimit) : '10',
             sku: prod.sku || prod.id || '',
@@ -382,6 +383,16 @@ const AddProduct = () => {
 
   const handleFormSubmit = async (e, statusToSave = 'Published') => {
     e.preventDefault();
+
+    // HSN code and GST rate are required on every product
+    if (!validHsn(String(formData.hsnCode || '').trim())) {
+      showToast('Enter the HSN code of this product (4 to 8 digits).');
+      return;
+    }
+    if (!rateDigits(formData.taxRate)) {
+      showToast('Select the GST rate of this product.');
+      return;
+    }
 
     // TEMP: soft validation — auto-fill missing fields instead of blocking submit
     // (variant / price / stock hard checks disabled for now)
@@ -958,26 +969,24 @@ const AddProduct = () => {
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1.5">GST Tax Rate</label>
+              <label className="block text-sm font-medium text-slate-700 mb-1.5">GST Tax Rate *</label>
               <select 
                 value={formData.taxRate}
                 onChange={(e) => handleInputChange('taxRate', e.target.value)}
                 className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:border-[#F7941D]"
               >
-                <option value="0%">0% (Exempt)</option>
-                <option value="5%">5% GST</option>
-                <option value="12%">12% GST</option>
-                <option value="18%">18% GST</option>
+                <option value="">Select GST rate…</option>
+                {GST_RATES.map((r) => <option key={r} value={`${r}%`}>{r === '0' ? '0% (Exempt)' : `${r}% GST`}</option>)}
               </select>
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1.5">HSN Code</label>
+              <label className="block text-sm font-medium text-slate-700 mb-1.5">HSN Code *</label>
               <input 
                 type="text" 
                 placeholder="e.g. 0713"
                 value={formData.hsnCode}
-                onChange={(e) => handleInputChange('hsnCode', e.target.value)}
+                onChange={(e) => handleInputChange('hsnCode', cleanHsnInput(e.target.value))}
                 className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:border-[#F7941D]"
               />
             </div>

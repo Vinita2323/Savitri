@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Download, Eye, Lock } from 'lucide-react';
 import adminPurchaseService from '../../../services/adminPurchaseService';
+import { rateText } from '../../../utils/gst';
 import BillLinks from '../../../components/BillLinks';
 import PurchaseHeadSelector from '../../../components/PurchaseHeadSelector';
 import PurchaseManageBar from './PurchaseManageBar';
@@ -153,8 +154,8 @@ export function PurchaseDetail({ id, onClose, onChanged, fetcher = adminPurchase
           </div>
           <div className="overflow-x-auto rounded-xl border border-slate-200">
             <table className="w-full text-sm" data-testid="pur-lines">
-              <thead><tr className={headCls}><TH>Product</TH><TH>SKU</TH><TH right>Qty</TH><TH right>Price</TH><TH right>GST</TH><TH right>Amount</TH><TH right>Stock before</TH><TH right>Stock after</TH></tr></thead>
-              <tbody className="divide-y divide-slate-100">{p.lines.map((l, i) => <tr key={i} data-testid="pur-line"><td className="px-3 py-2 font-semibold">{l.productName}{l.variantTitle && <span className="text-xs text-slate-500"> ({l.variantTitle})</span>}</td><td className="px-3 py-2">{l.sku || '-'}</td><td className="px-3 py-2 text-right">{l.quantity}</td><td className="px-3 py-2 text-right">{fmtMoney(l.unitPricePaise)}</td><td className="px-3 py-2 text-right">{fmtMoney(l.gstPaise)}</td><td className="px-3 py-2 text-right font-semibold">{fmtMoney(l.subtotalPaise + l.gstPaise)}</td><td className="px-3 py-2 text-right" data-testid="pur-prev">{l.previousStock ?? '-'}</td><td className="px-3 py-2 text-right" data-testid="pur-new">{l.newStock ?? '-'}</td></tr>)}</tbody>
+              <thead><tr className={headCls}><TH>Product</TH><TH>SKU</TH><TH>HSN</TH><TH right>Qty</TH><TH right>Price</TH><TH right>GST rate</TH><TH right>GST amt</TH><TH right>Amount</TH><TH right>Stock before</TH><TH right>Stock after</TH></tr></thead>
+              <tbody className="divide-y divide-slate-100">{p.lines.map((l, i) => <tr key={i} data-testid="pur-line"><td className="px-3 py-2 font-semibold">{l.productName}{l.variantTitle && <span className="text-xs text-slate-500"> ({l.variantTitle})</span>}</td><td className="px-3 py-2">{l.sku || '-'}</td><td className="px-3 py-2">{l.hsnCode || '—'}</td><td className="px-3 py-2 text-right">{l.quantity}</td><td className="px-3 py-2 text-right">{fmtMoney(l.unitPricePaise)}</td><td className="px-3 py-2 text-right">{rateText(l.gstPercentX100 / 100)}</td><td className="px-3 py-2 text-right">{fmtMoney(l.gstPaise)}</td><td className="px-3 py-2 text-right font-semibold">{fmtMoney(l.subtotalPaise + l.gstPaise)}</td><td className="px-3 py-2 text-right" data-testid="pur-prev">{l.previousStock ?? '-'}</td><td className="px-3 py-2 text-right" data-testid="pur-new">{l.newStock ?? '-'}</td></tr>)}</tbody>
             </table>
           </div>
           <div className="ml-auto max-w-xs text-sm space-y-1" data-testid="pur-totals">
@@ -217,7 +218,7 @@ export function PurchaseDetail({ id, onClose, onChanged, fetcher = adminPurchase
 
 // ───────────────────────── my purchase history ─────────────────────────
 
-export function History({ version, onChanged, listFn = adminPurchaseService.list, detailFetcher, showAdmin = false, extraFilters = null, readOnlyDetail = false, adminOptions = [], invoiceLoaderFor }) {
+export function History({ version, onChanged, listFn = adminPurchaseService.list, detailFetcher, showAdmin = false, extraFilters = null, readOnlyDetail = false, adminOptions = [], invoiceLoaderFor, exportExcel }) {
   const [f, setF] = useState({ search: '', status: '', paymentStatus: '', purchaseHeadId: '', purchaseSubHeadId: '', from: '', to: '', adminId: '' });
   const [page, setPage] = useState(1);
   const [data, setData] = useState(null);
@@ -249,13 +250,24 @@ export function History({ version, onChanged, listFn = adminPurchaseService.list
       downloadTablePdf({
         title: showAdmin ? 'Admin Purchases' : 'My Store Purchases',
         subtitle: `${used ? `Filters: ${used}. ` : 'All purchases. '}Recorded purchases: ${rec.length}  |  Total items purchased: ${units}  |  Total amount: ${money(grand)}`,
-        columns: ['Date', 'Purchase ID', ...(showAdmin ? ['Admin'] : []), 'Head / Sub-Head', 'Supplier', 'Products', 'Qty', 'Amount', 'Payment', 'Status'],
-        rows: all.map((p) => [fmtDate(p.purchaseDate), p.purchaseId, ...admin(p), [p.purchaseHeadName, p.purchaseSubHeadName].filter(Boolean).join(' / ') || 'Uncategorized', p.supplierName, p.productsText || '', String(p.totalQuantity ?? ''), money(p.finalPaise), p.paymentStatus, p.status]),
-        totals: ['Total (recorded)', '', ...(showAdmin ? [''] : []), '', '', '', String(units), money(grand), '', ''],
-        numericColumns: [showAdmin ? 6 : 5, showAdmin ? 7 : 6],
+        columns: ['Date', 'Purchase ID', ...(showAdmin ? ['Admin'] : []), 'Head / Sub-Head', 'Supplier', 'Products', 'HSN', 'Qty', 'GST rate', 'GST amt', 'Amount', 'Payment', 'Status'],
+        rows: all.map((p) => [fmtDate(p.purchaseDate), p.purchaseId, ...admin(p), [p.purchaseHeadName, p.purchaseSubHeadName].filter(Boolean).join(' / ') || 'Uncategorized', p.supplierName, p.productsText || '', p.hsnText || '—', String(p.totalQuantity ?? ''), p.gstRateText || '—', money(p.gstPaise), money(p.finalPaise), p.paymentStatus, p.status]),
+        totals: ['Total (recorded)', '', ...(showAdmin ? [''] : []), '', '', '', '', String(units), '', money(rec.reduce((t, p) => t + (p.gstPaise || 0), 0)), money(grand), '', ''],
+        numericColumns: (showAdmin ? [7, 8, 9, 10] : [6, 7, 8, 9]),
         filename: `${showAdmin ? 'admin' : 'my'}-purchases-${new Date().toISOString().slice(0, 10)}.pdf`,
       });
     } catch (e) { setError(e.message || 'Could not create the PDF.'); } finally { setPdfBusy(false); }
+  };
+  const [xlsBusy, setXlsBusy] = useState(false);
+  const downloadExcel = async () => {
+    setXlsBusy(true); setError('');
+    try {
+      const url = URL.createObjectURL(await exportExcel({ ...f, search }));
+      const a = document.createElement('a');
+      a.href = url; a.download = `admin-purchases-${today()}.xlsx`;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+    } catch { setError('Could not create the Excel file.'); } finally { setXlsBusy(false); }
   };
   return (
     <div className="space-y-4" data-testid="history">
@@ -280,6 +292,7 @@ export function History({ version, onChanged, listFn = adminPurchaseService.list
           <label className="text-xs font-semibold text-slate-500">To<input data-testid="h-to" type="date" className={`${inputCls} mt-1`} value={f.to} onChange={(e) => set({ to: e.target.value })} /></label>
           {extraFilters}
           <button data-perm="purchases.export" type="button" data-testid="h-export-pdf" disabled={pdfBusy || !data?.purchases?.length} onClick={exportPdf} className={`${btnGhost} disabled:opacity-50`}><Download size={14} className="inline mr-1" />{pdfBusy ? 'Preparing...' : 'Export PDF'}</button>
+          {exportExcel && <button data-perm="purchases.export" type="button" data-testid="h-export-excel" disabled={xlsBusy || !data?.purchases?.length} onClick={downloadExcel} className={`${btnGhost} disabled:opacity-50`}><Download size={14} className="inline mr-1" />{xlsBusy ? 'Preparing...' : 'Export Excel'}</button>}
         </div>
       </Card>
       {error && <Notice type="error">{error}</Notice>}
@@ -295,7 +308,7 @@ export function History({ version, onChanged, listFn = adminPurchaseService.list
           <Card>
             {data.purchases.length === 0 ? <Empty>No purchases found.</Empty> : (
               <Table testId="h-table">
-                <thead><tr className={headCls}><TH>Purchase</TH>{showAdmin && <TH>Admin</TH>}<TH>Head / Sub-Head</TH><TH>Supplier</TH><TH>Products</TH><TH>Date</TH><TH right>Qty</TH><TH right>Amount</TH><TH>Payment</TH><TH>Status</TH><TH /></tr></thead>
+                <thead><tr className={headCls}><TH>Purchase</TH>{showAdmin && <TH>Admin</TH>}<TH>Head / Sub-Head</TH><TH>Supplier</TH><TH>Products</TH><TH>HSN</TH><TH>Date</TH><TH right>Qty</TH><TH right>GST rate</TH><TH right>GST amt</TH><TH right>Amount</TH><TH>Payment</TH><TH>Status</TH><TH /></tr></thead>
                 <tbody className="divide-y divide-slate-100">
                   {data.purchases.map((p) => (
                     <tr key={p.id} data-testid="h-row" data-id={p.purchaseId} data-status={p.status}>
@@ -306,8 +319,11 @@ export function History({ version, onChanged, listFn = adminPurchaseService.list
                       </td>
                       <td className="px-3 py-3">{p.supplierName}</td>
                       <td className="px-3 py-3 text-xs text-slate-500 max-w-[220px] truncate">{p.productsText}</td>
+                      <td className="px-3 py-3 text-xs">{p.hsnText || '—'}</td>
                       <td className="px-3 py-3 whitespace-nowrap">{fmtDate(p.purchaseDate)}</td>
                       <td className="px-3 py-3 text-right">{p.totalQuantity}</td>
+                      <td className="px-3 py-3 text-right">{p.gstRateText || '—'}</td>
+                      <td className="px-3 py-3 text-right">{fmtMoney(p.gstPaise)}</td>
                       <td className="px-3 py-3 text-right font-semibold">{fmtMoney(p.finalPaise)}</td>
                       <td className="px-3 py-3"><PayChip status={p.paymentStatus} /></td>
                       <td className="px-3 py-3"><StatusChip status={p.status} /></td>
@@ -382,8 +398,8 @@ const SellerPurchaseDetail = ({ id, onClose, payNow = false }) => {
             <div><p className="m-0 text-[11px] text-slate-500">Purchase Head</p><p className="m-0 font-bold">{p.purchaseHeadName || 'Uncategorized'}</p></div>
             <div><p className="m-0 text-[11px] text-slate-500">Purchase Sub-Head</p><p className="m-0 font-bold">{p.purchaseSubHeadName || 'Uncategorized'}</p></div>
           </div>
-          <table className="w-full text-sm rounded-xl border border-slate-200" data-testid="sp-products"><thead><tr className={headCls}><TH>Product</TH><TH>SKU</TH><TH right>Qty</TH><TH right>Price</TH><TH right>Amount</TH></tr></thead>
-            <tbody>{p.products.map((x, i) => <tr key={i}><td className="px-3 py-2 font-semibold">{x.productName}{x.variantTitle && ` (${x.variantTitle})`}</td><td className="px-3 py-2">{x.sku || '-'}</td><td className="px-3 py-2 text-right">{x.quantity}</td><td className="px-3 py-2 text-right">{fmtMoney(x.unitPricePaise)}</td><td className="px-3 py-2 text-right font-semibold">{fmtMoney(x.amountPaise)}</td></tr>)}</tbody></table>
+          <table className="w-full text-sm rounded-xl border border-slate-200" data-testid="sp-products"><thead><tr className={headCls}><TH>Product</TH><TH>SKU</TH><TH>HSN</TH><TH right>Qty</TH><TH right>Price</TH><TH right>GST rate</TH><TH right>GST amt</TH><TH right>Amount</TH></tr></thead>
+            <tbody>{p.products.map((x, i) => <tr key={i}><td className="px-3 py-2 font-semibold">{x.productName}{x.variantTitle && ` (${x.variantTitle})`}</td><td className="px-3 py-2">{x.sku || '-'}</td><td className="px-3 py-2">{x.hsnCode || '—'}</td><td className="px-3 py-2 text-right">{x.quantity}</td><td className="px-3 py-2 text-right">{fmtMoney(x.unitPricePaise)}</td><td className="px-3 py-2 text-right">{rateText(x.gstPercent)}</td><td className="px-3 py-2 text-right">{x.gstPercent == null ? '—' : fmtMoney(x.gstPaise)}</td><td className="px-3 py-2 text-right font-semibold">{fmtMoney(x.amountPaise)}</td></tr>)}</tbody></table>
           <p className="m-0 text-right font-extrabold" data-testid="sp-total">Total {fmtMoney(p.totalAmountPaise)}</p>
           {p.stockUpdated && <p className="m-0 text-xs text-slate-500">Seller stock: {p.previousStock} to {p.newStock}</p>}
           {p.status === 'RECORDED' && <PurchaseManageBar kind="seller" id={p.id} payOnly autoOpen={payNow ? 'pay' : ''} onChanged={() => adminPurchaseService.sellerPurchase(id).then(setD).catch(() => {})} />}
@@ -454,15 +470,15 @@ export function SellerPurchases({ showSummary = false }) {
           <Card>
             {data.purchases.length === 0 ? <Empty>No seller purchases found.</Empty> : (
               <Table testId="sp-table">
-                <thead><tr className={headCls}><TH>Seller</TH><TH>Seller ID</TH><TH>Store</TH><TH>Purchase ID</TH><TH>Head / Sub-Head</TH><TH>Product</TH><TH>SKU</TH><TH>Supplier</TH><TH>Date</TH><TH right>Qty</TH><TH right>Amount</TH><TH>Payment</TH><TH>Status</TH><TH /></tr></thead>
+                <thead><tr className={headCls}><TH>Seller</TH><TH>Seller ID</TH><TH>Store</TH><TH>Purchase ID</TH><TH>Head / Sub-Head</TH><TH>Product</TH><TH>SKU</TH><TH>HSN</TH><TH>Supplier</TH><TH>Date</TH><TH right>Qty</TH><TH right>GST rate</TH><TH right>GST amt</TH><TH right>Amount</TH><TH>Payment</TH><TH>Status</TH><TH /></tr></thead>
                 <tbody className="divide-y divide-slate-100">
                   {data.purchases.map((p) => (
                     <tr key={p.id} data-testid="sp-row" data-seller={p.sellerName} data-id={p.purchaseId}>
                       <td className="px-3 py-3 font-semibold whitespace-nowrap">{p.sellerName}</td><td className="px-3 py-3 text-xs text-slate-500" title={p.sellerId}>{p.sellerId.slice(-8)}</td><td className="px-3 py-3">{p.storeName}</td>
                       <td className="px-3 py-3 font-bold whitespace-nowrap">{p.purchaseId}</td>
                       <td className="px-3 py-3 text-xs">{p.purchaseHeadName ? <><div className="font-semibold text-slate-800">{p.purchaseHeadName}</div><div className="text-slate-400">{p.purchaseSubHeadName}</div></> : <span className="text-slate-400">Uncategorized</span>}</td>
-                      <td className="px-3 py-3">{p.productName}</td><td className="px-3 py-3">{p.sku || '-'}</td><td className="px-3 py-3">{p.supplierName}</td>
-                      <td className="px-3 py-3 whitespace-nowrap">{fmtDate(p.purchaseDate)}</td><td className="px-3 py-3 text-right">{p.quantity}</td><td className="px-3 py-3 text-right font-semibold">{fmtMoney(p.amountPaise)}</td>
+                      <td className="px-3 py-3">{p.productName}</td><td className="px-3 py-3">{p.sku || '-'}</td><td className="px-3 py-3">{p.hsnCode || '—'}</td><td className="px-3 py-3">{p.supplierName}</td>
+                      <td className="px-3 py-3 whitespace-nowrap">{fmtDate(p.purchaseDate)}</td><td className="px-3 py-3 text-right">{p.quantity}</td><td className="px-3 py-3 text-right">{rateText(p.gstPercent)}</td><td className="px-3 py-3 text-right">{p.gstPercent == null ? '—' : fmtMoney(p.gstPaise)}</td><td className="px-3 py-3 text-right font-semibold">{fmtMoney(p.amountPaise)}</td>
                       <td className="px-3 py-3"><PayChip status={p.paymentStatus} /></td><td className="px-3 py-3"><StatusChip status={p.status} /></td>
                       <td className="px-3 py-3 text-right"><button type="button" data-testid="sp-open" className={btnGhost} onClick={() => { setPayNow(false); setOpen(p.id); }}>View</button>{p.status === 'RECORDED' && p.paymentStatus !== 'PAID' && <button type="button" data-perm="purchases.manage" data-testid="sp-pay" className="ml-2 cursor-pointer rounded-lg border-0 bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white" onClick={() => { setPayNow(true); setOpen(p.id); }}>Pay</button>}</td>
                     </tr>
@@ -508,8 +524,8 @@ function SellerWiseSummary({ filters, onOpenSeller, defaultOpen }) {
           {!data && !error && <Spinner />}
           {data && (data.sellers.length === 0 ? <Empty>No seller purchases for these filters.</Empty> : (
             <>
-              <div className="overflow-x-auto"><table className="w-full text-sm" data-testid="sw-table"><thead><tr className={headCls}><TH>Seller</TH><TH>Store</TH><TH right>Total purchases</TH><TH right>Total units</TH><TH right>Total purchase amount</TH><TH>Last purchase</TH><TH right>Suppliers</TH><TH /></tr></thead>
-                <tbody className="divide-y divide-slate-100">{data.sellers.map((s) => <tr key={s.id} data-testid="sw-row" data-seller={s.name}><td className="px-3 py-3 font-bold">{s.name}</td><td className="px-3 py-3">{s.storeName}</td><td className="px-3 py-3 text-right" data-testid="sw-count">{s.purchases}</td><td className="px-3 py-3 text-right" data-testid="sw-qty">{s.quantity}</td><td className="px-3 py-3 text-right font-semibold" data-testid="sw-amount">{fmtMoney(s.amountPaise)}</td><td className="px-3 py-3">{fmtDate(s.lastPurchaseDate)}</td><td className="px-3 py-3 text-right">{s.suppliers}</td><td className="px-3 py-3 text-right"><button type="button" data-testid="sw-open" className={btnGhost} onClick={() => onOpenSeller(s.id)}>Purchase details</button></td></tr>)}</tbody></table></div>
+              <div className="overflow-x-auto"><table className="w-full text-sm" data-testid="sw-table"><thead><tr className={headCls}><TH>Seller</TH><TH>Store</TH><TH right>Total purchases</TH><TH right>Total units</TH><TH right>GST amt</TH><TH right>Total purchase amount</TH><TH>Last purchase</TH><TH right>Suppliers</TH><TH /></tr></thead>
+                <tbody className="divide-y divide-slate-100">{data.sellers.map((s) => <tr key={s.id} data-testid="sw-row" data-seller={s.name}><td className="px-3 py-3 font-bold">{s.name}</td><td className="px-3 py-3">{s.storeName}</td><td className="px-3 py-3 text-right" data-testid="sw-count">{s.purchases}</td><td className="px-3 py-3 text-right" data-testid="sw-qty">{s.quantity}</td><td className="px-3 py-3 text-right">{fmtMoney(s.gstPaise)}</td><td className="px-3 py-3 text-right font-semibold" data-testid="sw-amount">{fmtMoney(s.amountPaise)}</td><td className="px-3 py-3">{fmtDate(s.lastPurchaseDate)}</td><td className="px-3 py-3 text-right">{s.suppliers}</td><td className="px-3 py-3 text-right"><button type="button" data-testid="sw-open" className={btnGhost} onClick={() => onOpenSeller(s.id)}>Purchase details</button></td></tr>)}</tbody></table></div>
               <p className="m-0 mt-3 text-sm text-slate-600">All sellers shown together: <b data-testid="sw-total">{fmtMoney(data.totalAmountPaise)}</b></p>
             </>
           ))}

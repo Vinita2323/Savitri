@@ -4,6 +4,7 @@ import adminPurchaseService from '../../../services/adminPurchaseService';
 import { superAdminService } from '../../../services/superAdminService';
 import PurchaseHeadSelector from '../../../components/PurchaseHeadSelector';
 import { downloadTablePdf, pdfMoney } from '../../super-admin/utils/tablePdf';
+import { rateText } from '../../../utils/gst';
 import CaReportPanel from './CaReportPanel';
 import { Card, Empty, Notice, Spinner, Stat, btnGhost, inputCls } from '../../employee/components/ui';
 
@@ -27,6 +28,7 @@ function ProductRow({ pr }) {
           </span>
         </td>
         <td className="px-3 py-2 text-slate-500">{pr.sku || '—'}</td>
+        <td className="px-3 py-2 font-mono text-slate-500">{pr.hsnCode || '—'}</td>
         <td className="px-3 py-2">
           <span className="inline-flex flex-wrap gap-1">
             {admins > 0 && <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">Admin × {admins}</span>}
@@ -37,14 +39,16 @@ function ProductRow({ pr }) {
         <td className="px-3 py-2 text-right font-mono font-semibold">
           {pr.totalQuantity.toLocaleString('en-IN')}{pr.unit ? <span className="ml-1 text-[11px] font-normal text-slate-400">({pr.unit})</span> : null}
         </td>
+        <td className="px-3 py-2 text-right font-mono">{pr.gstRate || '—'}</td>
+        <td className="px-3 py-2 text-right font-mono">{pr.gstRate ? inr(pr.gstAmount) : '—'}</td>
         <td className="px-3 py-2 text-right font-mono font-bold text-emerald-700">{inr(pr.totalAmount)}</td>
       </tr>
       {open && (
         <tr className="bg-slate-50/60">
-          <td colSpan={6} className="px-3 pb-3 pt-1">
+          <td colSpan={9} className="px-3 pb-3 pt-1">
             <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
               <table className="w-full text-[11.5px]">
-                <thead><tr className="bg-slate-50 text-left text-slate-500"><th className="px-2.5 py-1.5 font-semibold">Date</th><th className="px-2.5 py-1.5 font-semibold">Bought by</th><th className="px-2.5 py-1.5 font-semibold">Supplier</th><th className="px-2.5 py-1.5 font-semibold">Bill no.</th><th className="px-2.5 py-1.5 font-semibold">Voucher</th><th className="px-2.5 py-1.5 text-right font-semibold">Qty</th><th className="px-2.5 py-1.5 text-right font-semibold">Amount</th></tr></thead>
+                <thead><tr className="bg-slate-50 text-left text-slate-500"><th className="px-2.5 py-1.5 font-semibold">Date</th><th className="px-2.5 py-1.5 font-semibold">Bought by</th><th className="px-2.5 py-1.5 font-semibold">Supplier</th><th className="px-2.5 py-1.5 font-semibold">Bill no.</th><th className="px-2.5 py-1.5 font-semibold">Voucher</th><th className="px-2.5 py-1.5 font-semibold">HSN</th><th className="px-2.5 py-1.5 text-right font-semibold">Qty</th><th className="px-2.5 py-1.5 text-right font-semibold">GST rate</th><th className="px-2.5 py-1.5 text-right font-semibold">GST amt</th><th className="px-2.5 py-1.5 text-right font-semibold">Amount</th></tr></thead>
                 <tbody className="divide-y divide-slate-100">
                   {entries.map((e) => (
                     <tr key={`${e.id}`}>
@@ -53,7 +57,10 @@ function ProductRow({ pr }) {
                       <td className="px-2.5 py-1.5">{e.supplier || '—'}</td>
                       <td className="px-2.5 py-1.5">{e.invoiceNo || '—'}</td>
                       <td className="px-2.5 py-1.5 font-mono text-slate-500">{e.purchaseId}</td>
+                      <td className="px-2.5 py-1.5 font-mono">{e.hsnCode || '—'}</td>
                       <td className="px-2.5 py-1.5 text-right font-mono">{e.quantity.toLocaleString('en-IN')}</td>
+                      <td className="px-2.5 py-1.5 text-right font-mono">{rateText(e.gstPercent)}</td>
+                      <td className="px-2.5 py-1.5 text-right font-mono">{e.gstPercent == null ? '—' : inr(e.gst)}</td>
                       <td className="px-2.5 py-1.5 text-right font-mono font-semibold text-emerald-700">{inr(e.amount)}</td>
                     </tr>
                   ))}
@@ -178,14 +185,17 @@ export default function CategorizedPurchaseReport({ mode = 'admin', brandId = ''
     downloadTablePdf({
       title: 'Purchase Report — Product-wise by Category',
       subtitle: `Source: ${source.toUpperCase()} | ${periodNote}. Recorded purchases only.`,
-      columns: ['Purchase Head', 'Purchase Sub-Head', 'Product', 'SKU', 'Purchases', 'Qty Purchased', 'Total Amount'],
+      columns: ['Purchase Head', 'Purchase Sub-Head', 'Product', 'SKU', 'HSN', 'Purchases', 'Qty Purchased', 'GST Rate', 'GST Amt', 'Total Amount'],
       rows: (data.products || []).map((p) => [
         p.headName,
         p.subHeadName,
         p.productName,
         p.sku || '-',
+        p.hsnCode || '—',
         String(p.purchaseCount),
         `${p.totalQuantity}${p.unit ? ` ${p.unit}` : ''}`,
+        p.gstRate || '—',
+        p.gstRate ? pdfMoney(p.gstAmount) : '—',
         pdfMoney(p.totalAmount),
       ]),
       totals: [
@@ -193,11 +203,14 @@ export default function CategorizedPurchaseReport({ mode = 'admin', brandId = ''
         '',
         '',
         '',
+        '',
         String(data.summary.purchaseCount),
         String(data.summary.totalQuantity),
+        '',
+        pdfMoney((data.products || []).reduce((t, p) => t + (p.gstAmount || 0), 0)),
         pdfMoney(data.summary.totalAmount),
       ],
-      numericColumns: [4, 5, 6],
+      numericColumns: [5, 6, 7, 8, 9],
       filename: `purchase-products-report-${new Date().toISOString().slice(0, 10)}.pdf`,
     });
   };
@@ -429,9 +442,12 @@ export default function CategorizedPurchaseReport({ mode = 'admin', brandId = ''
                                           <tr className="bg-slate-50 text-left uppercase tracking-wide text-slate-500">
                                             <th className="px-3 py-2 font-semibold">Product</th>
                                             <th className="px-3 py-2 font-semibold">SKU</th>
+                                            <th className="px-3 py-2 font-semibold">HSN</th>
                                             <th className="px-3 py-2 font-semibold">Bought by</th>
                                             <th className="px-3 py-2 font-semibold text-right">Purchases</th>
                                             <th className="px-3 py-2 font-semibold text-right">Qty Purchased</th>
+                                            <th className="px-3 py-2 font-semibold text-right">GST rate</th>
+                                            <th className="px-3 py-2 font-semibold text-right">GST amt</th>
                                             <th className="px-3 py-2 font-semibold text-right">Total Purchase Amount</th>
                                           </tr>
                                         </thead>
@@ -532,11 +548,14 @@ export default function CategorizedPurchaseReport({ mode = 'admin', brandId = ''
                         <tr className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
                           <th className="px-3 py-2.5 font-semibold">Product</th>
                           <th className="px-3 py-2.5 font-semibold">SKU</th>
+                          <th className="px-3 py-2.5 font-semibold">HSN</th>
                           <th className="px-3 py-2.5 font-semibold">Purchase Head</th>
                           <th className="px-3 py-2.5 font-semibold">Sub-Head</th>
                           <th className="px-3 py-2.5 font-semibold text-right">Purchases</th>
                           <th className="px-3 py-2.5 font-semibold text-right">Qty Purchased</th>
                           {source === 'all' && <th className="px-3 py-2.5 font-semibold text-right">Admin / Seller</th>}
+                          <th className="px-3 py-2.5 font-semibold text-right">GST rate</th>
+                          <th className="px-3 py-2.5 font-semibold text-right">GST amt</th>
                           <th className="px-3 py-2.5 font-semibold text-right">Total Amount</th>
                         </tr>
                       </thead>
@@ -545,6 +564,7 @@ export default function CategorizedPurchaseReport({ mode = 'admin', brandId = ''
                           <tr key={`${p.headId}::${p.subHeadId}::${p.productId || p.productName}`}>
                             <td className="px-3 py-2.5 font-semibold text-slate-900">{p.productName}</td>
                             <td className="px-3 py-2.5 text-xs text-slate-500">{p.sku || '—'}</td>
+                            <td className="px-3 py-2.5 text-xs font-mono">{p.hsnCode || '—'}</td>
                             <td className="px-3 py-2.5 text-xs font-medium text-slate-700">{p.headName}</td>
                             <td className="px-3 py-2.5 text-xs text-slate-500">{p.subHeadName}</td>
                             <td className="px-3 py-2.5 text-right font-mono">{p.purchaseCount}</td>
@@ -556,6 +576,8 @@ export default function CategorizedPurchaseReport({ mode = 'admin', brandId = ''
                                 {p.adminQuantity} / {p.sellerQuantity}
                               </td>
                             )}
+                            <td className="px-3 py-2.5 text-right font-mono">{p.gstRate || '—'}</td>
+                            <td className="px-3 py-2.5 text-right font-mono">{p.gstRate ? inr(p.gstAmount) : '—'}</td>
                             <td className="px-3 py-2.5 text-right font-mono font-bold text-emerald-700">{inr(p.totalAmount)}</td>
                           </tr>
                         ))}

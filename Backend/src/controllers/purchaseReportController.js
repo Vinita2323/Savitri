@@ -1,4 +1,6 @@
 import mongoose from 'mongoose';
+import Product from '../models/Product.model.js';
+import { hsnLabel, rateLabel } from '../utils/gstFields.js';
 import { round3 } from '../utils/quantity.js';
 import AdminPurchase from '../models/AdminPurchase.model.js';
 import Seller from '../models/Seller.model.js';
@@ -101,11 +103,13 @@ export const buildCategorizedReport = async ({
       : Promise.resolve([]),
     includeSeller
       ? SellerPurchase.find(sellerMatch)
-          .select('purchaseId purchaseDate sellerId supplierName invoiceNumber purchaseHead purchaseHeadName purchaseSubHead purchaseSubHeadName product productName sku variantSku variantTitle unit quantity totalAmount')
+          .select('purchaseId purchaseDate sellerId supplierName invoiceNumber purchaseHead purchaseHeadName purchaseSubHead purchaseSubHeadName product productName sku variantSku variantTitle unit quantity totalAmount hsnCode gstPercent gstAmount')
           .lean()
       : Promise.resolve([]),
   ]);
 
+  const productIds = [...new Set([...adminRows.flatMap((r) => (r.lines || []).map((l) => l.product)), ...sellerRows.map((r) => r.product)].filter(Boolean).map(String))];
+  const productHsn = new Map((productIds.length ? await Product.find({ _id: { $in: productIds } }).select('hsnCode').lean() : []).map((x) => [String(x._id), x.hsnCode || '']));
   const sellerIdsUsed = [...new Set(sellerRows.map((r) => r.sellerId).filter(Boolean).map(String))];
   const sellerNameMap = new Map((sellerIdsUsed.length ? await Seller.find({ _id: { $in: sellerIdsUsed } }).select('businessName').lean() : []).map((x) => [String(x._id), x.businessName || 'Seller']));
   const dayOf = (d) => (d ? new Date(new Date(d).getTime() + 5.5 * 3600 * 1000).toISOString().slice(0, 10) : '');
@@ -197,6 +201,9 @@ export const buildCategorizedReport = async ({
         adminPaise: 0,
         sellerQuantity: 0,
         sellerPaise: 0,
+        gstPaise: 0,
+        _hsn: [],
+        _rates: [],
         _purchaseIds: new Set(),
         _entries: [],
       });
@@ -272,6 +279,11 @@ export const buildCategorizedReport = async ({
       if (!pr.sku && (line.variantSku || line.sku)) pr.sku = line.variantSku || line.sku;
       if (!pr.unit && line.unit) pr.unit = line.unit;
 
+      const lineHsn = line.hsnCode || productHsn.get(productId) || '';
+      const lineRate = (Number(line.gstPercentX100) || 0) / 100;
+      pr._hsn.push(lineHsn);
+      pr._rates.push(lineRate);
+      pr.gstPaise += Number(line.gstPaise) || 0;
       pr.totalQuantity += lineQty;
       pr.totalPaise += linePaise;
       pr.adminQuantity += lineQty;
@@ -280,7 +292,7 @@ export const buildCategorizedReport = async ({
         pr._purchaseIds.add(String(p._id));
         pr.purchaseCount += 1;
       }
-      pr._entries.push({ id: String(p._id), purchaseId: p.purchaseId, date: dayOf(p.purchaseDate), by: 'admin', buyer: p.adminName || 'Admin', supplier: p.supplierName || '', invoiceNo: p.invoiceNumber || '', quantity: lineQty, amount: paiseToInr(linePaise) });
+      pr._entries.push({ id: String(p._id), purchaseId: p.purchaseId, date: dayOf(p.purchaseDate), by: 'admin', buyer: p.adminName || 'Admin', supplier: p.supplierName || '', invoiceNo: p.invoiceNumber || '', quantity: lineQty, amount: paiseToInr(linePaise), hsnCode: lineHsn, gstPercent: lineRate, gst: paiseToInr(Number(line.gstPaise) || 0) });
 
       const prodIdentity = productId || lineName;
       distinctProducts.add(prodIdentity);
@@ -327,6 +339,10 @@ export const buildCategorizedReport = async ({
     if (!pr.sku && (p.variantSku || p.sku)) pr.sku = p.variantSku || p.sku;
     if (!pr.unit && p.unit) pr.unit = p.unit;
 
+    const hsnCode = p.hsnCode || productHsn.get(productId) || '';
+    pr._hsn.push(hsnCode);
+    pr._rates.push(p.gstPercent ?? null);
+    pr.gstPaise += inrToPaise(p.gstAmount || 0);
     pr.totalQuantity += qty;
     pr.totalPaise += amountPaise;
     pr.sellerQuantity += qty;
@@ -335,7 +351,7 @@ export const buildCategorizedReport = async ({
       pr._purchaseIds.add(String(p._id));
       pr.purchaseCount += 1;
     }
-    pr._entries.push({ id: String(p._id), purchaseId: p.purchaseId, date: dayOf(p.purchaseDate), by: 'seller', buyer: sellerNameMap.get(String(p.sellerId)) || 'Seller', supplier: p.supplierName || '', invoiceNo: p.invoiceNumber || '', quantity: qty, amount: paiseToInr(amountPaise) });
+    pr._entries.push({ id: String(p._id), purchaseId: p.purchaseId, date: dayOf(p.purchaseDate), by: 'seller', buyer: sellerNameMap.get(String(p.sellerId)) || 'Seller', supplier: p.supplierName || '', invoiceNo: p.invoiceNumber || '', quantity: qty, amount: paiseToInr(amountPaise), hsnCode, gstPercent: p.gstPercent ?? null, gst: p.gstPercent == null ? null : Number(p.gstAmount) || 0 });
 
     const prodIdentity = productId || p.productName;
     distinctProducts.add(prodIdentity);
@@ -348,6 +364,9 @@ export const buildCategorizedReport = async ({
     productName: pr.productName,
     sku: pr.sku,
     unit: pr.unit,
+    hsnCode: hsnLabel(pr._hsn),
+    gstRate: rateLabel(pr._rates),
+    gstAmount: paiseToInr(pr.gstPaise),
     headId: pr.headId,
     headName: pr.headName,
     subHeadId: pr.subHeadId,
@@ -466,6 +485,9 @@ const sendReportCsv = (res, report, filenamePrefix) => {
     'Purchase Sub-Head',
     'Product Name',
     'SKU',
+    'HSN Code',
+    'GST Rate',
+    'GST Amount (INR)',
     'Unit',
     'Purchases',
     'Total Quantity',
@@ -483,6 +505,9 @@ const sendReportCsv = (res, report, filenamePrefix) => {
         p.subHeadName,
         p.productName,
         p.sku,
+        p.hsnCode,
+        p.gstRate,
+        p.gstAmount,
         p.unit,
         p.purchaseCount,
         p.totalQuantity,

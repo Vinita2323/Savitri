@@ -25,7 +25,9 @@ const sellerPurchaseSchema = new mongoose.Schema(
 
     quantity: { type: Number, required: true, min: 1 },
     unitPrice: { type: Number, required: true, min: 0 },
-    totalAmount: { type: Number, required: true, min: 0 },
+    totalAmount: { type: Number, required: true, min: 0 }, // what is payable: quantity x unit price + GST
+    gstPercent: { type: Number, default: null, min: 0, max: 100 }, // null = no GST was recorded
+    gstAmount: { type: Number, default: 0, min: 0 },
 
     supplierName: { type: String, required: true, trim: true, maxlength: 120 },
     supplierPhone: { type: String, trim: true, default: '', maxlength: 20 },

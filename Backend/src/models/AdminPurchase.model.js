@@ -17,6 +17,7 @@ const lineSchema = new mongoose.Schema(
     variantSku: { type: String, default: '', trim: true },
     variantTitle: { type: String, default: '', trim: true },
     unit: { type: String, default: '', trim: true },
+    hsnCode: { type: String, default: '', trim: true },
     quantity: { type: Number, required: true, min: 0.001 }, // may be a fraction, e.g. 5.5 kg
     unitPricePaise: { type: Number, required: true, min: 0, validate: Number.isInteger },
     gstPercentX100: { type: Number, default: 0, min: 0, max: 10000 }, // 18% = 1800

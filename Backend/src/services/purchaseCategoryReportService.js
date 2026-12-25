@@ -108,7 +108,7 @@ const loadAdmin = async ({ brandOnly, range, extra }) => {
       subtotalPaise: d.subtotalPaise || 0, taxPaise: d.gstPaise || 0, otherPaise: d.additionalExpensesPaise || 0, discountPaise: d.discountPaise || 0,
       totalPaise: d.finalPaise || 0, paidPaise: d.paidPaise || 0,
       lines: d.lines.map((l) => ({
-        productName: l.productName + (l.variantTitle ? ` (${l.variantTitle})` : ''), sku: l.variantSku || l.sku || '', hsnCode: products.get(String(l.product))?.hsnCode || '',
+        productName: l.productName + (l.variantTitle ? ` (${l.variantTitle})` : ''), sku: l.variantSku || l.sku || '', hsnCode: l.hsnCode || products.get(String(l.product))?.hsnCode || '',
         category: products.get(String(l.product))?.category || d.purchaseHeadName || '', quantity: l.quantity, unit: l.unit || '',
         price: rs(l.unitPricePaise), amount: rs(l.subtotalPaise), gstPercent: (l.gstPercentX100 || 0) / 100, gst: rs(l.gstPaise),
       })),
@@ -128,10 +128,10 @@ const loadSeller = async ({ sellerIds, range, extra }) => {
       id: String(d._id), createdAt: d.createdAt, purchaseId: d.purchaseId, invoiceNumber: d.invoiceNumber || '', date: istDateString(d.purchaseDate), brandName: brandOf(s?.brandId),
       purchaserName: name.length > 1 ? `${name[0]} (${name[1]})` : name[0] || 'Seller account removed', purchaserRole: 'Seller',
       vendorName: d.supplierName || '', vendorPhone: d.supplierPhone || '', vendorGstin: gstinOf(d.supplierName, s?.brandId), purchaserGstin: String(s?.gstNumber || '').toUpperCase(), ...paymentInfo(d), notes: d.notes || '',
-      subtotalPaise: totalPaise, taxPaise: 0, otherPaise: 0, discountPaise: 0, totalPaise, paidPaise: d.paidPaise || 0,
+      subtotalPaise: totalPaise - toPaise(d.gstAmount), taxPaise: toPaise(d.gstAmount), otherPaise: 0, discountPaise: 0, totalPaise, paidPaise: d.paidPaise || 0,
       lines: [{
         productName: d.productName + (d.variantTitle ? ` (${d.variantTitle})` : ''), sku: d.variantSku || d.sku || '', category: d.category || d.purchaseHeadName || '', hsnCode: d.hsnCode || products.get(String(d.product))?.hsnCode || '',
-        quantity: d.quantity, unit: d.unit || '', price: Number(d.unitPrice) || 0, amount: rs(totalPaise), gstPercent: null, gst: 0, // no GST is recorded on these
+        quantity: d.quantity, unit: d.unit || '', price: Number(d.unitPrice) || 0, amount: rs(totalPaise - toPaise(d.gstAmount)), gstPercent: d.gstPercent ?? null, gst: Number(d.gstAmount) || 0, // null = entered without GST
       }],
     });
   });

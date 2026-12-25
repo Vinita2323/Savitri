@@ -31,11 +31,11 @@ export const downloadPurchasePdf = (d) => {
 
   autoTable(doc, {
     startY: doc.lastAutoTable.finalY + 12,
-    head: [['Product', 'SKU', 'Qty', 'Price', 'GST', 'Amount', 'Stock before', 'Stock after']],
-    body: p.lines.map((l) => [`${l.productName}${l.variantTitle ? ` (${l.variantTitle})` : ''}`, l.sku || '-', l.quantity, rs(l.unitPricePaise), rs(l.gstPaise), rs((l.subtotalPaise || 0) + (l.gstPaise || 0)), l.previousStock ?? '-', l.newStock ?? '-']),
+    head: [['Product', 'SKU', 'HSN', 'Qty', 'Price', 'GST rate', 'GST amt', 'Amount', 'Stock before', 'Stock after']],
+    body: p.lines.map((l) => [`${l.productName}${l.variantTitle ? ` (${l.variantTitle})` : ''}`, l.sku || '-', l.hsnCode || '-', l.quantity, rs(l.unitPricePaise), `${(l.gstPercentX100 || 0) / 100}%`, rs(l.gstPaise), rs((l.subtotalPaise || 0) + (l.gstPaise || 0)), l.previousStock ?? '-', l.newStock ?? '-']),
     styles: { fontSize: 8.5, cellPadding: 4 },
     headStyles: { fillColor: [4, 120, 87], textColor: 255 },
-    columnStyles: { 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right' }, 6: { halign: 'right' }, 7: { halign: 'right' } },
+    columnStyles: { 3: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right' }, 6: { halign: 'right' }, 7: { halign: 'right' }, 8: { halign: 'right' }, 9: { halign: 'right' } },
     margin: { left: M, right: M },
   });
 

@@ -52,6 +52,7 @@ router.get('/sellers/summary', c.sellerWiseSummary);
 
 // Super Admin: every admin's purchases
 router.get('/all', c.superListAdminPurchases);
+router.get('/all/export', c.superExportAdminPurchases); // before '/all/:id'
 router.get('/all/:id', c.superGetAdminPurchase);
 
 router.get('/', c.listMyAdminPurchases);
