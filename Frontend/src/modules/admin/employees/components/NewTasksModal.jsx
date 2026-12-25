@@ -38,11 +38,12 @@ const PeoplePicker = ({ staff, value, onChange, invalid, testId }) => {
   }, [open]);
 
   const selected = useMemo(() => new Set(value), [value]);
+  const manyBrands = useMemo(() => new Set(staff.map((e) => e.brandId)).size > 1, [staff]);
   const groups = useMemo(() => {
     const needle = q.trim().toLowerCase();
     const by = new Map();
     staff.forEach((e) => {
-      if (needle && !`${e.fullName} ${e.designation || ''} ${e.department || ''}`.toLowerCase().includes(needle)) return;
+      if (needle && !`${e.fullName} ${e.designation || ''} ${e.department || ''} ${e.brandName || ''}`.toLowerCase().includes(needle)) return;
       const d = e.department || 'Other';
       if (!by.has(d)) by.set(d, []);
       by.get(d).push(e);
@@ -80,7 +81,7 @@ const PeoplePicker = ({ staff, value, onChange, invalid, testId }) => {
             <input data-testid="nt-picker-search" autoFocus className={`${inputCls} !py-2 pl-10`} placeholder="Search by name or department" value={q} onChange={(e) => setQ(e.target.value)} />
           </div>
           <div className="max-h-64 overflow-y-auto py-1" role="listbox" aria-multiselectable="true">
-            {groups.length === 0 && <p className="px-4 py-6 m-0 text-center text-[14px] text-slate-500">No one matches “{q}”.</p>}
+            {groups.length === 0 && <p className="px-4 py-6 m-0 text-center text-[14px] text-slate-500">{staff.length ? <>No one matches “{q}”.</> : 'This brand has no active employees yet. Add employees to it, or choose another brand at the top of the page.'}</p>}
             {groups.map(([dept, list]) => {
               const allOn = list.every((e) => selected.has(e._id));
               return (
@@ -94,7 +95,7 @@ const PeoplePicker = ({ staff, value, onChange, invalid, testId }) => {
                     return (
                       <button type="button" key={e._id} role="option" aria-selected={on} data-testid={`nt-person-${e._id}`} onClick={() => toggle(e._id)} className="w-full flex items-center gap-3 px-4 py-2.5 text-left hover:bg-emerald-50 border-0 bg-white cursor-pointer">
                         <span className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 ${on ? 'bg-emerald-600 border-emerald-600 text-white' : 'border-slate-300 bg-white'}`}>{on && <Check className="w-3.5 h-3.5" />}</span>
-                        <span className="min-w-0"><span className="block text-[15px] font-semibold text-slate-900 truncate">{e.fullName}</span><span className="block text-[13px] text-slate-500 truncate">{e.designation}</span></span>
+                        <span className="min-w-0"><span className="block text-[15px] font-semibold text-slate-900 truncate">{e.fullName}</span><span className="block text-[13px] text-slate-500 truncate">{[e.designation, manyBrands && e.brandName].filter(Boolean).join(' · ')}</span></span>
                       </button>
                     );
                   })}
@@ -211,7 +212,7 @@ export const NewTasksModal = ({ staff, activeBrandId, initialPeople = [], onCrea
     }
   };
 
-  const brandOf = (id) => (activeBrandId && activeBrandId !== 'ALL' ? activeBrandId : staffById.get(id)?.brandId || '');
+  const brandOf = (id) => staffById.get(id)?.brandId || (activeBrandId && activeBrandId !== 'ALL' ? activeBrandId : '');
   const filled = rows.filter((r) => r.title.trim());
 
   // The exact tasks that will be created (also drives the summary line)
@@ -326,7 +327,7 @@ export const NewTasksModal = ({ staff, activeBrandId, initialPeople = [], onCrea
             {people > 1 && (
               <div className="rounded-xl bg-white border border-slate-200 p-3 space-y-2" role="radiogroup" aria-label="How to give the tasks to several people">
                 <label className="flex items-start gap-3 cursor-pointer text-[14px]"><input type="radio" name="nt-mode" data-testid="nt-mode-separate" checked={mode === 'separate'} onChange={() => setMode('separate')} className="mt-1" /><span><strong className="text-slate-900">A separate task for each person</strong> <span className="text-slate-500">(recommended — each person finishes and reports their own)</span></span></label>
-                <label className="flex items-start gap-3 cursor-pointer text-[14px]"><input type="radio" name="nt-mode" data-testid="nt-mode-shared" checked={mode === 'shared'} onChange={() => setMode('shared')} className="mt-1" /><span><strong className="text-slate-900">One shared task for everyone</strong> <span className="text-slate-500">(one task with {people} people on it)</span></span></label>
+                <label className="flex items-start gap-3 cursor-pointer text-[14px]"><input type="radio" name="nt-mode" data-testid="nt-mode-shared" checked={mode === 'shared'} onChange={() => setMode('shared')} className="mt-1" /><span><strong className="text-slate-900">One shared task for everyone</strong> <span className="text-slate-500">(one task with {people} people on it{new Set(shared.employeeIds.map(brandOf)).size > 1 ? '; people from different brands get one task per brand' : ''})</span></span></label>
               </div>
             )}
             {errors.shared && <div data-testid="nt-shared-error" className="px-4 py-3 rounded-xl bg-rose-50 border border-rose-200 text-[14px] font-semibold text-rose-800">{errors.shared}</div>}

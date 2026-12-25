@@ -4,6 +4,7 @@ import { CheckCircle2, ChevronDown, ClipboardList, Clock, AlertTriangle, Papercl
 import { useEmployee } from '../context/EmployeeContext';
 import { EmployeeHeader } from '../components/EmployeeHeader';
 import { NewTasksModal } from '../components/NewTasksModal';
+import { isAdminPanel, loadMyBrandStaff } from '../utils/multiBrandTasks';
 import { FilePreview } from '../components/FilePreview';
 
 const PRIORITIES = ['Low', 'Medium', 'High', 'Urgent'];
@@ -193,6 +194,18 @@ export const EmployeeTasksPage = ({ onNavigate }) => {
     });
     return list.sort((a, b) => (a.fullName || '').localeCompare(b.fullName || ''));
   }, [employees, allEmployees]);
+  // Admin with several brands: the New tasks form offers the people of all of them (null = still loading)
+  const [pickerStaff, setPickerStaff] = useState(null);
+  useEffect(() => {
+    if (!createOpen || !isAdminPanel()) return undefined;
+    let alive = true;
+    setPickerStaff(null);
+    loadMyBrandStaff()
+      .catch(() => null)
+      .then((all) => { if (alive) setPickerStaff(all || false); });
+    return () => { alive = false; };
+  }, [createOpen]);
+  const newTaskStaff = !isAdminPanel() || pickerStaff === false ? staff : pickerStaff;
   const departments = useMemo(() => [...new Set(staff.map((e) => e.department).filter(Boolean))].sort(), [staff]);
 
   const inScope = useMemo(
@@ -351,9 +364,9 @@ export const EmployeeTasksPage = ({ onNavigate }) => {
       {preview && <FilePreview files={preview.files} index={preview.index} onIndex={(i) => setPreview((p) => ({ ...p, index: i }))} onClose={() => setPreview(null)} />}
 
       {/* ── New tasks (one or many) ── */}
-      {createOpen && (
+      {createOpen && newTaskStaff && (
         <NewTasksModal
-          staff={staff}
+          staff={newTaskStaff}
           initialPeople={prefill}
           activeBrandId={activeBrandId}
           onCreate={handleCreateTasksBulk}

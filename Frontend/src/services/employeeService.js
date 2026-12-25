@@ -11,7 +11,7 @@ const unwrap = (promise, fallbackMessage) =>
 
 export const employeeService = {
   // 1. Employees directory
-  getEmployees: (params = {}) => unwrap(API.get('/employees', { params }), 'Could not load employees'),
+  getEmployees: (params = {}, adminBrandId) => unwrap(API.get('/employees', { params, adminBrandId }), 'Could not load employees'),
   getEmployeeById: (id) =>
     API.get(`/employees/${id}`).then((r) => r.data?.employee || null).catch((err) => {
       if (err.response?.status === 404) return null;
@@ -32,7 +32,7 @@ export const employeeService = {
   getTasks: (params = {}) => unwrap(API.get('/employees/tasks/all', { params }), 'Could not load tasks'),
   createTask: (data) => unwrap(API.post('/employees/tasks', data), 'Could not create task'),
   /** Many tasks in one go. Each task succeeds or fails on its own; see results[] in the answer. */
-  createTasksBulk: (tasks) => unwrap(API.post('/employees/tasks/bulk', { tasks }), 'Could not create the tasks'),
+  createTasksBulk: (tasks, adminBrandId) => unwrap(API.post('/employees/tasks/bulk', { tasks }, { adminBrandId }), 'Could not create the tasks'),
   updateTask: (id, data) => unwrap(API.put(`/employees/tasks/${id}`, data), 'Could not update task'),
   updateTaskStatus: (id, payload) => unwrap(API.patch(`/employees/tasks/${id}/status`, payload), 'Could not update task'),
   addTaskComment: (id, text) => unwrap(API.post(`/employees/tasks/${id}/comments`, { text }), 'Could not add comment'),

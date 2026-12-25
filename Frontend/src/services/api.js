@@ -130,10 +130,9 @@ API.interceptors.request.use(
 
     // Attach Brand / Region Scoping headers for Super Admin requests
     // Admin panel: a brand-restricted admin's selected brand wins over any Super Admin selection left in this tab
-    const activeBrandId =
-      typeof sessionStorage !== 'undefined'
-        ? currentPath.startsWith('/admin') ? getAdminBrand() : sessionStorage.getItem('savitri_super_admin_brand')
-        : null;
+    // config.adminBrandId: one request made in another of the admin's brands (for example a task for that brand's staff)
+    const activeBrandId = config.adminBrandId
+      || (typeof sessionStorage !== 'undefined' ? (currentPath.startsWith('/admin') ? getAdminBrand() : sessionStorage.getItem('savitri_super_admin_brand')) : null);
     if (activeBrandId) {
       config.headers['X-Brand-Id'] = activeBrandId;
       config.headers['X-Region-Id'] = activeBrandId;

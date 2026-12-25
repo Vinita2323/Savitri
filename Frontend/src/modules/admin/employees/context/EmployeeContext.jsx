@@ -3,6 +3,7 @@ import { adminCan, adminCanAny } from '../../../../utils/adminPermissions';
 import { employeeService } from '../../../../services/employeeService';
 import API from '../../../../services/api';
 import { getAdminBrand } from '../../../../utils/adminBrand';
+import { createTasksByBrand, isAdminPanel } from '../utils/multiBrandTasks';
 import { useSuperAdmin } from '../../../super-admin/context/SuperAdminContext';
 
 const EmployeeContext = createContext();
@@ -316,7 +317,7 @@ export const EmployeeProvider = ({ children }) => {
   // Several tasks at once: one message and one refresh for the whole batch
   const handleCreateTasksBulk = async (list) => {
     try {
-      const res = await employeeService.createTasksBulk(list);
+      const res = isAdminPanel() ? await createTasksByBrand(list) : await employeeService.createTasksBulk(list);
       if (res.created > 0) {
         showAlert(res.message, res.failed ? 'info' : 'success');
         fetchTasks();
