@@ -284,6 +284,11 @@ export const SuperAdminSidebar = () => {
           icon: Leaf,
         },
         {
+          to: '/super-admin/employees/farmer-logs',
+          label: 'Purchases & Farmer Logs',
+          icon: ClipboardList,
+        },
+        {
           to: '/super-admin/employees/activity',
           label: 'Activity Log',
           icon: ClipboardList,

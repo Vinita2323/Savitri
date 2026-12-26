@@ -23,7 +23,7 @@ import {
   Camera,
   Wallet,
   Timer,
-  Leaf,
+  Leaf, ClipboardList,
 } from 'lucide-react';
 
 export const EmployeeHeader = ({ activeTabName = 'dashboard', onNavigate }) => {
@@ -49,6 +49,7 @@ export const EmployeeHeader = ({ activeTabName = 'dashboard', onNavigate }) => {
     { id: 'review', to: `${basePath}/review`, label: 'Task Review', icon: ClipboardCheck },
     { id: 'payroll', to: `${basePath}/payroll`, label: 'Payroll', icon: Wallet },
     { id: 'dung-purchases', to: `${basePath}/dung-purchases`, label: 'Dung Purchases', icon: Leaf },
+    { id: 'farmer-logs', to: `${basePath}/farmer-logs`, label: 'Farmer Logs', icon: ClipboardList },
     { id: 'leaves', to: `${basePath}/leaves`, label: 'Leaves', icon: CalendarCheck },
     { id: 'shifts', to: `${basePath}/shifts`, label: 'Shifts & Holidays', icon: CalendarDays },
     { id: 'reports', to: `${basePath}/reports`, label: 'Reports', icon: FileBarChart },

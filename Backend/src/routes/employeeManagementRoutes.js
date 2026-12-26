@@ -38,6 +38,7 @@ import {
   updateAdminAccess,
 } from '../controllers/employeeAdminController.js';
 import * as dung from '../controllers/dungPurchaseController.js';
+import * as farm from '../controllers/farmerLogController.js';
 import { getAutomation, saveAutomation, overtimeRecords, listPermissions, grantPermission, revokePermission } from '../controllers/overtimeController.js';
 import { adminOverview, adminEmployeeDetail, adminAlerts, adminAlertsRead, getSelfieSettings, saveSelfieSettings } from '../controllers/employeeSelfieController.js';
 
@@ -75,6 +76,17 @@ router.get('/registrations/:id', getRegistration);
 router.post('/registrations/:id/approve', approveRegistration);
 router.post('/registrations/:id/reject', rejectRegistration);
 router.post('/employees/:id/reset-password', resetEmployeePassword);
+router.get('/biogas-bill', farm.bill);
+router.put('/biogas-bill/header', farm.saveBillHeader);
+router.get('/farmers', farm.farmers);
+router.put('/farmers/:id', farm.editFarmer);
+router.get('/farmers/:id/sheet', farm.sheet);
+router.put('/farmer-readings/:id/cancel', farm.cancelReading);
+router.put('/farmer-payments/:id/cancel', farm.cancelPayment);
+router.get('/expenses', farm.expenses);
+router.get('/expenses/:id/proof', farm.proof);
+router.put('/expenses/:id/approve', farm.approveExpense);
+router.put('/expenses/:id/reject', farm.rejectExpense);
 router.get('/dung-purchases', dung.adminList);
 router.get('/dung-purchases/:id', dung.adminGet);
 router.put('/dung-purchases/:id/cancel', dung.adminCancel);

@@ -1,7 +1,7 @@
 import DailyTaskBrief from '../components/DailyTaskBrief';
 import React, { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { Bell, CalendarCheck, CalendarDays, Camera, CheckSquare, Clock, LayoutDashboard, FolderOpen, Leaf, LogOut, MoreHorizontal, User, Wallet, X } from 'lucide-react';
+import { Bell, CalendarCheck, CalendarDays, Camera, CheckSquare, ClipboardList, Clock, LayoutDashboard, FolderOpen, Leaf, LogOut, MoreHorizontal, User, Wallet, X } from 'lucide-react';
 import { useEmployeeAuth } from '../context/EmployeeAuthContext';
 import useEmployeeNotifications from '../hooks/useEmployeeNotifications';
 import { PushPrompt } from '../components/PushWidgets';
@@ -19,6 +19,7 @@ const SIDEBAR_NAV = [
   { to: '/employee/leaves', label: 'Leave', icon: CalendarCheck },
   { to: '/employee/holidays', label: 'Holidays', icon: CalendarDays },
   { to: '/employee/dung-purchase', label: 'Dung Purchase', icon: Leaf },
+  { to: '/employee/farmer-logs', label: 'Purchases & Farmers', icon: ClipboardList },
   { to: '/employee/documents', label: 'My Documents', icon: FolderOpen },
   { to: '/employee/notifications', label: 'Notifications', icon: Bell },
   { to: '/employee/profile', label: 'My Profile', icon: User },

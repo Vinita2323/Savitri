@@ -1,0 +1,38 @@
+import API from './api';
+
+const call = (request, fallback) => request.then((r) => r.data).catch((err) => { throw new Error(err.response?.data?.message || fallback); });
+const blob = async (path, params) => {
+  try { return (await API.get(path, { params, responseType: 'blob', timeout: 120000 })).data; } catch (err) {
+    let message = 'Could not get the file';
+    try { message = JSON.parse(await err.response.data.text()).message || message; } catch { /* not a JSON answer */ }
+    throw new Error(message);
+  }
+};
+
+/** The same farmer and expense data for the employee app (`/employee-portal`) and the admin panels (`/employee-management`). */
+const serviceFor = (base) => ({
+  bill: (params) => call(API.get(`${base}/biogas-bill`, { params }), 'Could not load the report'),
+  billExcel: (params) => blob(`${base}/biogas-bill`, { ...params, format: 'xlsx' }),
+  saveBillHeader: (body) => call(API.put(`${base}/biogas-bill/header`, body), 'Could not save the headings'),
+  farmers: () => call(API.get(`${base}/farmers`), 'Could not load farmers'),
+  addFarmer: (body) => call(API.post(`${base}/farmers`, body), 'Could not add the farmer'),
+  editFarmer: (id, body) => call(API.put(`${base}/farmers/${id}`, body), 'Could not save the farmer'),
+  sheet: (id, month) => call(API.get(`${base}/farmers/${id}/sheet`, { params: { month } }), 'Could not load the sheet'),
+  sheetFile: (id, month, format) => blob(`${base}/farmers/${id}/sheet`, { month, format }),
+  addReading: (id, body) => call(API.post(`${base}/farmers/${id}/readings`, body), 'Could not save the reading'),
+  addPayment: (id, body) => call(API.post(`${base}/farmers/${id}/payments`, body), 'Could not save the payment'),
+  cancelEntry: (kind, id, reason) => call(API.put(`${base}/farmer-${kind}s/${id}/cancel`, { reason }), 'Could not cancel the entry'),
+  expenses: (params) => call(API.get(`${base}/expenses`, { params }), 'Could not load expenses'),
+  addExpense: (fields, file) => {
+    const fd = new FormData();
+    Object.entries(fields).forEach(([k, v]) => fd.append(k, v));
+    if (file) fd.append('receipt', file);
+    return call(API.post(`${base}/expenses`, fd, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 120000 }), 'Could not save the expense');
+  },
+  proof: (id) => blob(`${base}/expenses/${id}/proof`),
+  withdrawExpense: (id) => call(API.delete(`${base}/expenses/${id}`), 'Could not remove the expense'),
+  decideExpense: (id, decision, reason) => call(API.put(`${base}/expenses/${id}/${decision}`, { reason }), 'Could not save the decision'),
+});
+
+export const employeeFarmerService = serviceFor('/employee-portal');
+export const adminFarmerService = serviceFor('/employee-management');

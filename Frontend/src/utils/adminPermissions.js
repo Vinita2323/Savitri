@@ -54,7 +54,7 @@ const TABS = {
   ...each('delivery_challans delivery_challans/list delivery_challans/details delivery_challans_menu', ['challans.view']),
   ...each('delivery_challans/create create_delivery_challan', ['challans.create']),
   ...each('delivery_challans/edit', ['challans.edit']),
-  ...each('employee_management employee_dashboard employees employees/dashboard employee_directory employees/directory employee_overview employees/overview employee_registrations employees/registrations employee_activity employees/activity employee_dung_purchases employees/dung-purchases', ['employees.view']),
+  ...each('employee_management employee_dashboard employees employees/dashboard employee_directory employees/directory employee_overview employees/overview employee_registrations employees/registrations employee_activity employees/activity employee_dung_purchases employees/dung-purchases employee_farmer_logs employees/farmer-logs', ['employees.view']),
   ...each('employee_attendance employees/attendance employee_attendance_report employees/attendance_report employee_work_summary employees/work_summary employee_rules employees/rules employee_selfies employees/selfies employee_shifts employees/shifts', ['attendance.view']),
   ...each('employee_tasks employees/tasks employee_review employees/review', ['tasks.view']),
   ...each('employee_leaves employees/leaves', ['leaves.view']),

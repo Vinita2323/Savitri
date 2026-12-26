@@ -4,6 +4,7 @@ import DungPurchase, { DUNG_TYPES, DUNG_UNITS, BIOGAS_UNITS, SETTLEMENTS, PAY_ME
 import { MoneyError, mulDiv, toPaise } from '../utils/payrollMoney.js';
 import { istDateString, isValidDateString } from './employeeCore.js';
 import { newCode } from './payrollSalary.js';
+import { findRegisteredFarmer, takesGas } from './farmerLogService.js';
 
 export class DungError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -83,6 +84,8 @@ export const createDungPurchase = async ({ employee, body }) => {
   }
   let biogas = { quantityMilli: 0, unit: '', ratePaise: 0, valuePaise: 0 };
   if (settlement !== 'MONEY') {
+    const registered = await findRegisteredFarmer({ brandId: employee.brandId || '', name: farmerName, phone });
+    if (registered && takesGas(registered)) throw bad('This farmer\'s gas is billed from the meter and taken out of the dung money on their monthly sheet. Choose "Money" here.');
     const bUnit = String(body.biogasUnit || '');
     if (!BIOGAS_UNITS.includes(bUnit)) throw bad('Choose the biogas unit (cylinder, kg or m³).');
     const bq = toMilli(body.biogasQuantity, 'Biogas quantity');

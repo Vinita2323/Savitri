@@ -112,6 +112,7 @@ const PosBillingPage = lazy(() => import('../pos-billing/pages/PosBillingPage'))
 const PosHistoryPage = lazy(() => import('../pos-billing/pages/PosHistoryPage').then((m) => ({ default: m.PosHistoryPage })));
 import { PosNavProvider } from '../pos-billing/context/PosNav';
 const EmployeeDungPurchasesPage = lazy(() => import('../employees/pages/EmployeeDungPurchasesPage'));
+const FarmerLogsPage = lazy(() => import('../employees/pages/FarmerLogsPage'));
 const EmployeeActivityPage = lazy(() => import('../employees/pages/EmployeeActivityPage'));
 
 const AdminLayoutContent = () => {
@@ -453,6 +454,9 @@ const AdminLayoutContent = () => {
       case 'employee_selfies':
       case 'employees/selfies':
         return <EmployeeSelfieMonitoringPage onNavigate={(tab) => setActiveTab(tab)} />;
+      case 'employee_farmer_logs':
+      case 'employees/farmer-logs':
+        return <FarmerLogsPage onNavigate={(tab) => setActiveTab(tab)} />;
       case 'employee_dung_purchases':
       case 'employees/dung-purchases':
         return <EmployeeDungPurchasesPage onNavigate={(tab) => setActiveTab(tab)} />;

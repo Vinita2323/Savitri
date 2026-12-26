@@ -348,6 +348,7 @@ export const AdminSidebar = () => {
             { id: 'employee_tasks', label: 'Task Management' },
             { id: 'employee_review', label: 'Task Review' },
             { id: 'employee_dung_purchases', label: 'Dung Purchases' },
+            { id: 'employee_farmer_logs', label: 'Purchases & Farmer Logs' },
             { id: 'employee_leaves', label: 'Leave Management' },
             { id: 'employee_shifts', label: 'Shifts & Holidays' },
             { id: 'employee_reports', label: 'Reports & Analytics' },

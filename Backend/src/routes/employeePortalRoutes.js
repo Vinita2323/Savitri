@@ -7,6 +7,8 @@ import { protectEmployee } from '../middleware/employeeAuth.js';
 import { mySalaryH, myPayrollsH, myPayrollH, mySlipH, myPaymentsH, myReceiptH } from '../controllers/payrollController.js';
 import { uploadMiddleware as docUpload, listMine as docList, addMine as docAdd, updateMine as docUpdate, deleteMine as docDelete, fileMine as docFile } from '../controllers/employeeDocumentController.js';
 import * as dung from '../controllers/dungPurchaseController.js';
+import * as farm from '../controllers/farmerLogController.js';
+import { receiptUploadMiddleware } from '../utils/paymentReceipts.js';
 import { simpleRateLimit } from '../middleware/simpleRateLimit.js';
 import { logPushRegistrationFailures } from '../middleware/logPushRegistration.js';
 import {
@@ -152,6 +154,21 @@ router.get('/salary/payrolls', myPayrollsH);
 router.get('/salary/payrolls/:id', myPayrollH);
 router.get('/salary/payrolls/:id/slip', mySlipH);
 router.get('/salary/payments', myPaymentsH);
+
+// Farmers (dung / metered biogas), their monthly sheets, and plant & site expenses
+const farmLimit = simpleRateLimit({ windowMs: 60_000, max: 60 });
+router.get('/biogas-bill', farm.bill);
+router.get('/farmers', farm.farmers);
+router.post('/farmers', farmLimit, farm.addFarmer);
+router.get('/farmers/:id/sheet', farm.sheet);
+router.post('/farmers/:id/readings', farmLimit, farm.addReading);
+router.post('/farmers/:id/payments', farmLimit, farm.addPayment);
+router.put('/farmer-readings/:id/cancel', farmLimit, farm.cancelReading);
+router.put('/farmer-payments/:id/cancel', farmLimit, farm.cancelPayment);
+router.get('/expenses', farm.expenses);
+router.post('/expenses', farmLimit, receiptUploadMiddleware, farm.addExpense);
+router.get('/expenses/:id/proof', farm.proof);
+router.delete('/expenses/:id', farmLimit, farm.withdrawExpense);
 
 // Dung purchases made by the employee from farmers
 router.get('/dung-purchases', dung.myList);

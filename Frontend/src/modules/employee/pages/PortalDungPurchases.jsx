@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Droplets, Leaf, Plus, Wallet, X } from 'lucide-react';
+import { useLocation } from 'react-router-dom';
 import employeePortalService from '../../../services/employeePortalService';
 import { Badge, Empty, Field, Notice, Spinner, btnDanger, btnGhost, btnPrimary, fmtDate, inputCls, todayIST } from '../components/ui';
 
@@ -40,9 +41,9 @@ const Seg = ({ value, onChange, options }) => (
   </div>
 );
 
-const NewPurchase = ({ farmers, onClose, onSaved }) => {
+const NewPurchase = ({ farmers, preset, onClose, onSaved }) => {
   const [key] = useState(() => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`));
-  const [f, setF] = useState({ purchaseDate: todayIST(), farmerName: '', farmerPhone: '', village: '', dungType: 'COW', quantity: '', unit: 'KG', rate: '', settlement: 'MONEY', cashPaid: '', paymentMethod: 'CASH', paymentReference: '', biogasQuantity: '', biogasUnit: 'CYLINDER', biogasRate: '', vehicleNo: '', notes: '' });
+  const [f, setF] = useState({ purchaseDate: todayIST(), farmerName: preset?.name || '', farmerPhone: preset?.phone || '', village: preset?.village || '', dungType: 'COW', quantity: '', unit: 'KG', rate: '', settlement: 'MONEY', cashPaid: '', paymentMethod: 'CASH', paymentReference: '', biogasQuantity: '', biogasUnit: 'CYLINDER', biogasRate: '', vehicleNo: '', notes: '' });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const set = (k) => (e) => setF((p) => ({ ...p, [k]: e.target.value }));
@@ -214,7 +215,8 @@ export default function PortalDungPurchases() {
   const [data, setData] = useState(null);
   const [farmers, setFarmers] = useState([]);
   const [error, setError] = useState('');
-  const [adding, setAdding] = useState(false);
+  const preset = useLocation().state?.farmer || null; // came from a farmer card: open the form for them
+  const [adding, setAdding] = useState(Boolean(preset));
   const [open, setOpen] = useState(null);
   const [toast, setToast] = useState('');
 
@@ -264,7 +266,7 @@ export default function PortalDungPurchases() {
           )}
         </>
       )}
-      {adding && <NewPurchase farmers={farmers} onClose={() => setAdding(false)} onSaved={(p) => { setAdding(false); setToast(`Saved ${p.code} — ${p.farmer.name}, ${inr(p.amountPaise)}.`); setTimeout(() => setToast(''), 5000); load(); }} />}
+      {adding && <NewPurchase farmers={farmers} preset={preset} onClose={() => setAdding(false)} onSaved={(p) => { setAdding(false); setToast(`Saved ${p.code} — ${p.farmer.name}, ${inr(p.amountPaise)}.`); setTimeout(() => setToast(''), 5000); load(); }} />}
       {open && <Detail id={open.id} initial={open} onClose={() => setOpen(null)} onChanged={load} />}
     </div>
   );
