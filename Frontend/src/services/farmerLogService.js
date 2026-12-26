@@ -20,6 +20,7 @@ const serviceFor = (base) => ({
   sheet: (id, month) => call(API.get(`${base}/farmers/${id}/sheet`, { params: { month } }), 'Could not load the sheet'),
   sheetFile: (id, month, format) => blob(`${base}/farmers/${id}/sheet`, { month, format }),
   addReading: (id, body) => call(API.post(`${base}/farmers/${id}/readings`, body), 'Could not save the reading'),
+  editReading: (id, body) => call(API.put(`${base}/farmer-readings/${id}`, body), 'Could not update the reading'),
   addPayment: (id, body) => call(API.post(`${base}/farmers/${id}/payments`, body), 'Could not save the payment'),
   cancelEntry: (kind, id, reason) => call(API.put(`${base}/farmer-${kind}s/${id}/cancel`, { reason }), 'Could not cancel the entry'),
   expenseOptions: (brandId) => call(API.get(`${base}/expense-options`, { params: brandId ? { brandId } : {} }), 'Could not load brands and sellers'),

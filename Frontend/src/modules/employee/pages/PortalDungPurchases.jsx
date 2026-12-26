@@ -43,16 +43,37 @@ const Seg = ({ value, onChange, options }) => (
   </div>
 );
 
-const NewPurchase = ({ farmers, preset, onClose, onSaved }) => {
+const formatRate = (paise, mult = 1) => String(Math.round(paise * mult) / 100);
+
+const NewPurchase = ({ farmers, standardRates, preset, onClose, onSaved }) => {
   const [key] = useState(() => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`));
-  const [f, setF] = useState({ purchaseDate: todayIST(), farmerName: preset?.name || '', farmerPhone: preset?.phone || '', village: preset?.village || '', dungType: 'COW', quantity: '', unit: 'KG', rate: '', settlement: 'MONEY', cashPaid: '', paymentMethod: 'CASH', paymentReference: '', biogasQuantity: '', biogasUnit: 'CYLINDER', biogasRate: '', vehicleNo: '', notes: '' });
+  const defaultDungPaise = standardRates?.dungRatePaise ?? null;
+  const [rateCustom, setRateCustom] = useState(false);
+  const [f, setF] = useState({ purchaseDate: todayIST(), farmerName: preset?.name || '', farmerPhone: preset?.phone || '', village: preset?.village || '', dungType: 'COW', quantity: '', unit: 'KG', rate: defaultDungPaise ? formatRate(defaultDungPaise, 1) : '', settlement: 'MONEY', cashPaid: '', paymentMethod: 'CASH', paymentReference: '', biogasQuantity: '', biogasUnit: 'CYLINDER', biogasRate: '', vehicleNo: '', notes: '' });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (defaultDungPaise && !rateCustom) {
+      setF((p) => (p.rate === '' ? { ...p, rate: formatRate(defaultDungPaise, KG_PER[p.unit]) } : p));
+    }
+  }, [defaultDungPaise, rateCustom]);
   const set = (k) => (e) => setF((p) => ({ ...p, [k]: e.target.value }));
+  const onUnitChange = (e) => {
+    const nextUnit = e.target.value;
+    setF((p) => ({
+      ...p,
+      unit: nextUnit,
+      ...(defaultDungPaise && !rateCustom ? { rate: formatRate(defaultDungPaise, KG_PER[nextUnit]) } : {}),
+    }));
+  };
+  const onRateChange = (e) => {
+    setRateCustom(true);
+    setF((p) => ({ ...p, rate: e.target.value }));
+  };
 
   const pickFarmer = (name) => {
     const m = farmers.find((x) => x.name.toLowerCase() === name.trim().toLowerCase());
-    setF((p) => (m ? { ...p, farmerName: name, farmerPhone: p.farmerPhone || m.phone, village: p.village || m.village, dungType: m.dungType || p.dungType, unit: m.lastUnit || p.unit, rate: p.rate || String(m.lastRatePaise / 100) } : { ...p, farmerName: name }));
+    setF((p) => (m ? { ...p, farmerName: name, farmerPhone: p.farmerPhone || m.phone, village: p.village || m.village, dungType: m.dungType || p.dungType, unit: m.lastUnit || p.unit, rate: rateCustom ? p.rate : (m.lastRatePaise ? String(m.lastRatePaise / 100) : (defaultDungPaise ? formatRate(defaultDungPaise, KG_PER[m.lastUnit || p.unit]) : p.rate)) } : { ...p, farmerName: name }));
   };
 
   const amount = lineTotal(f.quantity, f.rate);
@@ -89,9 +110,19 @@ const NewPurchase = ({ farmers, preset, onClose, onSaved }) => {
 
         <div className="grid grid-cols-2 gap-3">
           <Field label="Type of dung"><select className={inputCls} value={f.dungType} onChange={set('dungType')}>{Object.entries(TYPE).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field>
-          <Field label="Unit"><select className={inputCls} value={f.unit} onChange={set('unit')} data-testid="unit"><option value="KG">Kg</option><option value="QUINTAL">Quintal (100 kg)</option><option value="TONNE">Tonne (1000 kg)</option></select></Field>
+          <Field label="Unit"><select className={inputCls} value={f.unit} onChange={onUnitChange} data-testid="unit"><option value="KG">Kg</option><option value="QUINTAL">Quintal (100 kg)</option><option value="TONNE">Tonne (1000 kg)</option></select></Field>
           <Field label={`Quantity (${UNIT[f.unit]}) *`}><input className={inputCls} inputMode="decimal" value={f.quantity} onChange={set('quantity')} placeholder="0" data-testid="qty" /></Field>
-          <Field label={`Rate per ${UNIT[f.unit]} (₹) *`}><input className={inputCls} inputMode="decimal" value={f.rate} onChange={set('rate')} placeholder="0.00" data-testid="rate" /></Field>
+          <Field label={`Rate per ${UNIT[f.unit]} (₹) *`}>
+            <input className={inputCls} inputMode="decimal" value={f.rate} onChange={onRateChange} placeholder="0.00" data-testid="rate" />
+            {defaultDungPaise ? (
+              <span className="mt-1 flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                <span>Standard: {inr(defaultDungPaise * KG_PER[f.unit])} / {UNIT[f.unit]}</span>
+                {rateCustom && f.rate !== formatRate(defaultDungPaise, KG_PER[f.unit]) && (
+                  <button type="button" className="text-emerald-700 font-semibold bg-transparent border-0 p-0 cursor-pointer" onClick={() => { setRateCustom(false); setF((p) => ({ ...p, rate: formatRate(defaultDungPaise, KG_PER[p.unit]) })); }}>Use standard</button>
+                )}
+              </span>
+            ) : null}
+          </Field>
         </div>
 
         <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 flex items-center justify-between gap-3">
@@ -216,6 +247,7 @@ export default function PortalDungPurchases() {
   const [month, setMonth] = useState(todayIST().slice(0, 7));
   const [data, setData] = useState(null);
   const [farmers, setFarmers] = useState([]);
+  const [standardRates, setStandardRates] = useState(null);
   const [error, setError] = useState('');
   const preset = useLocation().state?.farmer || null; // came from a farmer card: open the form for them
   const [adding, setAdding] = useState(Boolean(preset));
@@ -223,7 +255,7 @@ export default function PortalDungPurchases() {
   const [toast, setToast] = useState('');
 
   const load = useCallback(async () => {
-    try { const [d, fr] = await Promise.all([employeePortalService.dungPurchases({ month }), employeePortalService.dungFarmers()]); setData(d); setFarmers(fr.farmers || []); setError(''); } catch (err) { setError(err.message); }
+    try { const [d, fr] = await Promise.all([employeePortalService.dungPurchases({ month }), employeePortalService.dungFarmers()]); setData(d); setFarmers(fr.farmers || []); setStandardRates(fr.standardRates || null); setError(''); } catch (err) { setError(err.message); }
   }, [month]);
   useEffect(() => { setData(null); load(); }, [load]);
 
@@ -268,7 +300,7 @@ export default function PortalDungPurchases() {
           )}
         </>
       )}
-      {adding && <NewPurchase farmers={farmers} preset={preset} onClose={() => setAdding(false)} onSaved={(p) => { setAdding(false); setToast(`Saved ${p.code} — ${p.farmer.name}, ${inr(p.amountPaise)}.`); setTimeout(() => setToast(''), 5000); load(); }} />}
+      {adding && <NewPurchase farmers={farmers} standardRates={standardRates} preset={preset} onClose={() => setAdding(false)} onSaved={(p) => { setAdding(false); setToast(`Saved ${p.code} — ${p.farmer.name}, ${inr(p.amountPaise)}.`); setTimeout(() => setToast(''), 5000); load(); }} />}
       {open && <Detail id={open.id} initial={open} onClose={() => setOpen(null)} onChanged={load} />}
     </div>
   );

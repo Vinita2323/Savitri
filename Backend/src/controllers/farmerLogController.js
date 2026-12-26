@@ -22,6 +22,7 @@ export const farmers = wrap(async (req, res) => res.json({ success: true, farmer
 export const addFarmer = wrap(async (req, res) => res.status(201).json({ success: true, farmer: await svc.createFarmer(who(req), req.body || {}) }));
 export const editFarmer = wrap(async (req, res) => res.json({ success: true, farmer: await svc.updateFarmer(who(req), req.params.id, req.body || {}) }));
 export const addReading = wrap(async (req, res) => res.status(201).json({ success: true, reading: await svc.addReading(who(req), req.params.id, req.body || {}) }));
+export const editReading = wrap(async (req, res) => res.json({ success: true, reading: await svc.updateReading(who(req), req.params.id, req.body || {}) }));
 export const addPayment = wrap(async (req, res) => res.status(201).json({ success: true, ...(await svc.addPayment(who(req), req.params.id, req.body || {})) }));
 export const cancelReading = wrap(async (req, res) => res.json({ success: true, ...(await svc.cancelReading(who(req), req.params.id, req.body?.reason)) }));
 export const cancelPayment = wrap(async (req, res) => res.json({ success: true, ...(await svc.cancelPayment(who(req), req.params.id, req.body?.reason)) }));

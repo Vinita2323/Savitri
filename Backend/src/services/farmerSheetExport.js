@@ -36,7 +36,7 @@ export const billExcel = async (b) => {
   wb.calcProperties.fullCalcOnLoad = true; // totals and zero results are worked out when the file opens
   const ws = wb.addWorksheet('Sheet1', { pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, margins: { left: 0.2, right: 0.2, top: 0.3, bottom: 0.3, header: 0, footer: 0 } } });
   const anyPaid = b.rows.some((r) => r.paidPaise);
-  const cols = [['S.No.', 6], ['Consumer Name', 24], ['Previous Month', 10], ['Current Month', 10], ['Total Reading', 9], ['Rate', 7], ['Amount', 10], ['Dung From Farmer', 10], ['Rate', 7], ['Amount for Dung Purchase', 12], ['Total Bill Payable', 11], ['Previous Due Amount', 11], ['Net Payable Amount', 11], ['Payment received', 11], ...(anyPaid ? [['Paid to Farmer', 11]] : []), ['Payment Due', 11], ['Payment Date', 12], ['Payment Mode', 12], ['Consumer Signature', 14], ['Site Incharge Signature', 14]];
+  const cols = [['S.No.', 6], ['Name of Consumer', 24], ['Biogas Meter No.', 12], ['Previous Month', 10], ['Current Month', 10], ['Total Reading', 9], ['Rate', 7], ['Amount', 10], ['Dung From Farmer', 10], ['Rate', 7], ['Amount for Dung Purchase', 12], ['Total Bill Payable', 11], ['Previous Due Amount', 11], ['Net Payable Amount', 11], ['Payment received', 11], ...(anyPaid ? [['Paid to Farmer', 11]] : []), ['Payment Due', 11], ['Payment Date', 12], ['Payment Mode', 12], ['Consumer Signature', 14], ['Site Incharge Signature', 14]];
   ws.columns = cols.map(([, width]) => ({ width }));
   const at = (name) => ws.getColumn(cols.findIndex(([h]) => h === name) + 1).letter;
   const last = ws.getColumn(cols.length).letter;
@@ -62,7 +62,7 @@ export const billExcel = async (b) => {
     const n = 6 + i;
     const f = (formula, result) => ({ formula, result });
     const values = {
-      'S.No.': i + 1, 'Consumer Name': r.name, 'Previous Month': r.previousReading, 'Current Month': r.currentReading, 'Total Reading': r.units,
+      'S.No.': i + 1, 'Name of Consumer': r.name, 'Biogas Meter No.': r.meterNo, 'Previous Month': r.previousReading, 'Current Month': r.currentReading, 'Total Reading': r.units,
       Amount: r2(r.gasPaise), 'Dung From Farmer': r.dungKg, 'Amount for Dung Purchase': r2(r.dungPaise),
       'Total Bill Payable': f(`${at('Amount')}${n}-${at('Amount for Dung Purchase')}${n}`, r2(r.billPaise)),
       'Previous Due Amount': r2(r.previousDuePaise),

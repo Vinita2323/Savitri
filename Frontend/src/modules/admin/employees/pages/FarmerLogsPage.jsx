@@ -4,6 +4,7 @@ import { EmployeeHeader } from '../components/EmployeeHeader';
 import { adminFarmerService as service } from '../../../../services/farmerLogService';
 import { Badge, Card, Empty, Field, Notice, Spinner, btnDanger, btnGhost, btnPrimary, inputCls, todayIST } from '../../../employee/components/ui';
 import BiogasBill from '../../../employee/components/BiogasBill';
+import BiogasReadings from '../../../employee/components/BiogasReadings';
 import { Balance, InvoiceButton, EXPENSE_TONE, FarmerSheet, Modal, ProofViewer, TYPE_LABEL, day, inr, num } from '../../../employee/components/FarmerLogUi';
 
 const th = 'px-3 py-2';
@@ -187,11 +188,193 @@ const Farmers = ({ brand }) => {
   );
 };
 
+/** Readings site by site: the sites are the brands that have farmers. */
+const Readings = ({ brand }) => {
+  const [brands, setBrands] = useState(null);
+  const [error, setError] = useState('');
+  useEffect(() => { setBrands(null); service.farmers().then((r) => setBrands([...new Map(r.farmers.map((f) => [f.brandId, f.brandName])).entries()])).catch((e) => setError(e.message)); }, [brand]);
+  if (error) return <Notice type="error">{error}</Notice>;
+  if (!brands) return <Spinner />;
+  return brands.length ? <BiogasReadings key={brand} service={service} brands={brands} /> : <Empty>No farmers yet.</Empty>;
+};
+
+/** Configure standard biogas & dung rates (all brands at once or per brand) and report headings per brand / site. */
+const StandardRates = ({ brand, brandsList }) => {
+  const siteBrands = (brandsList || [])
+    .filter((b) => {
+      const id = b.brandId || b.id;
+      return id && id !== 'ALL' && (!b.status || b.status === 'Active');
+    })
+    .map((b) => [b.brandId || b.id, b.name]);
+  const scoped = brand && brand !== 'ALL' ? brand : '';
+  const [mode, setMode] = useState(scoped ? 'ONE' : 'ALL');
+  const [picked, setPicked] = useState('');
+  const allMode = !scoped && mode === 'ALL';
+  const brandId = scoped || (siteBrands.some(([id]) => id === picked) ? picked : siteBrands[0]?.[0] || '');
+  const [form, setForm] = useState(null);
+  const [error, setError] = useState('');
+  const [savedMsg, setSavedMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (scoped) setMode('ONE');
+  }, [scoped]);
+
+  const load = useCallback(() => {
+    if (!brandId) return Promise.resolve();
+    const month = todayIST().slice(0, 7);
+    return service.bill({ month, brandId })
+      .then((r) => {
+        const b = r.bill;
+        setForm({
+          heading: b.heading || '',
+          address: b.address || '',
+          gasRate: String((b.gasRatePaise ?? 2500) / 100),
+          dungRate: String((b.dungRatePaise ?? 50) / 100),
+          applyToExisting: false,
+        });
+        setError('');
+      })
+      .catch((e) => setError(e.message));
+  }, [brandId]);
+
+  useEffect(() => {
+    setForm(null);
+    setError('');
+    setSavedMsg('');
+    load();
+  }, [load, allMode]);
+
+  const set = (k) => (e) => {
+    setSavedMsg('');
+    setForm((p) => ({ ...p, [k]: e.target.value }));
+  };
+
+  const dungPaisePreview = /^\d+(\.\d{1,2})?$/.test(String(form?.dungRate || '').trim())
+    ? Math.round(Number(form.dungRate) * 100)
+    : null;
+
+  const save = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    setError('');
+    setSavedMsg('');
+    try {
+      const payload = allMode
+        ? { gasRate: form.gasRate, dungRate: form.dungRate, applyToExisting: form.applyToExisting, applyToAllBrands: true }
+        : { ...form, brandId };
+      const r = await service.saveBillHeader(payload);
+      const h = r.header;
+      setForm((p) => ({
+        ...p,
+        heading: h.heading !== undefined ? h.heading : p.heading,
+        address: h.address !== undefined ? h.address : p.address,
+        gasRate: String((h.gasRatePaise ?? 2500) / 100),
+        dungRate: String((h.dungRatePaise ?? 50) / 100),
+        applyToExisting: false,
+      }));
+      const updated = h.updatedFarmers ? ` Updated ${h.updatedFarmers} existing active farmer${h.updatedFarmers === 1 ? '' : 's'}.` : '';
+      if (h.allBrands) {
+        setSavedMsg(`Standard rates saved for all ${h.updatedBrands} active brands (and future brands): Biogas ${inr(h.gasRatePaise)} / unit, Dung ${inr(h.dungRatePaise)} / kg.${updated}`);
+      } else {
+        setSavedMsg(`Standard rates saved: Biogas ${inr(h.gasRatePaise)} / unit, Dung ${inr(h.dungRatePaise)} / kg.${updated}`);
+      }
+    } catch (err) {
+      setError(err.message);
+    }
+    setBusy(false);
+  };
+
+  if (!brandId) return <Empty>No active brand/site found to configure rates.</Empty>;
+
+  return (
+    <Card title="Standard biogas & dung rates">
+      <div className="flex flex-col gap-4 max-w-2xl" data-testid="standard-rates">
+        {!scoped && siteBrands.length > 1 && (
+          <div className="inline-flex gap-1 p-1 bg-slate-100 rounded-xl self-start">
+            {[['ALL', `All brands (${siteBrands.length})`], ['ONE', 'Single brand / site']].map(([v, label]) => (
+              <button
+                key={v}
+                type="button"
+                onClick={() => setMode(v)}
+                data-testid={`rates-mode-${v.toLowerCase()}`}
+                className={`px-4 py-1.5 text-xs font-semibold rounded-lg border-0 cursor-pointer ${mode === v ? 'bg-white text-emerald-700 shadow-sm' : 'bg-transparent text-slate-600'}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+        {!scoped && !allMode && siteBrands.length > 1 && (
+          <Field label="Brand / site">
+            <select className={inputCls} value={brandId} onChange={(e) => setPicked(e.target.value)} data-testid="rates-brand">
+              {siteBrands.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+            </select>
+          </Field>
+        )}
+        {allMode && (
+          <Notice type="info">
+            These rates will apply to all <b>{siteBrands.length} active brands</b> and any new brands created in the future. Each brand will keep its own report heading and address.
+          </Notice>
+        )}
+        {error && <Notice type="error">{error}</Notice>}
+        {savedMsg && <Notice type="success">{savedMsg}</Notice>}
+        {!form && !error && <Spinner />}
+        {form && (
+          <form onSubmit={save} className="flex flex-col gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 flex flex-col gap-2">
+                <Field label="Standard Biogas Rate (₹ / unit) *">
+                  <input className={inputCls} inputMode="decimal" value={form.gasRate} onChange={set('gasRate')} placeholder="25.00" data-testid="rates-gas" />
+                </Field>
+                <p className="m-0 text-xs text-slate-500">
+                  {allMode ? 'Automatically assigned to new gas / dung+gas farmers across all brands.' : 'Automatically assigned to every newly added gas or dung+gas farmer for this site.'}
+                </p>
+                <label className="flex items-start gap-2 text-xs text-slate-700 cursor-pointer pt-1">
+                  <input type="checkbox" className="mt-0.5" checked={form.applyToExisting} onChange={(e) => { setSavedMsg(''); setForm((p) => ({ ...p, applyToExisting: e.target.checked })); }} data-testid="rates-apply-existing" />
+                  <span>{allMode ? 'Also update existing active gas / dung+gas farmers across all brands (only affects future readings).' : 'Also update existing active gas / dung+gas farmers to this rate (only affects future readings; past readings stay unchanged).'}</span>
+                </label>
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 flex flex-col gap-2">
+                <Field label="Standard Dung Rate (₹ / kg) *">
+                  <input className={inputCls} inputMode="decimal" value={form.dungRate} onChange={set('dungRate')} placeholder="0.50" data-testid="rates-dung" />
+                </Field>
+                <p className="m-0 text-xs text-slate-500">
+                  Pre-fills on new dung purchases and is used as the default rate on the monthly biogas bill.
+                  {dungPaisePreview !== null && dungPaisePreview > 0 && (
+                    <span className="block font-semibold text-emerald-700 mt-1">
+                      {inr(dungPaisePreview * 100)} / quintal · {inr(dungPaisePreview * 1000)} / tonne
+                    </span>
+                  )}
+                </p>
+              </div>
+            </div>
+            {!allMode && (
+              <div className="border-t border-slate-100 pt-3 flex flex-col gap-3">
+                <p className="m-0 text-xs font-bold text-slate-600">Monthly biogas bill report headings</p>
+                <Field label="Scheme / unit name (second line)">
+                  <input className={inputCls} value={form.heading} onChange={set('heading')} maxLength={200} placeholder="लोहिया स्वच्छ बिहार अभियान | गोबर-धन इकाई" />
+                </Field>
+                <Field label="Address (third line)">
+                  <input className={inputCls} value={form.address} onChange={set('address')} maxLength={200} placeholder="Village - … , Panchayat - … , Block - … , District - …" />
+                </Field>
+              </div>
+            )}
+            <div className="flex justify-end">
+              <button type="submit" className={btnPrimary} disabled={busy} data-testid="rates-save">{busy ? 'Saving…' : allMode ? 'Save for all brands' : 'Save configuration'}</button>
+            </div>
+          </form>
+        )}
+      </div>
+    </Card>
+  );
+};
+
 export const FarmerLogsPage = ({ onNavigate }) => {
-  const { activeBrandId } = useEmployee();
+  const { activeBrandId, brandsList } = useEmployee();
   const [tab, setTab] = useState('expenses');
   const superAdmin = window.location.pathname.startsWith('/super-admin');
-  const tabs = [['expenses', 'Site expenses'], ['farmers', 'Farmers'], ...(superAdmin ? [['categories', 'Categories']] : [])];
+  const tabs = [['expenses', 'Site expenses'], ['farmers', 'Farmers'], ['readings', 'Biogas reading'], ['rates', 'Standard rates'], ...(superAdmin ? [['categories', 'Categories']] : [])];
   return (
     <div className="min-h-screen bg-slate-50 pb-10">
       <EmployeeHeader activeTabName="farmer-logs" onNavigate={onNavigate} />
@@ -200,13 +383,15 @@ export const FarmerLogsPage = ({ onNavigate }) => {
           <h1 className="m-0 text-xl font-bold text-slate-900">Purchases &amp; Farmer Logs</h1>
           <p className="m-0 text-sm text-slate-500">Site expenses waiting for approval, and each farmer's monthly dung and gas sheet.</p>
         </div>
-        <div className="inline-flex gap-1 p-1 bg-slate-100 rounded-xl">
+        <div className="inline-flex flex-wrap gap-1 p-1 bg-slate-100 rounded-xl">
           {tabs.map(([v, label]) => (
             <button key={v} type="button" onClick={() => setTab(v)} data-testid={`tab-${v}`} className={`px-5 py-2 text-sm font-semibold rounded-lg border-0 cursor-pointer ${tab === v ? 'bg-white text-emerald-700 shadow-sm' : 'bg-transparent text-slate-600'}`}>{label}</button>
           ))}
         </div>
         {tab === 'expenses' && <Expenses brand={activeBrandId} />}
         {tab === 'farmers' && <Farmers brand={activeBrandId} />}
+        {tab === 'readings' && <Readings brand={activeBrandId} />}
+        {tab === 'rates' && <StandardRates brand={activeBrandId} brandsList={brandsList} />}
         {tab === 'categories' && superAdmin && <Categories />}
       </div>
     </div>

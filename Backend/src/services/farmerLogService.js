@@ -117,8 +117,12 @@ export const createFarmer = async (who, body) => {
   const same = await Farmer.find({ brandId, nameKey: name.toLowerCase() }).lean();
   if (same.some((f) => !p.phone || !f.phone || f.phone === p.phone)) throw bad('A farmer with this name is already added. For a different person with the same name, enter both phone numbers.');
   const openingReadingMilli = takesGas(p) ? meter(body.openingReading, 'Present meter reading') : 0;
-  const brand = await Brand.findOne({ brandId }).select('name').lean();
-  const f = await Farmer.create({ ...p, brandId, brandName: brand?.name || who.employee.brandName || '', name, nameKey: name.toLowerCase(), openingReadingMilli, gasRatePaise: DEFAULT_GAS_RATE_PAISE, openingDuePaise: oldDue(body), createdBy: who.actor });
+  const [brand, header, fallback] = await Promise.all([
+    Brand.findOne({ brandId }).select('name').lean(),
+    BillHeader.findOne({ brandId }).select('gasRatePaise').lean(),
+    BillHeader.findOne({ brandId: GLOBAL_RATES_ID }).select('gasRatePaise').lean(),
+  ]);
+  const f = await Farmer.create({ ...p, brandId, brandName: brand?.name || who.employee.brandName || '', name, nameKey: name.toLowerCase(), openingReadingMilli, gasRatePaise: header?.gasRatePaise ?? fallback?.gasRatePaise ?? DEFAULT_GAS_RATE_PAISE, openingDuePaise: oldDue(body), createdBy: who.actor });
   return shapeFarmer(f);
 };
 
@@ -185,6 +189,35 @@ const cancelEntry = async (Model, who, id, reason, { latestOnly = false } = {}) 
   await e.save();
   return { id: String(e._id) };
 };
+export const updateReading = async (who, id, body) => {
+  if (!mongoose.Types.ObjectId.isValid(id)) throw new LogError(404, 'Reading not found.');
+  const e = await GasReading.findOne({ _id: id, ...brandFilter(who) });
+  if (!e || e.status !== 'RECORDED') throw new LogError(404, 'Reading not found.');
+  if (who.employee && (e.createdBy?.id !== who.actor.id || istDateString(e.createdAt) !== istDateString())) {
+    throw new LogError(403, 'You can edit your own reading only on the day you saved it. Please ask your admin.');
+  }
+  if (await GasReading.exists({ farmer: e.farmer, status: 'RECORDED', date: { $gt: e.date } })) {
+    throw bad('Only the latest reading can be edited because later readings depend on it.');
+  }
+  const readingMilli = meter(body.reading, 'Meter reading');
+  if (readingMilli < e.previousMilli) {
+    throw bad(`The reading cannot be less than the previous one (${e.previousMilli / 1000}).`);
+  }
+  e.readingMilli = readingMilli;
+  e.unitsMilli = readingMilli - e.previousMilli;
+  e.amountPaise = mulDiv(e.unitsMilli, e.ratePaise, 1000);
+  if (body.note !== undefined) e.note = text(body.note, 300);
+  await e.save();
+  return {
+    id: String(e._id),
+    date: e.date,
+    previous: e.previousMilli / 1000,
+    reading: e.readingMilli / 1000,
+    units: e.unitsMilli / 1000,
+    amountPaise: e.amountPaise,
+  };
+};
+
 export const cancelReading = (who, id, reason) => cancelEntry(GasReading, who, id, reason, { latestOnly: true });
 export const cancelPayment = (who, id, reason) => cancelEntry(FarmerPayment, who, id, reason);
 
@@ -211,20 +244,92 @@ const billBrand = async (who, asked) => {
   return brand;
 };
 
+const GLOBAL_RATES_ID = '__DEFAULT__';
+
+export const getSiteRates = async (brandId) => {
+  const [saved, fallback] = await Promise.all([
+    brandId ? BillHeader.findOne({ brandId }).select('gasRatePaise dungRatePaise').lean() : null,
+    BillHeader.findOne({ brandId: GLOBAL_RATES_ID }).select('gasRatePaise dungRatePaise').lean(),
+  ]);
+  return {
+    gasRatePaise: saved?.gasRatePaise ?? fallback?.gasRatePaise ?? DEFAULT_GAS_RATE_PAISE,
+    dungRatePaise: saved?.dungRatePaise ?? fallback?.dungRatePaise ?? 50,
+  };
+};
+
 const headerOf = async (brand) => {
-  const saved = await BillHeader.findOne({ brandId: brand.brandId }).lean();
+  const [saved, fallback] = await Promise.all([
+    BillHeader.findOne({ brandId: brand.brandId }).lean(),
+    BillHeader.findOne({ brandId: GLOBAL_RATES_ID }).select('gasRatePaise dungRatePaise').lean(),
+  ]);
   return {
     heading: saved?.heading || brand.name,
     address: saved?.address || [brand.city && `District - ${brand.city}`, brand.state].filter(Boolean).join(' , '),
-    dungRatePaise: saved?.dungRatePaise ?? 50,
+    gasRatePaise: saved?.gasRatePaise ?? fallback?.gasRatePaise ?? DEFAULT_GAS_RATE_PAISE,
+    dungRatePaise: saved?.dungRatePaise ?? fallback?.dungRatePaise ?? 50,
   };
 };
 
 export const saveBillHeader = async (who, body) => {
+  const applyToAllBrands = body.applyToAllBrands === true || body.applyToAllBrands === 'true';
+  const applyToExisting = body.applyToExisting === true || body.applyToExisting === 'true';
+
+  if (applyToAllBrands) {
+    if (who.employee || (who.scope && !who.scope.isAll)) {
+      throw new LogError(403, 'Switch to All Brands scope to set standard rates for all brands.');
+    }
+    const fallback = await BillHeader.findOne({ brandId: GLOBAL_RATES_ID }).select('gasRatePaise dungRatePaise').lean();
+    const gasRatePaise = body.gasRate === undefined || body.gasRate === ''
+      ? (fallback?.gasRatePaise ?? DEFAULT_GAS_RATE_PAISE)
+      : money(body.gasRate, 'Biogas rate per unit');
+    const dungRatePaise = body.dungRate === undefined || body.dungRate === ''
+      ? (fallback?.dungRatePaise ?? 50)
+      : money(body.dungRate, 'Dung rate per kg');
+
+    const brands = await Brand.find({ status: 'Active' }).select('brandId').lean();
+    const brandIds = brands.map((b) => b.brandId).filter(Boolean);
+    const ops = [GLOBAL_RATES_ID, ...brandIds].map((id) => ({
+      updateOne: {
+        filter: { brandId: id },
+        update: { $set: { gasRatePaise, dungRatePaise } },
+        upsert: true,
+      },
+    }));
+    if (ops.length) await BillHeader.bulkWrite(ops);
+
+    let updatedFarmers = 0;
+    if (applyToExisting && brandIds.length) {
+      const res = await Farmer.updateMany(
+        { brandId: { $in: brandIds }, active: true, type: { $in: ['GAS', 'BOTH'] } },
+        { $set: { gasRatePaise } }
+      );
+      updatedFarmers = res.modifiedCount || 0;
+    }
+    return { gasRatePaise, dungRatePaise, updatedBrands: brandIds.length, updatedFarmers, allBrands: true };
+  }
+
   const brand = await billBrand(who, body.brandId);
-  const dungRatePaise = body.dungRate === undefined || body.dungRate === '' ? 50 : money(body.dungRate, 'Dung rate per kg');
-  await BillHeader.updateOne({ brandId: brand.brandId }, { $set: { heading: text(body.heading, 200), address: text(body.address, 200), dungRatePaise } }, { upsert: true });
-  return headerOf(brand);
+  const existing = await BillHeader.findOne({ brandId: brand.brandId }).lean();
+  const fallback = existing ? null : await BillHeader.findOne({ brandId: GLOBAL_RATES_ID }).select('gasRatePaise dungRatePaise').lean();
+  const gasRatePaise = body.gasRate === undefined || body.gasRate === ''
+    ? (existing?.gasRatePaise ?? fallback?.gasRatePaise ?? DEFAULT_GAS_RATE_PAISE)
+    : money(body.gasRate, 'Biogas rate per unit');
+  const dungRatePaise = body.dungRate === undefined || body.dungRate === ''
+    ? (existing?.dungRatePaise ?? fallback?.dungRatePaise ?? 50)
+    : money(body.dungRate, 'Dung rate per kg');
+  const set = { gasRatePaise, dungRatePaise };
+  if (body.heading !== undefined) set.heading = text(body.heading, 200);
+  if (body.address !== undefined) set.address = text(body.address, 200);
+  await BillHeader.updateOne({ brandId: brand.brandId }, { $set: set }, { upsert: true });
+  let updatedFarmers = 0;
+  if (applyToExisting) {
+    const res = await Farmer.updateMany(
+      { brandId: brand.brandId, active: true, type: { $in: ['GAS', 'BOTH'] } },
+      { $set: { gasRatePaise } }
+    );
+    updatedFarmers = res.modifiedCount || 0;
+  }
+  return { ...(await headerOf(brand)), updatedFarmers };
 };
 
 export const monthlyBill = async (who, query = {}) => {
@@ -240,7 +345,22 @@ export const monthlyBill = async (who, query = {}) => {
     // a stopped farmer stays on the bill only while something is due or happened this month
     if (!f.active && !sheet.rows.length && !row.duePaise) continue;
     const paid = e.payments.filter((p) => p.direction === 'FROM_FARMER' && p.date >= range.from && p.date <= range.to).pop();
-    rows.push({ id: String(f._id), name: f.name, ...row, paymentDate: paid?.date || '', paymentMode: paid?.method || '' });
+    const read = e.readings.filter((x) => x.date >= range.from && x.date <= range.to).pop();
+    const isLatestRead = Boolean(read && !e.readings.some((x) => x.date > read.date));
+    const canEditReading = Boolean(
+      read && isLatestRead && (!who.employee || (read.createdBy?.id === who.actor.id && istDateString(read.createdAt) === istDateString()))
+    );
+    rows.push({
+      id: String(f._id),
+      name: f.name,
+      meterNo: f.meterNo || '',
+      readingId: read ? String(read._id) : '',
+      readingDate: read?.date || '',
+      canEditReading,
+      ...row,
+      paymentDate: paid?.date || '',
+      paymentMode: paid?.method || '',
+    });
   }
   return { brandId: brand.brandId, brandName: brand.name, month: range.month, monthName: monthLabel(range.month).name, fy: monthLabel(range.month).fy, ...header, rows };
 };

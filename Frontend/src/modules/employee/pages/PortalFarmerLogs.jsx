@@ -4,6 +4,7 @@ import { Plus } from 'lucide-react';
 import { employeeFarmerService as service } from '../../../services/farmerLogService';
 import { Badge, Empty, Field, Notice, Spinner, btnGhost, btnPrimary, inputCls, todayIST } from '../components/ui';
 import BiogasBill from '../components/BiogasBill';
+import BiogasReadings from '../components/BiogasReadings';
 import { Balance, InvoiceButton, EXPENSE_TONE, ChosenFile, FarmerSheet, METHODS, Modal, ProofViewer, TYPE_LABEL, day, inr, num } from '../components/FarmerLogUi';
 
 const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
@@ -272,12 +273,14 @@ export default function PortalFarmerLogs() {
   return (
     <div className="w-full flex flex-col gap-4">
       <h1 className="m-0 text-xl font-bold text-slate-900">Purchases &amp; Farmer Logs</h1>
-      <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-xl">
-        {[['farmers', 'Farmers'], ['expenses', 'Site expenses']].map(([v, label]) => (
+      <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-xl">
+        {[['farmers', 'Farmers'], ['readings', 'Biogas reading'], ['expenses', 'Site expenses']].map(([v, label]) => (
           <button key={v} type="button" onClick={() => setTab(v)} data-testid={`tab-${v}`} className={`py-2 text-[14px] font-semibold rounded-lg border-0 cursor-pointer ${tab === v ? 'bg-white text-emerald-700 shadow-sm' : 'bg-transparent text-slate-600'}`}>{label}</button>
         ))}
       </div>
-      {tab === 'farmers' ? <Farmers /> : <Expenses />}
+      {tab === 'farmers' && <Farmers />}
+      {tab === 'readings' && <BiogasReadings service={service} canEnter />}
+      {tab === 'expenses' && <Expenses />}
     </div>
   );
 }

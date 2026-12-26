@@ -162,6 +162,7 @@ router.get('/farmers', farm.farmers);
 router.post('/farmers', farmLimit, farm.addFarmer);
 router.get('/farmers/:id/sheet', farm.sheet);
 router.post('/farmers/:id/readings', farmLimit, farm.addReading);
+router.put('/farmer-readings/:id', farmLimit, farm.editReading);
 router.post('/farmers/:id/payments', farmLimit, farm.addPayment);
 router.put('/farmer-readings/:id/cancel', farmLimit, farm.cancelReading);
 router.put('/farmer-payments/:id/cancel', farmLimit, farm.cancelPayment);

@@ -83,9 +83,15 @@ const expenseSchema = new mongoose.Schema(
 );
 expenseSchema.index({ employee: 1, idempotencyKey: 1 }, { unique: true, partialFilterExpression: { idempotencyKey: { $type: 'string' } } });
 
-/** The headings a brand's site prints on its monthly biogas bill. */
+/** The headings and standard rates a brand's site uses on its monthly biogas bill and new entries. */
 const reportHeaderSchema = new mongoose.Schema(
-  { brandId: { type: String, required: true, unique: true }, heading: { type: String, default: '', maxlength: 200 }, address: { type: String, default: '', maxlength: 200 }, dungRatePaise: { type: Number, default: 50, min: 0 } },
+  {
+    brandId: { type: String, required: true, unique: true },
+    heading: { type: String, default: '', maxlength: 200 },
+    address: { type: String, default: '', maxlength: 200 },
+    gasRatePaise: { type: Number, default: DEFAULT_GAS_RATE_PAISE, min: 1 },
+    dungRatePaise: { type: Number, default: 50, min: 0 },
+  },
   { timestamps: true }
 );
 

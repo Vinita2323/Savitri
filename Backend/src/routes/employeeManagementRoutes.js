@@ -82,6 +82,7 @@ router.get('/farmers', farm.farmers);
 router.put('/farmers/:id', farm.editFarmer);
 router.get('/farmers/:id/sheet', farm.sheet);
 router.put('/farmer-readings/:id/cancel', farm.cancelReading);
+router.put('/farmer-readings/:id', farm.editReading);
 router.put('/farmer-payments/:id/cancel', farm.cancelPayment);
 router.get('/expense-categories', farm.categories);
 router.post('/expense-categories', superOnly, farm.addCategory);
