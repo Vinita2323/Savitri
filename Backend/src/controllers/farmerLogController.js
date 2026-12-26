@@ -1,5 +1,6 @@
 import fs from 'fs';
 import * as svc from '../services/farmerLogService.js';
+import { renderInvoice } from '../services/farmerInvoicePdf.js';
 import { billExcel, sheetExcel, sheetPdf } from '../services/farmerSheetExport.js';
 import { receiptPath } from '../utils/paymentReceipts.js';
 
@@ -44,16 +45,33 @@ export const sheet = wrap(async (req, res) => {
   return res.send(await (format === 'pdf' ? sheetPdf(data) : sheetExcel(data)));
 });
 
+const sendInvoice = async (res, data) => {
+  const pdf = await renderInvoice(data);
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename="invoice-${data.number}.pdf"`);
+  res.setHeader('Cache-Control', 'private, no-store');
+  return res.end(pdf);
+};
+export const payExpense = wrap(async (req, res) => res.json({ success: true, expense: await svc.payExpense(who(req), req.params.id, req.body || {}) }));
+export const expenseInvoice = wrap(async (req, res) => sendInvoice(res, await svc.expenseInvoice(who(req), req.params.id)));
+export const farmerInvoice = wrap(async (req, res) => sendInvoice(res, await svc.farmerInvoice(who(req), req.params.id, req.params.paymentId)));
+export const dungInvoice = wrap(async (req, res) => sendInvoice(res, await svc.dungEntryInvoice(who(req), req.params.id, req.params.paymentId)));
+
 export const expenses = wrap(async (req, res) => res.json({ success: true, ...(await svc.listExpenses(who(req), req.query)) }));
-export const addExpense = wrap(async (req, res) => res.status(201).json({ success: true, expense: await svc.createExpense(who(req), req.body || {}, req.file) }));
+export const categories = wrap(async (req, res) => res.json({ success: true, categories: await svc.listCategories(who(req)) }));
+export const addCategory = wrap(async (req, res) => res.status(201).json({ success: true, category: await svc.createCategory(req.body || {}) }));
+export const editCategory = wrap(async (req, res) => res.json({ success: true, category: await svc.updateCategory(req.params.key, req.body || {}) }));
+export const expenseOptions = wrap(async (req, res) => res.json({ success: true, ...(await svc.expenseOptions(who(req), req.query)) }));
+export const addExpense = wrap(async (req, res) => res.status(201).json({ success: true, expense: await svc.createExpense(who(req), req.body || {}, req.files) }));
 export const withdrawExpense = wrap(async (req, res) => res.json({ success: true, ...(await svc.withdrawExpense(who(req), req.params.id)) }));
 export const approveExpense = wrap(async (req, res) => res.json({ success: true, expense: await svc.decideExpense(who(req), req.params.id, 'APPROVED') }));
 export const rejectExpense = wrap(async (req, res) => res.json({ success: true, expense: await svc.decideExpense(who(req), req.params.id, 'REJECTED', req.body?.reason) }));
 export const proof = wrap(async (req, res) => {
   const x = await svc.loadExpense(who(req), req.params.id);
-  const file = receiptPath(x.proof?.key);
-  if (!x.proof?.key || !file || !fs.existsSync(file)) return res.status(404).json({ success: false, message: 'The proof file is not available.' });
-  res.setHeader('Content-Type', x.proof.mime);
+  const one = svc.proofsOf(x)[Number(req.query.n) || 0];
+  const file = receiptPath(one?.key);
+  if (!one?.key || !file || !fs.existsSync(file)) return res.status(404).json({ success: false, message: 'The proof file is not available.' });
+  res.setHeader('Content-Type', one.mime);
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Cache-Control', 'private, no-store');
   return fs.createReadStream(file).pipe(res);

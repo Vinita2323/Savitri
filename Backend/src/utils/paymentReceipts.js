@@ -17,6 +17,17 @@ export const receiptUploadMiddleware = (req, res, next) =>
     return res.status(400).json({ success: false, message: 'The receipt could not be read. Send one PDF, JPG, PNG or WEBP file.' });
   });
 
+/** Several proofs on one record (same field name, same size limit for each). */
+export const PROOFS_MAX = 5;
+const many = multer({ storage: multer.memoryStorage(), limits: { fileSize: RECEIPT_MAX, files: PROOFS_MAX } }).array('receipt', PROOFS_MAX);
+export const proofsUploadMiddleware = (req, res, next) =>
+  many(req, res, (err) => {
+    if (!err) return next();
+    if (err.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ success: false, message: 'Each file must be 5 MB or smaller.' });
+    if (err.code === 'LIMIT_FILE_COUNT' || err.code === 'LIMIT_UNEXPECTED_FILE') return res.status(400).json({ success: false, message: `Attach at most ${PROOFS_MAX} files.` });
+    return res.status(400).json({ success: false, message: 'The files could not be read. Send PDF, JPG, PNG or WEBP files.' });
+  });
+
 /** The real type from the file's content, or null when it is not an accepted receipt. */
 export const receiptType = (buffer) => { const t = sniffBill(buffer); return t && ALLOWED.includes(t.ext) ? t : null; };
 

@@ -8,7 +8,7 @@ import { mySalaryH, myPayrollsH, myPayrollH, mySlipH, myPaymentsH, myReceiptH } 
 import { uploadMiddleware as docUpload, listMine as docList, addMine as docAdd, updateMine as docUpdate, deleteMine as docDelete, fileMine as docFile } from '../controllers/employeeDocumentController.js';
 import * as dung from '../controllers/dungPurchaseController.js';
 import * as farm from '../controllers/farmerLogController.js';
-import { receiptUploadMiddleware } from '../utils/paymentReceipts.js';
+import { proofsUploadMiddleware } from '../utils/paymentReceipts.js';
 import { simpleRateLimit } from '../middleware/simpleRateLimit.js';
 import { logPushRegistrationFailures } from '../middleware/logPushRegistration.js';
 import {
@@ -165,8 +165,14 @@ router.post('/farmers/:id/readings', farmLimit, farm.addReading);
 router.post('/farmers/:id/payments', farmLimit, farm.addPayment);
 router.put('/farmer-readings/:id/cancel', farmLimit, farm.cancelReading);
 router.put('/farmer-payments/:id/cancel', farmLimit, farm.cancelPayment);
+router.get('/expense-options', farm.expenseOptions);
+router.post('/expenses/:id/pay', farmLimit, farm.payExpense);
+router.get('/expenses/:id/invoice', farm.expenseInvoice);
+router.get('/farmers/:id/invoices/:paymentId', farm.farmerInvoice);
+router.get('/dung-purchases/:id/payments/:paymentId/invoice', farm.dungInvoice);
+router.get('/expense-categories', farm.categories);
 router.get('/expenses', farm.expenses);
-router.post('/expenses', farmLimit, receiptUploadMiddleware, farm.addExpense);
+router.post('/expenses', farmLimit, proofsUploadMiddleware, farm.addExpense);
 router.get('/expenses/:id/proof', farm.proof);
 router.delete('/expenses/:id', farmLimit, farm.withdrawExpense);
 

@@ -18,7 +18,8 @@ const SIDEBAR_NAV = [
   { to: '/employee/tasks', label: 'My Tasks', icon: CheckSquare },
   { to: '/employee/leaves', label: 'Leave', icon: CalendarCheck },
   { to: '/employee/holidays', label: 'Holidays', icon: CalendarDays },
-  { to: '/employee/dung-purchase', label: 'Dung Purchase', icon: Leaf },
+  // Hidden for now: dung entries are made from a farmer's card in Purchases & Farmers, which still opens the page
+  // { to: '/employee/dung-purchase', label: 'Dung Purchase', icon: Leaf },
   { to: '/employee/farmer-logs', label: 'Purchases & Farmers', icon: ClipboardList },
   { to: '/employee/documents', label: 'My Documents', icon: FolderOpen },
   { to: '/employee/notifications', label: 'Notifications', icon: Bell },

@@ -1,12 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Download, X } from 'lucide-react';
+import { Download, FileText, X } from 'lucide-react';
 import { Badge, Empty, Field, Notice, Spinner, btnDanger, btnGhost, btnPrimary, inputCls, todayIST } from './ui';
 
 export const inr = (paise) => `₹${(Math.abs(paise || 0) / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 export const num = (n) => Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 3 });
 export const day = (d) => (d ? d.split('-').reverse().join('-') : '—');
 export const TYPE_LABEL = { DUNG: 'Gives dung', GAS: 'Takes gas', BOTH: 'Dung + gas' };
-export const CATEGORIES = [['MESS', 'Mess'], ['NATURAL_FARM', 'Natural Farm'], ['BIOGAS_PLANT', 'Biogas Plant'], ['VERMICOMPOST', 'Vermicompost'], ['WASTE_SERVICES', 'Waste Services'], ['OTHER', 'Other / Miscellaneous']];
 export const EXPENSE_TONE = { PENDING: 'amber', APPROVED: 'green', REJECTED: 'red' };
 export const METHODS = [['CASH', 'Cash'], ['UPI', 'UPI'], ['BANK_TRANSFER', 'Bank transfer'], ['OTHER', 'Other']];
 
@@ -33,6 +32,62 @@ export const saveBlob = (data, name) => {
   const a = document.createElement('a');
   a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 4000);
+};
+
+const useBlobUrl = (blob) => {
+  const [url, setUrl] = useState('');
+  useEffect(() => {
+    if (!blob) { setUrl(''); return undefined; }
+    const u = URL.createObjectURL(blob);
+    setUrl(u);
+    return () => URL.revokeObjectURL(u);
+  }, [blob]);
+  return url;
+};
+
+/** Downloads a payment's invoice; says so when it cannot. */
+export const InvoiceButton = ({ load, name, label = 'Invoice', className }) => {
+  const [busy, setBusy] = useState(false);
+  const get = async () => {
+    setBusy(true);
+    try { saveBlob(await load(), `invoice-${name}.pdf`); } catch (e) { window.alert(e.message); }
+    setBusy(false);
+  };
+  return <button type="button" className={className || btnGhost} disabled={busy} onClick={get} data-testid="invoice"><FileText className="w-4 h-4 inline mr-1" />{label}</button>;
+};
+
+/** A photo or PDF shown large, with a download button. */
+export const ProofViewer = ({ blob, name, onClose }) => {
+  const url = useBlobUrl(blob);
+  return (
+    <Modal wide title={name || 'Proof'} onClose={onClose} testId="proof-viewer">
+      <div className="flex flex-col gap-3">
+        {url && (blob.type === 'application/pdf'
+          ? <iframe title={name || 'Proof'} src={url} className="w-full h-[65dvh] border border-slate-200 rounded-xl" />
+          : <img src={url} alt={name || 'Proof'} className="max-w-full max-h-[65dvh] object-contain mx-auto rounded-xl" />)}
+        <button type="button" className={`${btnGhost} self-end`} onClick={() => saveBlob(blob, name || 'proof')}><Download className="w-4 h-4 inline mr-1" />Download</button>
+      </div>
+    </Modal>
+  );
+};
+
+/** The file just chosen on a form, so it can be checked before sending. Click to see it large. */
+export const ChosenFile = ({ file, onRemove }) => {
+  const [open, setOpen] = useState(false);
+  const url = useBlobUrl(file);
+  if (!file || !url) return null;
+  return (
+    <div className="flex items-center gap-2">
+      <button type="button" onClick={() => setOpen(true)} data-testid="proof-preview" className="flex items-center gap-3 p-2 rounded-xl border border-slate-200 bg-slate-50 text-left cursor-pointer w-full">
+        {file.type.startsWith('image/')
+          ? <img src={url} alt="Chosen proof" className="w-20 h-20 object-cover rounded-lg shrink-0" />
+          : <span className="w-20 h-20 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-xs font-bold text-slate-500 shrink-0">PDF</span>}
+        <span className="min-w-0"><span className="block text-[13px] font-semibold text-slate-800 truncate">{file.name}</span><span className="block text-xs font-semibold text-emerald-700">Click to view</span></span>
+      </button>
+      {onRemove && <button type="button" onClick={onRemove} aria-label={`Remove ${file.name}`} className="p-2 rounded-lg border-0 bg-transparent text-rose-500 hover:bg-rose-50 cursor-pointer shrink-0"><X className="w-4 h-4" /></button>}
+      {open && <ProofViewer blob={file} name={file.name} onClose={() => setOpen(false)} />}
+    </div>
+  );
 };
 
 /** One farmer's month: the day-wise sheet, PDF / Excel download, and the entries behind it. */
@@ -94,8 +149,8 @@ export const FarmerSheet = ({ service, farmerId, canCancel, onChanged }) => {
             <div><p className="m-0 mb-1 text-xs font-bold text-slate-600">Meter readings and payments</p>
               {sheet.entries.map((e) => (
                 <div key={e.id} className="flex justify-between items-center gap-3 py-1.5 text-[13px] border-b border-slate-100">
-                  <span className="text-slate-600">{day(e.date)} · {e.kind === 'reading' ? `Meter ${num(e.reading)} (${num(e.units)} units)` : e.direction === 'TO_FARMER' ? 'Paid to farmer' : 'Received from farmer'} · {e.by}</span>
-                  <span className="flex items-center gap-3"><b>{inr(e.amountPaise)}</b>{canCancel && <button type="button" className="text-rose-600 text-xs font-semibold bg-transparent border-0 cursor-pointer" onClick={() => { setCancel(e); setReason(''); }}>Cancel</button>}</span>
+                  <span className="text-slate-600">{day(e.date)} · {e.kind === 'reading' ? `Meter ${num(e.reading)} (${num(e.units)} units)` : e.kind === 'dung' ? `Paid for dung ${e.code}` : e.direction === 'TO_FARMER' ? 'Paid to farmer' : 'Received from farmer'} · {e.by}</span>
+                  <span className="flex items-center gap-3"><b>{inr(e.amountPaise)}</b>{e.kind !== 'reading' && <InvoiceButton load={() => service.farmerInvoice(farmerId, e.id)} name={`${sheet.farmer.name}-${e.date}`} className="text-emerald-700 text-xs font-semibold bg-transparent border-0 cursor-pointer whitespace-nowrap" />}{canCancel && e.kind !== 'dung' && <button type="button" className="text-rose-600 text-xs font-semibold bg-transparent border-0 cursor-pointer" onClick={() => { setCancel(e); setReason(''); }}>Cancel</button>}</span>
                 </div>
               ))}
             </div>

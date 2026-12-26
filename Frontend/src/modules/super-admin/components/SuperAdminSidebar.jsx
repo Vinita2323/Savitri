@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import { NavLink, useNavigate, useLocation } from 'react-router-dom';
 import { useSuperAdmin } from '../context/SuperAdminContext';
 import {
@@ -40,6 +40,8 @@ import {
   FolderTree,
   PackagePlus,
   Leaf,
+  Search,
+  X,
 } from 'lucide-react';
 import { DOCUMENT_PAGES } from '../../../utils/documentPages';
 import { SuperAdminBrandSwitcher } from './SuperAdminBrandSwitcher';
@@ -49,6 +51,24 @@ const DOC_ICONS = { all: FolderOpen, identity: IdCard, address: MapPinned, tax: 
 export const SuperAdminSidebar = () => {
   const { sidebarOpen, setSidebarOpen, logout, superAdmin } = useSuperAdmin();
   const location = useLocation();
+  const navigate = useNavigate();
+  const [query, setQuery] = useState('');
+
+  // Keep the open page's section in view (after a reload, a link from a page, or clearing the search). A menu item that
+  // is already visible is left where it is, so clicking in the menu never makes it jump.
+  const menuRef = useRef(null);
+  useLayoutEffect(() => {
+    const menu = menuRef.current;
+    if (!menu || query) return;
+    const links = [...menu.querySelectorAll('[data-active]')];
+    const box = menu.getBoundingClientRect();
+    const seen = (el) => { const r = el.getBoundingClientRect(); return r.top >= box.top && r.bottom <= box.bottom; };
+    if (!links.length || links.some(seen)) return;
+    const top = (el) => el.getBoundingClientRect().top - box.top + menu.scrollTop;
+    const sectionTop = top(links[0].closest('[data-section]'));
+    // the section heading goes to the top; in a long section, far enough down that the open item is still on screen
+    menu.scrollTop = Math.max(sectionTop, top(links[0]) + links[0].offsetHeight + 12 - menu.clientHeight);
+  }, [location.pathname, query, sidebarOpen]);
 
   const navigationItems = [
     {
@@ -322,6 +342,19 @@ export const SuperAdminSidebar = () => {
     },
   ];
 
+  // Menu search: every typed word must be in the item's name or its section's name. The collapsed (icon) sidebar shows everything.
+  const words = sidebarOpen ? query.trim().toLowerCase().split(/\s+/).filter(Boolean) : [];
+  const shownSections = !words.length
+    ? navigationItems
+    : navigationItems
+        .map((sec) => ({ ...sec, items: sec.items.filter((item) => words.every((w) => `${sec.group} ${item.label}`.toLowerCase().includes(w))) }))
+        .filter((sec) => sec.items.length);
+  const onSearchKey = (e) => {
+    if (e.key === 'Escape') setQuery('');
+    // Enter opens the first match
+    if (e.key === 'Enter' && words.length && shownSections.length) { navigate(shownSections[0].items[0].to); setQuery(''); }
+  };
+
   return (
     <aside
       className={`${
@@ -345,10 +378,35 @@ export const SuperAdminSidebar = () => {
         <SuperAdminBrandSwitcher collapsed={!sidebarOpen} />
       </div>
 
+      {sidebarOpen && (
+        <div className="shrink-0 px-3 pt-3 pb-1">
+          <div className="relative">
+            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-teal-300/60 pointer-events-none" />
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={onSearchKey}
+              placeholder="Search menu..."
+              aria-label="Search menu"
+              data-testid="sa-menu-search"
+              autoComplete="off"
+              className="w-full box-border rounded-xl border border-white/10 bg-[#001c1b]/70 py-2.5 pl-9 pr-9 text-sm text-white placeholder:text-teal-100/40 focus:border-[#79B433] focus:outline-none"
+            />
+            {query && (
+              <button type="button" onClick={() => setQuery('')} aria-label="Clear search" className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md border-none bg-transparent p-1 text-teal-300/70 cursor-pointer hover:text-white">
+                <X size={14} />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Navigation Scrollable Body */}
-      <div className="flex-1 overflow-y-auto py-4 px-3 space-y-5 sidebar-scroll">
-        {navigationItems.map((sec, idx) => (
-          <div key={idx} className={`space-y-1 ${idx > 0 ? 'border-t border-white/10 pt-4' : ''}`}>
+      <div ref={menuRef} className="flex-1 overflow-y-auto py-4 px-3 space-y-5 sidebar-scroll">
+        {words.length > 0 && shownSections.length === 0 && <p className="m-0 px-3 text-sm text-teal-100/60">No menu item matches.</p>}
+        {shownSections.map((sec, idx) => (
+          <div key={idx} data-section className={`space-y-1 ${idx > 0 ? 'border-t border-white/10 pt-4' : ''}`}>
             {sidebarOpen && (
               <h4 className="m-0 mb-2 rounded-r-lg border-l-4 border-[#F7941D] bg-[#F7941D]/10 px-3 py-1.5 text-sm font-bold uppercase leading-snug tracking-wide text-[#F7941D]">
                 {sec.group}
@@ -367,6 +425,8 @@ export const SuperAdminSidebar = () => {
                   <NavLink
                     key={item.to}
                     to={item.to}
+                    onClick={() => setQuery('')}
+                    data-active={isActive || undefined}
                     className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl transition-all text-[15px] font-normal border-none cursor-pointer no-underline ${
                       isActive
                         ? 'bg-[#79B433] text-white font-medium shadow-md shadow-[#001c1b]/60'

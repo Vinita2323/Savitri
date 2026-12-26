@@ -1,7 +1,9 @@
 import mongoose from 'mongoose';
 import Brand from '../models/Brand.model.js';
+import Seller from '../models/Seller.model.js';
+import { sellerScopeFilter } from '../middleware/scopeMiddleware.js';
 import DungPurchase, { PAY_METHODS } from '../models/DungPurchase.model.js';
-import { Farmer, GasReading, FarmerPayment, SiteExpense, BillHeader, FARMER_TYPES, EXPENSE_CATEGORIES, DEFAULT_GAS_RATE_PAISE } from '../models/FarmerLog.model.js';
+import { Farmer, GasReading, FarmerPayment, SiteExpense, BillHeader, ExpenseCategory, FARMER_TYPES, DEFAULT_CATEGORIES, DEFAULT_GAS_RATE_PAISE } from '../models/FarmerLog.model.js';
 import { MoneyError, mulDiv, toPaise } from '../utils/payrollMoney.js';
 import { istDateString, isValidDateString } from './employeeCore.js';
 import { newCode } from './payrollSalary.js';
@@ -148,19 +150,26 @@ export const addReading = async (who, farmerId, body) => {
   return { id: String(r._id), date, previous: previousMilli / 1000, reading: readingMilli / 1000, units: unitsMilli / 1000, amountPaise: r.amountPaise };
 };
 
+/** how a payment was made, checked the same way everywhere */
+const paymentDetails = (body) => {
+  const method = String(body.method || 'CASH');
+  if (!PAY_METHODS.includes(method)) throw bad('Choose how it was paid.');
+  const reference = text(body.reference, 80);
+  if ((method === 'UPI' || method === 'BANK_TRANSFER') && !reference) throw bad('Enter the transaction reference for the UPI / bank payment.');
+  return { method, reference };
+};
+
 export const addPayment = async (who, farmerId, body) => {
   const f = await loadFarmer(who, farmerId);
   const direction = String(body.direction || '');
   if (!['TO_FARMER', 'FROM_FARMER'].includes(direction)) throw bad('Choose whether you paid the farmer or the farmer paid you.');
   const amountPaise = money(body.amount, 'Amount');
-  const method = String(body.method || 'CASH');
-  if (!PAY_METHODS.includes(method)) throw bad('Choose how it was paid.');
-  const reference = text(body.reference, 80);
-  if ((method === 'UPI' || method === 'BANK_TRANSFER') && !reference) throw bad('Enter the transaction reference for the UPI / bank payment.');
+  const { method, reference } = paymentDetails(body);
   const idempotencyKey = body.idempotencyKey ? String(body.idempotencyKey).slice(0, 80) : undefined;
-  if (idempotencyKey && await FarmerPayment.exists({ farmer: f._id, idempotencyKey })) return { duplicate: true };
-  await FarmerPayment.create({ farmer: f._id, brandId: f.brandId, date: pastDate(body.date), direction, amountPaise, method, reference, note: text(body.note, 300), idempotencyKey, createdBy: who.actor });
-  return { duplicate: false };
+  const same = idempotencyKey ? await FarmerPayment.findOne({ farmer: f._id, idempotencyKey }).select('_id').lean() : null;
+  if (same) return { duplicate: true, id: String(same._id) };
+  const paid = await FarmerPayment.create({ code: newCode('FPY'), farmer: f._id, brandId: f.brandId, date: pastDate(body.date), direction, amountPaise, method, reference, note: text(body.note, 300), idempotencyKey, createdBy: who.actor });
+  return { duplicate: false, id: String(paid._id) };
 };
 
 /** A wrong reading or payment is cancelled, never deleted. Employees: their own, on the day they saved it. */
@@ -187,7 +196,8 @@ export const farmerSheet = async (who, id, month) => {
   const entry = (x, kind) => ({ id: String(x._id), kind, date: x.date, amountPaise: x.amountPaise, by: x.createdBy?.name || '', ...(kind === 'reading' ? { reading: x.readingMilli / 1000, units: x.unitsMilli / 1000 } : { direction: x.direction, method: x.method, reference: x.reference }) });
   return {
     farmer: shapeFarmer(f), ...range, ...buildSheet({ from: range.from, to: range.to, carried: carriedOf(f), ...e }),
-    entries: [...e.readings.filter(inMonth).map((x) => entry(x, 'reading')), ...e.payments.filter(inMonth).map((x) => entry(x, 'payment'))].sort((a, b) => b.date.localeCompare(a.date)),
+    entries: [...e.readings.filter(inMonth).map((x) => entry(x, 'reading')), ...e.payments.filter(inMonth).map((x) => entry(x, 'payment')),
+      ...e.dung.flatMap((d) => (d.payments || []).filter((p) => !p.reversed && p.paidOn >= range.from && p.paidOn <= range.to).map((p) => ({ id: String(p._id), kind: 'dung', date: p.paidOn, amountPaise: p.amountPaise, by: p.by?.name || d.employeeName || '', method: p.method, reference: p.reference, code: d.code })))].sort((a, b) => b.date.localeCompare(a.date)),
   };
 };
 
@@ -237,33 +247,110 @@ export const monthlyBill = async (who, query = {}) => {
 
 // ───────────── site expenses ─────────────
 
-export const shapeExpense = (x) => ({
-  id: String(x._id), code: x.code, date: x.date, category: x.category, categoryLabel: EXPENSE_CATEGORIES[x.category], amountPaise: x.amountPaise, note: x.note,
-  status: x.status, rejectReason: x.rejectReason, decidedBy: x.decidedBy?.name || '', employeeName: x.employeeName, employeeCode: x.employeeCode, brandName: x.brandName,
-  proof: publicReceipt(x.proof),
+export const proofsOf = (x) => (x.proofs?.length ? [...x.proofs] : x.proof?.key ? [x.proof] : []);
+
+// ── categories ──
+const OTHER = 'OTHER'; // always offered: it is where the employee types their own message
+
+/** all categories in menu order, "Other" last; the starting list is written the first time it is needed */
+const allCategories = async () => {
+  if (!(await ExpenseCategory.exists({}))) {
+    await ExpenseCategory.bulkWrite(Object.entries(DEFAULT_CATEGORIES).map(([key, label], i) => ({
+      updateOne: { filter: { key }, update: { $setOnInsert: { key, label, labelKey: label.toLowerCase(), active: true, order: key === OTHER ? 1e15 : i } }, upsert: true },
+    })));
+  }
+  return ExpenseCategory.find().sort({ order: 1, createdAt: 1 }).lean();
+};
+const shapeCategory = (c) => ({ key: c.key, label: c.label, active: c.active, fixed: c.key === OTHER });
+const labelsOf = async () => Object.fromEntries((await allCategories()).map((c) => [c.key, c.label]));
+
+export const listCategories = async (who) => (await allCategories()).filter((c) => !who.employee || c.active).map(shapeCategory);
+
+const categoryName = async (body, exceptKey) => {
+  const label = text(body.label, 60);
+  if (label.length < 2) throw bad('Enter the category name.');
+  if (await ExpenseCategory.exists({ labelKey: label.toLowerCase(), key: { $ne: exceptKey || '' } })) throw bad('A category with this name already exists.');
+  return label;
+};
+
+/** Super Admin only (the route checks it) */
+export const createCategory = async (body) => {
+  await allCategories();
+  const label = await categoryName(body);
+  const key = `C_${new mongoose.Types.ObjectId()}`;
+  return shapeCategory(await ExpenseCategory.create({ key, label, labelKey: label.toLowerCase(), order: Date.now() }));
+};
+
+export const updateCategory = async (key, body) => {
+  await allCategories();
+  const c = await ExpenseCategory.findOne({ key: String(key) });
+  if (!c) throw new LogError(404, 'Category not found.');
+  if (c.key === OTHER) throw bad('"Other / Miscellaneous" cannot be changed.');
+  if (body.label !== undefined) { c.label = await categoryName(body, c.key); c.labelKey = c.label.toLowerCase(); }
+  if (body.active !== undefined) c.active = Boolean(body.active);
+  await c.save();
+  return shapeCategory(c);
+};
+
+export const shapeExpense = (x, labels = {}) => ({
+  id: String(x._id), code: x.code, date: x.date, category: x.category, categoryLabel: labels[x.category] || DEFAULT_CATEGORIES[x.category] || x.category, amountPaise: x.amountPaise, note: x.note,
+  sellerName: x.sellerName || '', status: x.status, rejectReason: x.rejectReason, decidedBy: x.decidedBy?.name || '', employeeName: x.employeeName, employeeCode: x.employeeCode, brandName: x.brandName,
+  proofs: proofsOf(x).map(publicReceipt),
+  payment: x.payment?.paidOn ? { code: x.payment.code, paidOn: x.payment.paidOn, method: x.payment.method, reference: x.payment.reference, by: x.payment.by?.name || '' } : null,
 });
 
-export const createExpense = async (who, body, file) => {
+/** approved sellers of one brand, the same ones that brand's admin panel lists */
+const sellersOf = async (brand) => {
+  const sameCity = brand.city ? await Brand.countDocuments({ city: new RegExp(`^${escape(brand.city)}$`, 'i') }) : 0;
+  return { $and: [sellerScopeFilter({ isAll: false, brandId: brand.brandId, brand, city: brand.city, legacyCityFallback: sameCity === 1 }), { status: 'approved' }] };
+};
+const activeBrand = (brandId) => Brand.findOne({ brandId: String(brandId || ''), status: 'Active' }).select('brandId name city').lean();
+
+/** What the "Add expense" form offers: every active brand, and the chosen brand's sellers (names only). */
+export const expenseOptions = async (who, query = {}) => {
+  const brands = await Brand.find({ status: 'Active' }).select('brandId name city').sort({ name: 1 }).lean();
+  const brand = query.brandId ? brands.find((b) => b.brandId === String(query.brandId)) : null;
+  const sellers = brand ? await Seller.find(await sellersOf(brand)).select('businessName ownerName').sort({ businessName: 1 }).limit(1000).lean() : [];
+  return {
+    ownBrandId: who.employee.brandId || '',
+    brands: brands.map((b) => ({ brandId: b.brandId, name: b.name, city: b.city })),
+    sellers: sellers.map((s) => ({ id: String(s._id), name: s.businessName || s.ownerName || 'Seller' })),
+  };
+};
+
+export const createExpense = async (who, body, files = []) => {
   const category = String(body.category || '');
-  if (!EXPENSE_CATEGORIES[category]) throw bad('Choose a category.');
+  const labels = await labelsOf();
+  if (!(await ExpenseCategory.exists({ key: category, active: true }))) throw bad('Choose a category.');
   const amountPaise = money(body.amount, 'Amount');
   const note = text(body.note, 500);
   if (category === 'OTHER' && !note) throw bad('Write what the money was spent on.');
   const date = pastDate(body.date);
-  if (!file) throw bad('Attach a photo or receipt as proof.');
-  const type = receiptType(file.buffer);
-  if (!type) throw bad('The proof must be a PDF, JPG, PNG or WEBP file.');
+  if (!files.length) throw bad('Attach a photo or receipt as proof.');
+  const types = files.map((f) => receiptType(f.buffer));
+  if (types.some((t) => !t)) throw bad('Each proof must be a PDF, JPG, PNG or WEBP file.');
   const e = who.employee;
   const idempotencyKey = body.idempotencyKey ? String(body.idempotencyKey).slice(0, 80) : undefined;
   if (idempotencyKey) {
     const same = await SiteExpense.findOne({ employee: e._id, idempotencyKey });
-    if (same) return shapeExpense(same);
+    if (same) return shapeExpense(same, labels);
   }
-  const proof = await saveReceipt(file, type);
+  // the expense belongs to the chosen brand (its admin approves it); a seller must be one of that brand's
+  const brand = await activeBrand(body.brandId || e.brandId);
+  if (!brand) throw bad('Choose the brand this expense is for.');
+  let seller = null;
+  if (body.sellerId) {
+    seller = mongoose.Types.ObjectId.isValid(body.sellerId) ? await Seller.findOne({ $and: [{ _id: body.sellerId }, await sellersOf(brand)] }).select('businessName ownerName').lean() : null;
+    if (!seller) throw bad('That seller does not belong to the chosen brand.');
+  }
+  // paying is optional: the expense can be saved unpaid and paid later
+  const payment = body.payNow === 'yes' ? { code: newCode('INV'), paidOn: date, ...paymentDetails(body), by: who.actor, at: new Date() } : null;
+  const proofs = [];
   try {
-    return shapeExpense(await SiteExpense.create({ code: newCode('EXP'), employee: e._id, employeeCode: e.employeeId || '', employeeName: e.fullName || '', brandId: e.brandId || '', brandName: e.brandName || '', date, category, amountPaise, note, proof, idempotencyKey }));
+    for (let i = 0; i < files.length; i += 1) proofs.push(await saveReceipt(files[i], types[i]));
+    return shapeExpense(await SiteExpense.create({ code: newCode('EXP'), employee: e._id, employeeCode: e.employeeId || '', employeeName: e.fullName || '', brandId: brand.brandId, brandName: brand.name, sellerId: seller?._id || null, sellerName: seller ? seller.businessName || seller.ownerName || 'Seller' : '', date, category, amountPaise, note, proofs, payment, idempotencyKey }), labels);
   } catch (err) {
-    await removeReceipt(proof.key);
+    await Promise.all(proofs.map((p) => removeReceipt(p.key)));
     throw err;
   }
 };
@@ -271,11 +358,11 @@ export const createExpense = async (who, body, file) => {
 export const listExpenses = async (who, query = {}) => {
   const range = monthRange(query.month, istDateString());
   const filter = { ...(who.employee ? { employee: who.employee._id } : brandFilter(who)), date: { $gte: range.from, $lte: range.to } };
-  if (EXPENSE_CATEGORIES[query.category]) filter.category = query.category;
+  if (query.category) filter.category = String(query.category).slice(0, 40);
   if (['PENDING', 'APPROVED', 'REJECTED'].includes(query.status)) filter.status = query.status;
   const rows = await SiteExpense.find(filter).sort({ date: -1, createdAt: -1 }).limit(500).lean();
   const sum = (s) => rows.filter((r) => r.status === s).reduce((t, r) => t + r.amountPaise, 0);
-  return { month: range.month, expenses: rows.map(shapeExpense), totals: { approvedPaise: sum('APPROVED'), pendingPaise: sum('PENDING'), rejectedPaise: sum('REJECTED') }, truncated: rows.length >= 500 };
+  return { month: range.month, expenses: await labelsOf().then((labels) => rows.map((r) => shapeExpense(r, labels))), totals: { approvedPaise: sum('APPROVED'), pendingPaise: sum('PENDING'), rejectedPaise: sum('REJECTED') }, truncated: rows.length >= 500 };
 };
 
 export const loadExpense = async (who, id) => {
@@ -285,20 +372,84 @@ export const loadExpense = async (who, id) => {
   return x;
 };
 
+/** the employee records paying an expense that was saved unpaid; once only */
+export const payExpense = async (who, id, body) => {
+  const x = await loadExpense(who, id);
+  if (x.status === 'REJECTED') throw bad('This expense was rejected.');
+  const paidOn = pastDate(body.date);
+  const r = await SiteExpense.findOneAndUpdate({ _id: x._id, payment: null, status: { $ne: 'REJECTED' } }, { $set: { payment: { code: newCode('INV'), paidOn, ...paymentDetails(body), by: who.actor, at: new Date() } } }, { new: true });
+  if (!r) throw new LogError(409, 'This expense is already paid.');
+  return shapeExpense(r, await labelsOf());
+};
+
+// ───────────── invoices ─────────────
+
+const companyOf = async (brandId) => {
+  const b = await Brand.findOne({ brandId }).lean();
+  return { name: b?.name || 'Savitri', address: [b?.address, b?.city, b?.state].filter(Boolean).join(', '), contact: b?.contact || '', email: b?.email || '', gst: b?.gst || '' };
+};
+
+export const expenseInvoice = async (who, id) => {
+  const x = await loadExpense(who, id);
+  if (!x.payment?.paidOn) throw new LogError(404, 'This expense is not paid yet, so it has no invoice.');
+  const label = (await labelsOf())[x.category] || x.category;
+  return {
+    company: await companyOf(x.brandId), title: 'EXPENSE PAYMENT INVOICE', number: x.payment.code, date: x.payment.paidOn,
+    partyLabel: 'Paid for', party: x.sellerName ? `Seller: ${x.sellerName}` : label,
+    details: [['Category', label], ['Details', x.note], ['Expense no', x.code], ['Approval', x.status === 'APPROVED' ? 'Approved' : x.status === 'REJECTED' ? 'Rejected' : 'Waiting for approval']],
+    amountPaise: x.amountPaise, method: x.payment.method, reference: x.payment.reference, by: x.payment.by?.name, cancelled: x.status === 'REJECTED',
+  };
+};
+
+const farmerInvoiceData = async (farmer, p, extra) => ({
+  company: await companyOf(farmer.brandId || extra.brandId), date: extra.date, party: [farmer.name, farmer.village, farmer.phone].filter(Boolean).join(', '),
+  amountPaise: p.amountPaise, method: p.method, reference: p.reference, ...extra,
+});
+const dungInvoice = (d, p) => farmerInvoiceData({ ...d.farmer, brandId: d.brandId }, p, {
+  title: 'DUNG PURCHASE PAYMENT INVOICE', number: p.code || `${d.code}-${String(p._id).slice(-4).toUpperCase()}`, date: p.paidOn, partyLabel: 'Paid to (farmer)',
+  details: [['Purchase no', d.code], ['Purchase date', d.purchaseDate.split('-').reverse().join('-')], ['Dung', `${d.quantityMilli / 1000} ${d.unit.toLowerCase()} @ Rs. ${(d.ratePaise / 100).toFixed(2)}`], ['Purchase amount', `Rs. ${(d.amountPaise / 100).toFixed(2)}`]],
+  by: p.by?.name || d.employeeName, cancelled: p.reversed || d.status === 'CANCELLED',
+});
+
+/** A payment on the farmer's account or against one of the farmer's dung entries. */
+export const farmerInvoice = async (who, farmerId, paymentId) => {
+  const f = await loadFarmer(who, farmerId);
+  if (!mongoose.Types.ObjectId.isValid(paymentId)) throw new LogError(404, 'Payment not found.');
+  const own = await FarmerPayment.findOne({ _id: paymentId, farmer: f._id }).lean();
+  if (own) {
+    const toFarmer = own.direction === 'TO_FARMER';
+    return farmerInvoiceData(f, own, {
+      title: toFarmer ? 'FARMER PAYMENT INVOICE' : 'PAYMENT RECEIPT (FROM FARMER)', number: own.code || String(own._id).slice(-8).toUpperCase(), date: own.date,
+      partyLabel: toFarmer ? 'Paid to (farmer)' : 'Received from (farmer)', details: own.note ? [['Note', own.note]] : [], by: own.createdBy?.name, cancelled: own.status === 'CANCELLED',
+    });
+  }
+  const d = (await dungOf(f)).find((x) => (x.payments || []).some((p) => String(p._id) === paymentId));
+  if (!d) throw new LogError(404, 'Payment not found.');
+  return dungInvoice(d, d.payments.find((p) => String(p._id) === paymentId));
+};
+
+/** From the employee's own dung entry. */
+export const dungEntryInvoice = async (who, purchaseId, paymentId) => {
+  const d = mongoose.Types.ObjectId.isValid(purchaseId) ? await DungPurchase.findOne({ _id: purchaseId, employee: who.employee._id }).lean() : null;
+  const p = d?.payments?.find((x) => String(x._id) === String(paymentId));
+  if (!p) throw new LogError(404, 'Payment not found.');
+  return dungInvoice(d, p);
+};
+
 /** admin approves or rejects, once */
 export const decideExpense = async (who, id, decision, reason) => {
   const x = await loadExpense(who, id);
   if (decision === 'REJECTED' && !text(reason, 300)) throw bad('Give a reason for rejecting.');
   const r = await SiteExpense.findOneAndUpdate({ _id: x._id, status: 'PENDING' }, { $set: { status: decision, decidedBy: who.actor, decidedAt: new Date(), rejectReason: decision === 'REJECTED' ? text(reason, 300) : '' } }, { new: true });
   if (!r) throw new LogError(409, 'This expense was already decided.');
-  return shapeExpense(r);
+  return shapeExpense(r, await labelsOf());
 };
 
 /** the employee withdraws their own expense while it is still waiting */
 export const withdrawExpense = async (who, id) => {
   const x = await loadExpense(who, id);
-  const r = await SiteExpense.findOneAndDelete({ _id: x._id, status: 'PENDING' });
-  if (!r) throw new LogError(409, 'Only an expense that is still waiting for approval can be removed.');
-  await removeReceipt(r.proof?.key);
+  const r = await SiteExpense.findOneAndDelete({ _id: x._id, status: 'PENDING', payment: null });
+  if (!r) throw new LogError(409, 'Only an unpaid expense that is still waiting for approval can be removed.');
+  await Promise.all(proofsOf(r).map((p) => removeReceipt(p.key)));
   return { id: String(r._id) };
 };

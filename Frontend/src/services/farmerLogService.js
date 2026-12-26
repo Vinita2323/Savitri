@@ -22,14 +22,22 @@ const serviceFor = (base) => ({
   addReading: (id, body) => call(API.post(`${base}/farmers/${id}/readings`, body), 'Could not save the reading'),
   addPayment: (id, body) => call(API.post(`${base}/farmers/${id}/payments`, body), 'Could not save the payment'),
   cancelEntry: (kind, id, reason) => call(API.put(`${base}/farmer-${kind}s/${id}/cancel`, { reason }), 'Could not cancel the entry'),
+  expenseOptions: (brandId) => call(API.get(`${base}/expense-options`, { params: brandId ? { brandId } : {} }), 'Could not load brands and sellers'),
+  categories: () => call(API.get(`${base}/expense-categories`), 'Could not load categories'),
+  addCategory: (label) => call(API.post(`${base}/expense-categories`, { label }), 'Could not add the category'),
+  editCategory: (key, body) => call(API.put(`${base}/expense-categories/${key}`, body), 'Could not save the category'),
+  payExpense: (id, body) => call(API.post(`${base}/expenses/${id}/pay`, body), 'Could not save the payment'),
+  expenseInvoice: (id) => blob(`${base}/expenses/${id}/invoice`),
+  farmerInvoice: (farmerId, paymentId) => blob(`${base}/farmers/${farmerId}/invoices/${paymentId}`),
+  dungInvoice: (purchaseId, paymentId) => blob(`${base}/dung-purchases/${purchaseId}/payments/${paymentId}/invoice`),
   expenses: (params) => call(API.get(`${base}/expenses`, { params }), 'Could not load expenses'),
-  addExpense: (fields, file) => {
+  addExpense: (fields, files = []) => {
     const fd = new FormData();
     Object.entries(fields).forEach(([k, v]) => fd.append(k, v));
-    if (file) fd.append('receipt', file);
+    files.forEach((file) => fd.append('receipt', file));
     return call(API.post(`${base}/expenses`, fd, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 120000 }), 'Could not save the expense');
   },
-  proof: (id) => blob(`${base}/expenses/${id}/proof`),
+  proof: (id, n = 0) => blob(`${base}/expenses/${id}/proof`, { n }),
   withdrawExpense: (id) => call(API.delete(`${base}/expenses/${id}`), 'Could not remove the expense'),
   decideExpense: (id, decision, reason) => call(API.put(`${base}/expenses/${id}/${decision}`, { reason }), 'Could not save the decision'),
 });

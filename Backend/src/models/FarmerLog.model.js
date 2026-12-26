@@ -1,7 +1,8 @@
 import mongoose from 'mongoose';
 
 export const FARMER_TYPES = ['DUNG', 'GAS', 'BOTH'];
-export const EXPENSE_CATEGORIES = { MESS: 'Mess', NATURAL_FARM: 'Natural Farm', BIOGAS_PLANT: 'Biogas Plant', VERMICOMPOST: 'Vermicompost', WASTE_SERVICES: 'Waste Services', OTHER: 'Other / Miscellaneous' };
+/** The categories a new installation starts with; Super Admin manages the list from then on. */
+export const DEFAULT_CATEGORIES = { MESS: 'Mess', NATURAL_FARM: 'Natural Farm', BIOGAS_PLANT: 'Biogas Plant', VERMICOMPOST: 'Vermicompost', WASTE_SERVICES: 'Waste Services', OTHER: 'Other / Miscellaneous' };
 export const DEFAULT_GAS_RATE_PAISE = 2500; // Rs 25 per meter unit
 
 const by = { id: { type: String, default: '' }, name: { type: String, default: '' }, role: { type: String, default: '' } };
@@ -49,7 +50,7 @@ readingSchema.index({ farmer: 1, date: 1 }, { unique: true, partialFilterExpress
 
 /** Money settled on the farmer's account (not against one dung entry). */
 const paymentSchema = new mongoose.Schema(
-  { ...entry, direction: { type: String, enum: ['TO_FARMER', 'FROM_FARMER'], required: true }, amountPaise: paise, method: { type: String, required: true }, reference: { type: String, default: '', maxlength: 80 }, idempotencyKey: { type: String, default: undefined } },
+  { ...entry, code: { type: String, default: '' }, direction: { type: String, enum: ['TO_FARMER', 'FROM_FARMER'], required: true }, amountPaise: paise, method: { type: String, required: true }, reference: { type: String, default: '', maxlength: 80 }, idempotencyKey: { type: String, default: undefined } },
   { timestamps: true }
 );
 paymentSchema.index({ farmer: 1, idempotencyKey: 1 }, { unique: true, partialFilterExpression: { idempotencyKey: { $type: 'string' } } });
@@ -63,15 +64,19 @@ const expenseSchema = new mongoose.Schema(
     employeeName: { type: String, default: '' },
     brandId: { type: String, default: '', index: true },
     brandName: { type: String, default: '' },
+    sellerId: { type: mongoose.Schema.Types.ObjectId, ref: 'Seller', default: null, index: true }, // only when the expense is for a seller
+    sellerName: { type: String, default: '' },
     date: { type: String, required: true, index: true },
-    category: { type: String, enum: Object.keys(EXPENSE_CATEGORIES), required: true },
+    category: { type: String, required: true }, // key of an ExpenseCategory
     amountPaise: paise,
     note: { type: String, default: '', maxlength: 500 },
-    proof: { key: String, name: String, mime: String, size: Number },
+    proof: { key: String, name: String, mime: String, size: Number }, // expenses saved with a single file
+    proofs: [{ _id: false, key: String, name: String, mime: String, size: Number }],
     status: { type: String, enum: ['PENDING', 'APPROVED', 'REJECTED'], default: 'PENDING', index: true },
     decidedBy: by,
     decidedAt: { type: Date, default: null },
     rejectReason: { type: String, default: '', maxlength: 300 },
+    payment: { type: { code: String, paidOn: String, method: String, reference: String, by, at: Date }, default: null, _id: false }, // null = not paid yet
     idempotencyKey: { type: String, default: undefined },
   },
   { timestamps: true }
@@ -84,9 +89,16 @@ const reportHeaderSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+/** One shared list for all brands. A category is hidden, never deleted, so past expenses keep their name. */
+const categorySchema = new mongoose.Schema(
+  { key: { type: String, required: true, unique: true }, label: { type: String, required: true, maxlength: 60 }, labelKey: { type: String, required: true, unique: true }, active: { type: Boolean, default: true }, order: { type: Number, default: 100 } },
+  { timestamps: true }
+);
+
 const model = (name, schema) => mongoose.models[name] || mongoose.model(name, schema);
 export const Farmer = model('Farmer', farmerSchema);
 export const BillHeader = model('BillHeader', reportHeaderSchema);
+export const ExpenseCategory = model('ExpenseCategory', categorySchema);
 export const GasReading = model('GasReading', readingSchema);
 export const FarmerPayment = model('FarmerPayment', paymentSchema);
 export const SiteExpense = model('SiteExpense', expenseSchema);

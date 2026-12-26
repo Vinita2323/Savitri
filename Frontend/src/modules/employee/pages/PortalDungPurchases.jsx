@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Droplets, Leaf, Plus, Wallet, X } from 'lucide-react';
 import { useLocation } from 'react-router-dom';
+import { InvoiceButton } from '../components/FarmerLogUi';
+import { employeeFarmerService } from '../../../services/farmerLogService';
 import employeePortalService from '../../../services/employeePortalService';
 import { Badge, Empty, Field, Notice, Spinner, btnDanger, btnGhost, btnPrimary, fmtDate, inputCls, todayIST } from '../components/ui';
 
@@ -178,7 +180,7 @@ const Detail = ({ id, initial, onClose, onChanged }) => {
         </div>
         {p.payments.length > 0 && (
           <div><p className="m-0 mb-1 text-xs font-bold text-slate-600">Payments to the farmer</p>
-            {p.payments.map((x) => <div key={x.id} className="flex justify-between text-[13px] py-1"><span className="text-slate-500">{fmtDate(`${x.paidOn}T12:00:00+05:30`)} · {METHOD[x.method]}{x.reference ? ` · ${x.reference}` : ''}</span><b>{inr(x.amountPaise)}</b></div>)}
+            {p.payments.map((x) => <div key={x.id} className="flex justify-between text-[13px] py-1"><span className="text-slate-500">{fmtDate(`${x.paidOn}T12:00:00+05:30`)} · {METHOD[x.method]}{x.reference ? ` · ${x.reference}` : ''}</span><span className="flex items-center gap-2"><b>{inr(x.amountPaise)}</b><InvoiceButton load={() => employeeFarmerService.dungInvoice(id, x.id)} name={p.code} className="text-emerald-700 text-xs font-semibold bg-transparent border-0 cursor-pointer whitespace-nowrap" /></span></div>)}
           </div>
         )}
 

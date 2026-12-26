@@ -4,14 +4,66 @@ import { EmployeeHeader } from '../components/EmployeeHeader';
 import { adminFarmerService as service } from '../../../../services/farmerLogService';
 import { Badge, Card, Empty, Field, Notice, Spinner, btnDanger, btnGhost, btnPrimary, inputCls, todayIST } from '../../../employee/components/ui';
 import BiogasBill from '../../../employee/components/BiogasBill';
-import { Balance, CATEGORIES, EXPENSE_TONE, FarmerSheet, Modal, TYPE_LABEL, day, inr, num, saveBlob } from '../../../employee/components/FarmerLogUi';
+import { Balance, InvoiceButton, EXPENSE_TONE, FarmerSheet, Modal, ProofViewer, TYPE_LABEL, day, inr, num } from '../../../employee/components/FarmerLogUi';
 
 const th = 'px-3 py-2';
+
+/** Super Admin: the one list of expense categories employees choose from, for all brands. */
+const Categories = () => {
+  const [list, setList] = useState(null);
+  const [name, setName] = useState('');
+  const [editing, setEditing] = useState(null); // { key, label }
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(() => service.categories().then((r) => setList(r.categories)).catch((e) => setError(e.message)), []);
+  useEffect(() => { load(); }, [load]);
+  const run = async (fn) => { setBusy(true); setError(''); try { await fn(); await load(); } catch (e) { setError(e.message); } setBusy(false); };
+  const add = (e) => { e.preventDefault(); run(async () => { await service.addCategory(name); setName(''); }); };
+  const rename = (e) => { e.preventDefault(); run(async () => { await service.editCategory(editing.key, { label: editing.label }); setEditing(null); }); };
+
+  return (
+    <Card title="Expense categories (all brands)">
+      <div className="flex flex-col gap-3 max-w-xl">
+        {error && <Notice type="error">{error}</Notice>}
+        <form onSubmit={add} className="flex gap-2">
+          <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} maxLength={60} placeholder="New category, e.g. Transport" data-testid="category-name" />
+          <button type="submit" className={`${btnPrimary} whitespace-nowrap`} disabled={busy || !name.trim()} data-testid="category-add">Add category</button>
+        </form>
+        {!list && !error && <Spinner />}
+        {(list || []).map((c) => (
+          <div key={c.key} className="flex flex-wrap items-center justify-between gap-2 py-2 border-b border-slate-100" data-testid="category-row">
+            {editing?.key === c.key ? (
+              <form onSubmit={rename} className="flex gap-2 flex-1">
+                <input className={inputCls} value={editing.label} onChange={(e) => setEditing({ ...editing, label: e.target.value })} maxLength={60} autoFocus data-testid="category-rename" />
+                <button type="submit" className={btnPrimary} disabled={busy}>Save</button>
+                <button type="button" className={btnGhost} onClick={() => setEditing(null)}>Cancel</button>
+              </form>
+            ) : (
+              <>
+                <span className={`text-sm font-semibold ${c.active ? 'text-slate-800' : 'text-slate-400'}`}>{c.label}{!c.active && <span className="ml-2"><Badge tone="slate">Hidden</Badge></span>}</span>
+                {c.fixed ? <span className="text-xs text-slate-400">Always available</span> : (
+                  <span className="flex gap-2">
+                    <button type="button" className={btnGhost} onClick={() => setEditing({ key: c.key, label: c.label })} data-testid="category-edit">Rename</button>
+                    <button type="button" className={btnGhost} disabled={busy} onClick={() => run(() => service.editCategory(c.key, { active: !c.active }))} data-testid="category-toggle">{c.active ? 'Hide' : 'Show'}</button>
+                  </span>
+                )}
+              </>
+            )}
+          </div>
+        ))}
+        <p className="m-0 text-xs text-slate-500">A hidden category can no longer be chosen. Expenses already saved under it keep it.</p>
+      </div>
+    </Card>
+  );
+};
 
 const Expenses = ({ brand }) => {
   const [filters, setFilters] = useState({ month: todayIST().slice(0, 7), category: '', status: '' });
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
+  const [viewing, setViewing] = useState(null); // { blob, name }
+  const [categories, setCategories] = useState([]);
+  useEffect(() => { service.categories().then((r) => setCategories(r.categories)).catch((e) => setError(e.message)); }, []);
   const [reject, setReject] = useState(null);
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
@@ -24,7 +76,7 @@ const Expenses = ({ brand }) => {
     <div className="space-y-4">
       <div className="flex flex-wrap items-end gap-2">
         <label className="text-xs font-semibold text-slate-500">Month<input type="month" className={`${inputCls} mt-1`} value={filters.month} onChange={set('month')} /></label>
-        <label className="text-xs font-semibold text-slate-500">Category<select className={`${inputCls} mt-1`} value={filters.category} onChange={set('category')}><option value="">All</option>{CATEGORIES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+        <label className="text-xs font-semibold text-slate-500">Category<select className={`${inputCls} mt-1`} value={filters.category} onChange={set('category')}><option value="">All</option>{categories.map((c) => <option key={c.key} value={c.key}>{c.label}{c.active ? '' : ' (hidden)'}</option>)}</select></label>
         <label className="text-xs font-semibold text-slate-500">Status<select className={`${inputCls} mt-1`} value={filters.status} onChange={set('status')}><option value="">All</option><option value="PENDING">Waiting</option><option value="APPROVED">Approved</option><option value="REJECTED">Rejected</option></select></label>
       </div>
       {error && <Notice type="error">{error}</Notice>}
@@ -33,13 +85,14 @@ const Expenses = ({ brand }) => {
         <Card title={`Approved ${inr(data.totals.approvedPaise)} · Waiting ${inr(data.totals.pendingPaise)}`}>
           {data.expenses.length === 0 ? <Empty>No expenses.</Empty> : (
             <div className="overflow-x-auto"><table className="w-full text-sm">
-              <thead><tr className="text-left text-xs text-slate-500">{['Date', 'Employee', 'Brand', 'Category', 'Details', 'Amount', 'Proof', 'Status'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
+              <thead><tr className="text-left text-xs text-slate-500">{['Date', 'Employee', 'Brand', 'Category', 'Details', 'Amount', 'Payment', 'Proof', 'Status'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
               <tbody>{data.expenses.map((x) => (
                 <tr key={x.id} className="border-t border-slate-100" data-testid="expense-row">
-                  <td className={`${th} whitespace-nowrap`}>{day(x.date)}</td><td className={th}>{x.employeeName}<span className="block text-xs text-slate-400">{x.employeeCode}</span></td><td className={th}>{x.brandName}</td><td className={th}>{x.categoryLabel}</td>
+                  <td className={`${th} whitespace-nowrap`}>{day(x.date)}</td><td className={th}>{x.employeeName}<span className="block text-xs text-slate-400">{x.employeeCode}</span></td><td className={th}>{x.brandName}{x.sellerName && <span className="block text-xs text-slate-500">Seller: {x.sellerName}</span>}</td><td className={th}>{x.categoryLabel}</td>
                   <td className={th}>{x.note || '—'}{x.rejectReason && <span className="block text-xs text-rose-600">{x.rejectReason}</span>}</td>
                   <td className={`${th} font-bold whitespace-nowrap`}>{inr(x.amountPaise)}</td>
-                  <td className={th}>{x.proof && <button type="button" className={btnGhost} onClick={() => run(async () => saveBlob(await service.proof(x.id), x.proof.name))}>Download</button>}</td>
+                  <td className={`${th} whitespace-nowrap`}>{x.payment ? <><span className="block text-xs font-semibold text-emerald-700">Paid {day(x.payment.paidOn)}</span><InvoiceButton load={() => service.expenseInvoice(x.id)} name={x.payment.code} /></> : <span className="text-xs font-semibold text-amber-700">Not paid</span>}</td>
+                  <td className={th}><span className="flex flex-wrap gap-1">{x.proofs.map((p, n) => <button key={n} type="button" className={btnGhost} data-testid="view-proof" title={p.name} onClick={() => run(async () => setViewing({ blob: await service.proof(x.id, n), name: p.name }))}>{x.proofs.length > 1 ? n + 1 : 'View'}</button>)}</span></td>
                   <td className={th}>{x.status === 'PENDING' ? (
                     <span className="flex gap-2">
                       <button type="button" className={btnPrimary} disabled={busy} data-testid="approve" onClick={() => run(async () => { await service.decideExpense(x.id, 'approve'); await load(); })}>Approve</button>
@@ -52,6 +105,7 @@ const Expenses = ({ brand }) => {
           )}
         </Card>
       )}
+      {viewing && <ProofViewer {...viewing} onClose={() => setViewing(null)} />}
       {reject && (
         <Modal title={`Reject ${inr(reject.amountPaise)} expense`} onClose={() => setReject(null)}>
           <div className="flex flex-col gap-3">
@@ -136,6 +190,8 @@ const Farmers = ({ brand }) => {
 export const FarmerLogsPage = ({ onNavigate }) => {
   const { activeBrandId } = useEmployee();
   const [tab, setTab] = useState('expenses');
+  const superAdmin = window.location.pathname.startsWith('/super-admin');
+  const tabs = [['expenses', 'Site expenses'], ['farmers', 'Farmers'], ...(superAdmin ? [['categories', 'Categories']] : [])];
   return (
     <div className="min-h-screen bg-slate-50 pb-10">
       <EmployeeHeader activeTabName="farmer-logs" onNavigate={onNavigate} />
@@ -144,12 +200,14 @@ export const FarmerLogsPage = ({ onNavigate }) => {
           <h1 className="m-0 text-xl font-bold text-slate-900">Purchases &amp; Farmer Logs</h1>
           <p className="m-0 text-sm text-slate-500">Site expenses waiting for approval, and each farmer's monthly dung and gas sheet.</p>
         </div>
-        <div className="inline-grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-xl">
-          {[['expenses', 'Site expenses'], ['farmers', 'Farmers']].map(([v, label]) => (
+        <div className="inline-flex gap-1 p-1 bg-slate-100 rounded-xl">
+          {tabs.map(([v, label]) => (
             <button key={v} type="button" onClick={() => setTab(v)} data-testid={`tab-${v}`} className={`px-5 py-2 text-sm font-semibold rounded-lg border-0 cursor-pointer ${tab === v ? 'bg-white text-emerald-700 shadow-sm' : 'bg-transparent text-slate-600'}`}>{label}</button>
           ))}
         </div>
-        {tab === 'expenses' ? <Expenses brand={activeBrandId} /> : <Farmers brand={activeBrandId} />}
+        {tab === 'expenses' && <Expenses brand={activeBrandId} />}
+        {tab === 'farmers' && <Farmers brand={activeBrandId} />}
+        {tab === 'categories' && superAdmin && <Categories />}
       </div>
     </div>
   );
