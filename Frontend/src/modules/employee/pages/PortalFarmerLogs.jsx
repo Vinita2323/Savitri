@@ -82,7 +82,7 @@ const PaymentDone = ({ farmer, id, onClose }) => (
   <Modal title="Payment saved" onClose={onClose} testId="payment-done">
     <div className="flex flex-col gap-3">
       <Notice type="success">The payment for {farmer.name} is recorded and its invoice is ready. It is also in the farmer's monthly sheet.</Notice>
-      <InvoiceButton load={() => service.farmerInvoice(farmer.id, id)} name={farmer.name} label="Download invoice" className={btnPrimary} />
+      <InvoiceButton load={() => service.farmerInvoice(farmer.id, id)} name={farmer.name} label="View invoice" className={btnPrimary} />
       <button type="button" className={btnGhost} onClick={onClose}>Close</button>
     </div>
   </Modal>

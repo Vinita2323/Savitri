@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Download, FileText, X } from 'lucide-react';
 import { Badge, Empty, Field, Notice, Spinner, btnDanger, btnGhost, btnPrimary, inputCls, todayIST } from './ui';
 
@@ -45,15 +46,21 @@ const useBlobUrl = (blob) => {
   return url;
 };
 
-/** Downloads a payment's invoice; says so when it cannot. */
+/** Opens a payment's invoice on screen, with a download button; says so when it cannot. */
 export const InvoiceButton = ({ load, name, label = 'Invoice', className }) => {
   const [busy, setBusy] = useState(false);
+  const [shown, setShown] = useState(null);
   const get = async () => {
     setBusy(true);
-    try { saveBlob(await load(), `invoice-${name}.pdf`); } catch (e) { window.alert(e.message); }
+    try { setShown(await load()); } catch (e) { window.alert(e.message); }
     setBusy(false);
   };
-  return <button type="button" className={className || btnGhost} disabled={busy} onClick={get} data-testid="invoice"><FileText className="w-4 h-4 inline mr-1" />{label}</button>;
+  return (
+    <>
+      <button type="button" className={className || btnGhost} disabled={busy} onClick={get} data-testid="invoice"><FileText className="w-4 h-4 inline mr-1" />{busy ? 'Opening…' : label}</button>
+      {shown && createPortal(<ProofViewer blob={shown} name={`invoice-${name}.pdf`} onClose={() => setShown(null)} />, document.body)}
+    </>
+  );
 };
 
 /** A photo or PDF shown large, with a download button. */
