@@ -91,8 +91,35 @@ export const employeePortalService = {
   // Dung purchases from farmers
   dungPurchases: (params) => unwrap(API.get(`${P}/dung-purchases`, { params }), 'Could not load dung purchases'),
   dungFarmers: () => unwrap(API.get(`${P}/dung-purchases/farmers`), 'Could not load farmers'),
-  addDungPurchase: (body) => unwrap(API.post(`${P}/dung-purchases`, body), 'Could not save the purchase'),
-  settleDungPurchase: (id, body) => unwrap(API.post(`${P}/dung-purchases/${id}/settle`, body), 'Could not save the payment'),
+  addDungPurchase: (body, file = null, billFile = null) => {
+    if (!file && !billFile) return unwrap(API.post(`${P}/dung-purchases`, body), 'Could not save the purchase');
+    const fd = new FormData();
+    Object.entries(body || {}).forEach(([k, v]) => { if (v !== undefined && v !== null) fd.append(k, v); });
+    if (file) fd.append('receipt', file);
+    if (billFile) fd.append('billProof', billFile);
+    return unwrap(API.post(`${P}/dung-purchases`, fd, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 120000 }), 'Could not save the purchase');
+  },
+  dungProof: async (id) => {
+    try { return (await API.get(`${P}/dung-purchases/${id}/proof`, { responseType: 'blob', timeout: 120000 })).data; } catch (err) {
+      let message = 'Could not load the photo';
+      try { message = JSON.parse(await err.response.data.text()).message || message; } catch { /* not JSON */ }
+      throw new Error(message);
+    }
+  },
+  dungPaymentProof: async (id, paymentId) => {
+    try { return (await API.get(`${P}/dung-purchases/${id}/payments/${paymentId}/proof`, { responseType: 'blob', timeout: 120000 })).data; } catch (err) {
+      let message = 'Could not load the bill proof';
+      try { message = JSON.parse(await err.response.data.text()).message || message; } catch { /* not JSON */ }
+      throw new Error(message);
+    }
+  },
+  settleDungPurchase: (id, body, billFile = null) => {
+    if (!billFile) return unwrap(API.post(`${P}/dung-purchases/${id}/settle`, body), 'Could not save the payment');
+    const fd = new FormData();
+    Object.entries(body || {}).forEach(([k, v]) => { if (v !== undefined && v !== null) fd.append(k, v); });
+    fd.append('receipt', billFile);
+    return unwrap(API.post(`${P}/dung-purchases/${id}/settle`, fd, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 120000 }), 'Could not save the payment');
+  },
   cancelDungPurchase: (id, reason) => unwrap(API.put(`${P}/dung-purchases/${id}/cancel`, { reason }), 'Could not cancel the purchase'),
   documents: () => unwrap(API.get(`${P}/documents`), 'Could not load your documents'),
   addDocument: (fields, file, onProgress) => {

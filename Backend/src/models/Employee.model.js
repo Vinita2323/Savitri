@@ -60,6 +60,22 @@ const employeeSchema = new mongoose.Schema(
       type: String,
       default: 'Fashion Gallary',
     },
+    // All brands this staff member belongs to (always includes primary brandId).
+    brandIds: {
+      type: [String],
+      default: [],
+      index: true,
+    },
+    brands: {
+      type: [
+        {
+          _id: false,
+          brandId: { type: String, required: true, trim: true },
+          brandName: { type: String, default: '', trim: true },
+        },
+      ],
+      default: [],
+    },
     storeId: {
       type: String,
       default: '',
@@ -177,7 +193,29 @@ const employeeSchema = new mongoose.Schema(
 );
 
 employeeSchema.index({ brandId: 1, employmentStatus: 1 });
+employeeSchema.index({ brandIds: 1, employmentStatus: 1 });
 employeeSchema.index({ department: 1, designation: 1 });
+
+// Keep brandIds and brands in sync with the primary brandId/brandName.
+// Note: Mongoose 9+ does not pass `next` to synchronous pre('save') hooks.
+employeeSchema.pre('save', function syncBrands() {
+  const primaryId = String(this.brandId || '').trim();
+  const primaryName = String(this.brandName || '').trim();
+  if (primaryId) {
+    const map = new Map();
+    map.set(primaryId, primaryName || primaryId);
+    (this.brands || []).forEach((b) => {
+      const id = String(b?.brandId || '').trim();
+      if (id && !map.has(id)) map.set(id, String(b?.brandName || '').trim() || id);
+    });
+    (this.brandIds || []).forEach((raw) => {
+      const id = String(raw || '').trim();
+      if (id && !map.has(id)) map.set(id, id);
+    });
+    this.brandIds = [...map.keys()];
+    this.brands = [...map.entries()].map(([brandId, brandName]) => ({ brandId, brandName }));
+  }
+});
 
 const Employee = mongoose.model('Employee', employeeSchema);
 export default Employee;

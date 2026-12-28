@@ -50,6 +50,7 @@ const schema = new mongoose.Schema(
 
     vehicleNo: { type: String, default: '', trim: true, maxlength: 20 },
     notes: { type: String, default: '', trim: true, maxlength: 500 },
+    proof: { key: String, name: String, mime: String, size: Number },
 
     status: { type: String, enum: ['RECORDED', 'CANCELLED'], default: 'RECORDED', index: true },
     cancelledAt: { type: Date, default: null },

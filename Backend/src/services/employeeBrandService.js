@@ -108,3 +108,65 @@ export const changeEmployeeBrand = async (employeeId, toBrandId) =>
     await OvertimePermission.updateMany({ employee: emp._id, revokedAt: null }, { $set: { revokedAt: new Date() } }, opt);
     return { employee: emp, plan };
   });
+
+/**
+ * Assign multiple brands to one employee (keeping primary brandId intact unless changed safely).
+ * Adding/removing extra brands never touches attendance/salary/payroll on the primary brand.
+ */
+export const updateEmployeeBrands = async (employeeId, { brandIds = [], primaryBrandId } = {}) => {
+  const emp = await Employee.findById(employeeId);
+  if (!emp) throw new BrandChangeError(404, 'Employee not found.', 'NOT_FOUND');
+
+  const requested = [...new Set((Array.isArray(brandIds) ? brandIds : []).map((x) => String(x || '').trim()).filter(Boolean))];
+  const nextPrimary = String(primaryBrandId || emp.brandId || '').trim();
+  if (!nextPrimary) throw new BrandChangeError(400, 'Choose a primary brand.', 'BAD_BRAND');
+  if (!requested.includes(nextPrimary)) requested.unshift(nextPrimary);
+
+  const validBrands = await Brand.find({ brandId: { $in: requested }, status: 'Active' }).select('brandId name').lean();
+  const nameById = new Map(validBrands.map((b) => [b.brandId, b.name]));
+  const missing = requested.filter((id) => !nameById.has(id));
+  if (missing.length) {
+    throw new BrandChangeError(400, `One or more selected brands are invalid or inactive: ${missing.join(', ')}`, 'BAD_BRAND');
+  }
+
+  // Changing the primary brand follows the existing safety check when finalized payroll exists.
+  if (nextPrimary !== emp.brandId) {
+    const finalPayroll = await Payroll.countDocuments({
+      employee: emp._id,
+      brandId: emp.brandId,
+      status: { $in: ['APPROVED', 'PARTIALLY_PAID', 'PAID'] },
+    });
+    if (finalPayroll > 0) {
+      throw new BrandChangeError(
+        409,
+        'Cannot change the primary brand because finalized payroll exists under it. You can still add or remove extra brands.',
+        'PRIMARY_LOCKED'
+      );
+    }
+  }
+
+  const prevIds = new Set([emp.brandId, ...(emp.brandIds || [])].filter(Boolean));
+  const removed = [...prevIds].filter((id) => !requested.includes(id));
+  if (removed.length) {
+    const openTasks = await EmployeeTask.find({
+      brandId: { $in: removed },
+      'assignedEmployees.employee': emp._id,
+      status: { $nin: CLOSED_TASK },
+    }).select('taskId brandName').lean();
+    if (openTasks.length) {
+      throw new BrandChangeError(
+        409,
+        `Cannot remove brand(s) with open tasks assigned to this employee: ${openTasks.map((t) => `${t.taskId} (${t.brandName || 'brand'})`).join(', ')}.`,
+        'OPEN_TASKS'
+      );
+    }
+  }
+
+  emp.brandId = nextPrimary;
+  emp.brandName = nameById.get(nextPrimary) || emp.brandName || nextPrimary;
+  emp.brandIds = requested;
+  emp.brands = requested.map((id) => ({ brandId: id, brandName: nameById.get(id) || id }));
+  await emp.save();
+
+  return { employee: emp, added: requested.filter((id) => !prevIds.has(id)), removed };
+};

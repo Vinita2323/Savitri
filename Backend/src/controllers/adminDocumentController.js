@@ -4,6 +4,7 @@ import crypto from 'crypto';
 import mongoose from 'mongoose';
 import multer from 'multer';
 import AdminDocument, { ADMIN_DOC_CATEGORIES } from '../models/AdminDocument.model.js';
+import AdminDocumentSection, { DEFAULT_DOCUMENT_SECTIONS, DOC_SECTION_ICONS } from '../models/AdminDocumentSection.model.js';
 
 /**
  * "Your documents": personal documents of the signed-in admin / super admin, kept for emergencies.
@@ -51,7 +52,81 @@ const shape = (d) => ({
 const today = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
 const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) && !Number.isNaN(new Date(`${v}T00:00:00Z`).getTime());
 
-const readFields = (b, { creating }) => {
+const RESERVED_SLUGS = new Set(['all', 'manage', 'sections']);
+
+const makeSlug = (label) =>
+  String(label || '')
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 40) || 'section';
+
+/** Seed the default 8 sections once per owner on first access (never re-adds deleted defaults). */
+const ensureSections = async (ownerId) => {
+  const existingCount = await AdminDocumentSection.countDocuments({ owner: ownerId });
+  if (existingCount === 0) {
+    await AdminDocumentSection.bulkWrite(
+      DEFAULT_DOCUMENT_SECTIONS.map((s) => ({
+        updateOne: {
+          filter: { owner: ownerId, slug: s.slug },
+          update: {
+            $setOnInsert: {
+              owner: ownerId,
+              slug: s.slug,
+              label: s.label,
+              hint: s.hint,
+              categories: s.categories,
+              icon: s.icon,
+              order: s.order,
+              isActive: true,
+            },
+          },
+          upsert: true,
+        },
+      }))
+    );
+  }
+  return AdminDocumentSection.find({ owner: ownerId }).sort({ order: 1, createdAt: 1 }).lean();
+};
+
+const shapeSection = (s, docCount = 0) => ({
+  id: String(s._id),
+  slug: s.slug,
+  label: s.label,
+  title: s.label,
+  hint: s.hint || '',
+  categories: Array.isArray(s.categories) && s.categories.length ? s.categories : [s.label],
+  icon: s.icon || 'folder',
+  order: s.order ?? 100,
+  isActive: s.isActive !== false,
+  docCount,
+});
+
+const allowedCategoriesFor = (sections) => {
+  const set = new Set(ADMIN_DOC_CATEGORIES);
+  for (const s of sections) {
+    set.add(s.label);
+    for (const c of s.categories || []) set.add(c);
+  }
+  return [...set];
+};
+
+const activeCategoriesFor = (sections, docs = []) => {
+  const set = new Set();
+  for (const s of sections) {
+    if (s.isActive === false) continue;
+    const cats = Array.isArray(s.categories) && s.categories.length ? s.categories : [s.label];
+    for (const c of cats) set.add(c);
+  }
+  for (const d of docs) {
+    if (d.category) set.add(d.category);
+  }
+  if (set.size === 0) return [...ADMIN_DOC_CATEGORIES];
+  return [...set];
+};
+
+const readFields = (b, { creating, allowedCategories = ADMIN_DOC_CATEGORIES }) => {
   const out = {};
   if (b.title !== undefined || creating) {
     out.title = String(b.title || '').trim();
@@ -59,8 +134,10 @@ const readFields = (b, { creating }) => {
     if (out.title.length > 120) return { error: 'The title is too long (120 characters at most).' };
   }
   if (b.category !== undefined || creating) {
-    out.category = b.category || 'Other';
-    if (!ADMIN_DOC_CATEGORIES.includes(out.category)) return { error: 'Choose a valid document type.' };
+    const cat = String(b.category || '').trim() || 'Other';
+    if (cat.length > 80) return { error: 'The document type is too long.' };
+    if (!allowedCategories.includes(cat)) return { error: 'Choose a valid document type.' };
+    out.category = cat;
   }
   if (b.documentNumber !== undefined) out.documentNumber = String(b.documentNumber).trim().slice(0, 60);
   if (b.notes !== undefined) out.notes = String(b.notes).trim().slice(0, 500);
@@ -75,10 +152,148 @@ const readFields = (b, { creating }) => {
 const own = (req) => ({ owner: req.user.id });
 const oid = (id) => mongoose.Types.ObjectId.isValid(id);
 
+export const listDocumentSections = async (req, res) => {
+  try {
+    const [sections, countRows] = await Promise.all([
+      ensureSections(req.user.id),
+      AdminDocument.aggregate([
+        { $match: { owner: new mongoose.Types.ObjectId(req.user.id) } },
+        { $group: { _id: '$category', count: { $sum: 1 } } },
+      ]),
+    ]);
+    const countsByCat = new Map(countRows.map((r) => [r._id, r.count]));
+    const shaped = sections.map((s) => {
+      const cats = Array.isArray(s.categories) && s.categories.length ? s.categories : [s.label];
+      const docCount = cats.reduce((sum, c) => sum + (countsByCat.get(c) || 0), 0);
+      return shapeSection(s, docCount);
+    });
+    return res.json({ success: true, sections: shaped, icons: DOC_SECTION_ICONS });
+  } catch (err) {
+    console.error('[AdminDocuments] listSections', err);
+    return fail(res, 500, 'Could not load document sections.');
+  }
+};
+
+export const createDocumentSection = async (req, res) => {
+  try {
+    const sections = await ensureSections(req.user.id);
+    const label = String(req.body?.label || '').trim();
+    const hint = String(req.body?.hint || '').trim().slice(0, 160);
+    const icon = DOC_SECTION_ICONS.includes(req.body?.icon) ? req.body.icon : 'folder';
+
+    if (!label) return fail(res, 400, 'Enter a section name.');
+    if (label.length > 60) return fail(res, 400, 'Section name must be 60 characters or fewer.');
+    if (sections.some((s) => s.label.toLowerCase() === label.toLowerCase())) {
+      return fail(res, 409, 'A section with this name already exists.');
+    }
+
+    const base = makeSlug(label);
+    const taken = new Set(sections.map((s) => s.slug));
+    let slug = RESERVED_SLUGS.has(base) ? `${base}_docs` : base;
+    let suffix = 2;
+    while (taken.has(slug)) {
+      slug = `${base}_${suffix++}`;
+    }
+
+    const maxOrder = sections.reduce((m, s) => Math.max(m, s.order ?? 0), 0);
+    const created = await AdminDocumentSection.create({
+      owner: req.user.id,
+      slug,
+      label,
+      hint,
+      categories: [label],
+      icon,
+      order: maxOrder + 1,
+      isActive: true,
+    });
+    return res.status(201).json({ success: true, section: shapeSection(created, 0) });
+  } catch (err) {
+    if (err?.code === 11000) return fail(res, 409, 'A section with this name already exists.');
+    console.error('[AdminDocuments] createSection', err);
+    return fail(res, 500, 'Could not create the section.');
+  }
+};
+
+export const updateDocumentSection = async (req, res) => {
+  try {
+    if (!oid(req.params.id)) return fail(res, 404, 'Section not found.');
+    const section = await AdminDocumentSection.findOne({ _id: req.params.id, ...own(req) });
+    if (!section) return fail(res, 404, 'Section not found.');
+
+    const oldLabel = section.label;
+    if (req.body?.label !== undefined) {
+      const nextLabel = String(req.body.label || '').trim();
+      if (!nextLabel) return fail(res, 400, 'Section name cannot be empty.');
+      if (nextLabel.length > 60) return fail(res, 400, 'Section name must be 60 characters or fewer.');
+      const dup = await AdminDocumentSection.findOne({
+        owner: req.user.id,
+        _id: { $ne: section._id },
+        label: { $regex: `^${nextLabel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, $options: 'i' },
+      }).lean();
+      if (dup) return fail(res, 409, 'Another section already uses this name.');
+      section.label = nextLabel;
+      if (Array.isArray(section.categories) && section.categories.includes(oldLabel) && nextLabel !== oldLabel) {
+        section.categories = section.categories.map((c) => (c === oldLabel ? nextLabel : c));
+        await AdminDocument.updateMany({ owner: req.user.id, category: oldLabel }, { $set: { category: nextLabel } });
+      }
+    }
+    if (req.body?.hint !== undefined) section.hint = String(req.body.hint || '').trim().slice(0, 160);
+    if (req.body?.icon !== undefined && DOC_SECTION_ICONS.includes(req.body.icon)) section.icon = req.body.icon;
+    if (req.body?.order !== undefined && Number.isFinite(Number(req.body.order))) section.order = Number(req.body.order);
+    if (req.body?.isActive !== undefined) section.isActive = Boolean(req.body.isActive);
+
+    await section.save();
+    const cats = Array.isArray(section.categories) && section.categories.length ? section.categories : [section.label];
+    const docCount = await AdminDocument.countDocuments({ owner: req.user.id, category: { $in: cats } });
+    return res.json({ success: true, section: shapeSection(section, docCount) });
+  } catch (err) {
+    console.error('[AdminDocuments] updateSection', err);
+    return fail(res, 500, 'Could not update the section.');
+  }
+};
+
+export const deleteDocumentSection = async (req, res) => {
+  try {
+    if (!oid(req.params.id)) return fail(res, 404, 'Section not found.');
+    const section = await AdminDocumentSection.findOne({ _id: req.params.id, ...own(req) });
+    if (!section) return fail(res, 404, 'Section not found.');
+
+    const cats = Array.isArray(section.categories) && section.categories.length ? section.categories : [section.label];
+    const docCount = await AdminDocument.countDocuments({ owner: req.user.id, category: { $in: cats } });
+    if (docCount > 0) {
+      return fail(res, 409, `This section has ${docCount} document${docCount === 1 ? '' : 's'}. Move or delete them before deleting this section.`);
+    }
+
+    await section.deleteOne();
+    return res.json({ success: true });
+  } catch (err) {
+    console.error('[AdminDocuments] deleteSection', err);
+    return fail(res, 500, 'Could not delete the section.');
+  }
+};
+
 export const listMyDocuments = async (req, res) => {
   try {
-    const docs = await AdminDocument.find(own(req)).sort({ createdAt: -1 }).lean();
-    return res.json({ success: true, documents: docs.map(shape), categories: ADMIN_DOC_CATEGORIES, max: MAX_DOCS_PER_ADMIN, maxBytes: MAX_DOC_BYTES, today: today() });
+    const [docs, sections] = await Promise.all([
+      AdminDocument.find(own(req)).sort({ createdAt: -1 }).lean(),
+      ensureSections(req.user.id),
+    ]);
+    const countsByCat = new Map();
+    for (const d of docs) countsByCat.set(d.category, (countsByCat.get(d.category) || 0) + 1);
+    const shapedSections = sections.map((s) => {
+      const cats = Array.isArray(s.categories) && s.categories.length ? s.categories : [s.label];
+      const docCount = cats.reduce((sum, c) => sum + (countsByCat.get(c) || 0), 0);
+      return shapeSection(s, docCount);
+    });
+    return res.json({
+      success: true,
+      documents: docs.map(shape),
+      categories: activeCategoriesFor(sections, docs),
+      sections: shapedSections,
+      max: MAX_DOCS_PER_ADMIN,
+      maxBytes: MAX_DOC_BYTES,
+      today: today(),
+    });
   } catch (err) {
     console.error('[AdminDocuments] list', err);
     return fail(res, 500, 'Could not load your documents.');
@@ -87,7 +302,8 @@ export const listMyDocuments = async (req, res) => {
 
 export const addMyDocument = async (req, res) => {
   try {
-    const { fields, error } = readFields(req.body || {}, { creating: true });
+    const sections = await ensureSections(req.user.id);
+    const { fields, error } = readFields(req.body || {}, { creating: true, allowedCategories: allowedCategoriesFor(sections) });
     if (error) return fail(res, 400, error);
     if (!req.file) return fail(res, 400, 'Choose a file to upload (PDF, JPG, PNG or WEBP, up to 5 MB).');
     const type = sniff(req.file.buffer);
@@ -116,7 +332,8 @@ export const updateMyDocument = async (req, res) => {
     if (!oid(req.params.id)) return fail(res, 404, 'Document not found.');
     const doc = await AdminDocument.findOne({ _id: req.params.id, ...own(req) });
     if (!doc) return fail(res, 404, 'Document not found.');
-    const { fields, error } = readFields(req.body || {}, { creating: false });
+    const sections = await ensureSections(req.user.id);
+    const { fields, error } = readFields(req.body || {}, { creating: false, allowedCategories: allowedCategoriesFor(sections) });
     if (error) return fail(res, 400, error);
     let newKey = null;
     let oldKey = null;

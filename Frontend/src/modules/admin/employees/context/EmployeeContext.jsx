@@ -123,6 +123,7 @@ export const EmployeeProvider = ({ children }) => {
       try {
         const res = await employeeService.getTasks({
           brandId: activeBrandId,
+          limit: 200,
           ...params,
         });
         setTasks(res.tasks || []);

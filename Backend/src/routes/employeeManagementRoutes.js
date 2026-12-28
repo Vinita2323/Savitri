@@ -11,6 +11,7 @@ import {
   resetEmployeePassword,
   previewEmployeeBrand,
   changeBrandOfEmployee,
+  setEmployeeBrands,
   listDepartments,
   createDepartment,
   updateDepartment,
@@ -39,6 +40,7 @@ import {
 } from '../controllers/employeeAdminController.js';
 import * as dung from '../controllers/dungPurchaseController.js';
 import * as farm from '../controllers/farmerLogController.js';
+import { receiptUploadMiddleware } from '../utils/paymentReceipts.js';
 import { getAutomation, saveAutomation, overtimeRecords, listPermissions, grantPermission, revokePermission } from '../controllers/overtimeController.js';
 import { adminOverview, adminEmployeeDetail, adminAlerts, adminAlertsRead, getSelfieSettings, saveSelfieSettings } from '../controllers/employeeSelfieController.js';
 
@@ -82,7 +84,8 @@ router.get('/farmers', farm.farmers);
 router.put('/farmers/:id', farm.editFarmer);
 router.get('/farmers/:id/sheet', farm.sheet);
 router.put('/farmer-readings/:id/cancel', farm.cancelReading);
-router.put('/farmer-readings/:id', farm.editReading);
+router.put('/farmer-readings/:id', receiptUploadMiddleware, farm.editReading);
+router.get('/farmer-readings/:id/proof', farm.readingProof);
 router.put('/farmer-payments/:id/cancel', farm.cancelPayment);
 router.get('/expense-categories', farm.categories);
 router.post('/expense-categories', superOnly, farm.addCategory);
@@ -95,9 +98,12 @@ router.put('/expenses/:id/approve', farm.approveExpense);
 router.put('/expenses/:id/reject', farm.rejectExpense);
 router.get('/dung-purchases', dung.adminList);
 router.get('/dung-purchases/:id', dung.adminGet);
+router.get('/dung-purchases/:id/proof', dung.adminProof);
+router.get('/dung-purchases/:id/payments/:paymentId/proof', dung.adminPaymentProof);
 router.put('/dung-purchases/:id/cancel', dung.adminCancel);
 router.get('/employees/:id/brand-change', superOnly, previewEmployeeBrand);
 router.post('/employees/:id/brand-change', superOnly, changeBrandOfEmployee);
+router.put('/employees/:id/brands', superOnly, setEmployeeBrands);
 router.put('/employees/:id/department', assignEmployeeDepartment);
 
 router.get('/departments', listDepartments);

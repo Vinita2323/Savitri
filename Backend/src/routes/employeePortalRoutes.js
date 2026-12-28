@@ -8,7 +8,7 @@ import { mySalaryH, myPayrollsH, myPayrollH, mySlipH, myPaymentsH, myReceiptH } 
 import { uploadMiddleware as docUpload, listMine as docList, addMine as docAdd, updateMine as docUpdate, deleteMine as docDelete, fileMine as docFile } from '../controllers/employeeDocumentController.js';
 import * as dung from '../controllers/dungPurchaseController.js';
 import * as farm from '../controllers/farmerLogController.js';
-import { proofsUploadMiddleware } from '../utils/paymentReceipts.js';
+import { dungUploadMiddleware, proofsUploadMiddleware, receiptUploadMiddleware } from '../utils/paymentReceipts.js';
 import { simpleRateLimit } from '../middleware/simpleRateLimit.js';
 import { logPushRegistrationFailures } from '../middleware/logPushRegistration.js';
 import {
@@ -161,8 +161,9 @@ router.get('/biogas-bill', farm.bill);
 router.get('/farmers', farm.farmers);
 router.post('/farmers', farmLimit, farm.addFarmer);
 router.get('/farmers/:id/sheet', farm.sheet);
-router.post('/farmers/:id/readings', farmLimit, farm.addReading);
-router.put('/farmer-readings/:id', farmLimit, farm.editReading);
+router.post('/farmers/:id/readings', farmLimit, receiptUploadMiddleware, farm.addReading);
+router.put('/farmer-readings/:id', farmLimit, receiptUploadMiddleware, farm.editReading);
+router.get('/farmer-readings/:id/proof', farm.readingProof);
 router.post('/farmers/:id/payments', farmLimit, farm.addPayment);
 router.put('/farmer-readings/:id/cancel', farmLimit, farm.cancelReading);
 router.put('/farmer-payments/:id/cancel', farmLimit, farm.cancelPayment);
@@ -180,9 +181,11 @@ router.delete('/expenses/:id', farmLimit, farm.withdrawExpense);
 // Dung purchases made by the employee from farmers
 router.get('/dung-purchases', dung.myList);
 router.get('/dung-purchases/farmers', dung.myFarmers);
-router.post('/dung-purchases', simpleRateLimit({ windowMs: 60_000, max: 60 }), dung.myCreate);
+router.post('/dung-purchases', simpleRateLimit({ windowMs: 60_000, max: 60 }), dungUploadMiddleware, dung.myCreate);
 router.get('/dung-purchases/:id', dung.myGet);
-router.post('/dung-purchases/:id/settle', simpleRateLimit({ windowMs: 60_000, max: 60 }), dung.mySettle);
+router.get('/dung-purchases/:id/proof', dung.myProof);
+router.get('/dung-purchases/:id/payments/:paymentId/proof', dung.myPaymentProof);
+router.post('/dung-purchases/:id/settle', simpleRateLimit({ windowMs: 60_000, max: 60 }), receiptUploadMiddleware, dung.mySettle);
 router.put('/dung-purchases/:id/cancel', simpleRateLimit({ windowMs: 60_000, max: 30 }), dung.myCancel);
 
 // My documents: the employee's own saved documents plus the ones the company uploaded for them

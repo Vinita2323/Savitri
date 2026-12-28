@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Download, FileText, X } from 'lucide-react';
+import { Camera, Download, FileText, X } from 'lucide-react';
 import { Badge, Empty, Field, Notice, Spinner, btnDanger, btnGhost, btnPrimary, inputCls, todayIST } from './ui';
 
 export const inr = (paise) => `₹${(Math.abs(paise || 0) / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -104,6 +104,7 @@ export const FarmerSheet = ({ service, farmerId, canCancel, onChanged }) => {
   const [error, setError] = useState('');
   const [cancel, setCancel] = useState(null);
   const [reason, setReason] = useState('');
+  const [viewing, setViewing] = useState(null);
   const [busy, setBusy] = useState('');
 
   const load = useCallback(() => service.sheet(farmerId, month).then((r) => setSheet(r.sheet)).catch((e) => setError(e.message)), [service, farmerId, month]);
@@ -157,7 +158,7 @@ export const FarmerSheet = ({ service, farmerId, canCancel, onChanged }) => {
               {sheet.entries.map((e) => (
                 <div key={e.id} className="flex justify-between items-center gap-3 py-1.5 text-[13px] border-b border-slate-100">
                   <span className="text-slate-600">{day(e.date)} · {e.kind === 'reading' ? `Meter ${num(e.reading)} (${num(e.units)} units)` : e.kind === 'dung' ? `Paid for dung ${e.code}` : e.direction === 'TO_FARMER' ? 'Paid to farmer' : 'Received from farmer'} · {e.by}</span>
-                  <span className="flex items-center gap-3"><b>{inr(e.amountPaise)}</b>{e.kind !== 'reading' && <InvoiceButton load={() => service.farmerInvoice(farmerId, e.id)} name={`${sheet.farmer.name}-${e.date}`} className="text-emerald-700 text-xs font-semibold bg-transparent border-0 cursor-pointer whitespace-nowrap" />}{canCancel && e.kind !== 'dung' && <button type="button" className="text-rose-600 text-xs font-semibold bg-transparent border-0 cursor-pointer" onClick={() => { setCancel(e); setReason(''); }}>Cancel</button>}</span>
+                  <span className="flex items-center gap-3"><b>{inr(e.amountPaise)}</b>{e.kind === 'reading' && e.proof && <button type="button" className="inline-flex items-center gap-1 text-sky-700 text-xs font-semibold bg-transparent border-0 cursor-pointer whitespace-nowrap" data-testid="sheet-reading-photo" onClick={async () => { try { setViewing({ blob: await service.readingProof(e.id), name: e.proof.name || `meter-${sheet.farmer.name}-${e.date}` }); } catch (err) { setError(err.message); } }}><Camera className="w-3.5 h-3.5" />Photo</button>}{e.kind !== 'reading' && <InvoiceButton load={() => service.farmerInvoice(farmerId, e.id)} name={`${sheet.farmer.name}-${e.date}`} className="text-emerald-700 text-xs font-semibold bg-transparent border-0 cursor-pointer whitespace-nowrap" />}{canCancel && e.kind !== 'dung' && <button type="button" className="text-rose-600 text-xs font-semibold bg-transparent border-0 cursor-pointer" onClick={() => { setCancel(e); setReason(''); }}>Cancel</button>}</span>
                 </div>
               ))}
             </div>
@@ -170,6 +171,7 @@ export const FarmerSheet = ({ service, farmerId, canCancel, onChanged }) => {
           )}
         </>
       )}
+      {viewing && createPortal(<ProofViewer {...viewing} onClose={() => setViewing(null)} />, document.body)}
     </div>
   );
 };

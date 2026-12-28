@@ -25,7 +25,7 @@ import {
 import { setSellerCommission, resetSellerCommission, getSellerCommissionHistory } from '../controllers/sellerCommissionController.js';
 import { getAdminProfile, updateAdminProfile } from '../controllers/adminAuthController.js';
 import { getMyBrands } from '../controllers/myBrandsController.js';
-import { listMyDocuments, addMyDocument, updateMyDocument, deleteMyDocument, downloadMyDocument, uploadMiddleware } from '../controllers/adminDocumentController.js';
+import { listMyDocuments, addMyDocument, updateMyDocument, deleteMyDocument, downloadMyDocument, listDocumentSections, createDocumentSection, updateDocumentSection, deleteDocumentSection, uploadMiddleware } from '../controllers/adminDocumentController.js';
 import { simpleRateLimit } from '../middleware/simpleRateLimit.js';
 
 const router = express.Router();
@@ -39,6 +39,10 @@ router.get('/my-brands', protect('admin', 'super_admin'), getMyBrands);
 
 // "Your documents": the signed-in admin's own private documents (never visible to anyone else)
 const docGuard = protect('admin', 'super_admin');
+router.get('/documents/sections', docGuard, listDocumentSections);
+router.post('/documents/sections', docGuard, simpleRateLimit({ windowMs: 60_000, max: 30 }), createDocumentSection);
+router.put('/documents/sections/:id', docGuard, simpleRateLimit({ windowMs: 60_000, max: 40 }), updateDocumentSection);
+router.delete('/documents/sections/:id', docGuard, deleteDocumentSection);
 router.get('/documents', docGuard, listMyDocuments);
 router.post('/documents', docGuard, simpleRateLimit({ windowMs: 60_000, max: 20 }), uploadMiddleware, addMyDocument);
 router.put('/documents/:id', docGuard, simpleRateLimit({ windowMs: 60_000, max: 30 }), uploadMiddleware, updateMyDocument);

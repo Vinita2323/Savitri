@@ -1,5 +1,6 @@
 import jwt from 'jsonwebtoken';
 import Employee from '../models/Employee.model.js';
+import { employeeBrandEntries, employeeBrandIds } from '../services/employeeCore.js';
 import { getJwtSecret, JWT_ALGORITHMS } from '../utils/jwtConfig.js';
 
 export const EMPLOYEE_BLOCKED_STATUSES = ['Inactive', 'Terminated'];
@@ -31,7 +32,14 @@ export const protectEmployee = async (req, res, next) => {
     if (Number(decoded.tv || 0) !== Number(emp.tokenVersion || 0)) {
       return res.status(401).json({ success: false, message: 'Not authorized, session has been revoked' });
     }
+    const requestedBrand = String(req.headers['x-active-brand-id'] || '').trim();
+    const allowedBrandIds = employeeBrandIds(emp);
+    const activeBrandId = requestedBrand && allowedBrandIds.includes(requestedBrand) ? requestedBrand : emp.brandId;
+    const activeBrandEntry = employeeBrandEntries(emp).find((b) => b.brandId === activeBrandId);
+
     req.employee = emp;
+    req.activeBrandId = activeBrandId;
+    req.activeBrandName = activeBrandEntry?.brandName || emp.brandName || activeBrandId;
     req.sessionId = decoded.sid || null;
     // Same shape as other roles so shared helpers (activity logs) can read it.
     req.user = { id: String(emp._id), role: 'employee', name: emp.fullName, email: emp.email };

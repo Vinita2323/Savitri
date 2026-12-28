@@ -113,6 +113,7 @@ const PosHistoryPage = lazy(() => import('../pos-billing/pages/PosHistoryPage').
 import { PosNavProvider } from '../pos-billing/context/PosNav';
 const EmployeeDungPurchasesPage = lazy(() => import('../employees/pages/EmployeeDungPurchasesPage'));
 const FarmerLogsPage = lazy(() => import('../employees/pages/FarmerLogsPage'));
+const EmployeeDepartmentsPage = lazy(() => import('../employees/pages/EmployeeDepartmentsPage'));
 const EmployeeActivityPage = lazy(() => import('../employees/pages/EmployeeActivityPage'));
 
 const AdminLayoutContent = () => {
@@ -415,16 +416,6 @@ const AdminLayoutContent = () => {
       case 'employee_payroll':
       case 'employees/payroll':
         return <EmployeePayrollPage onNavigate={(tab) => setActiveTab(tab)} />;
-      case 'documents_all':
-      case 'documents_identity':
-      case 'documents_address':
-      case 'documents_tax':
-      case 'documents_bank':
-      case 'documents_legal':
-      case 'documents_insurance':
-      case 'documents_emergency':
-      case 'documents_other':
-        return <AdminDocumentsPage slug={tabKey.replace('documents_', '')} />;
       case 'purchase_dashboard':
         return <AdminPurchasePage tab="dashboard" />;
       case 'purchase_new':
@@ -463,7 +454,14 @@ const AdminLayoutContent = () => {
       case 'employee_activity':
       case 'employees/activity':
         return <EmployeeActivityPage onNavigate={(tab) => setActiveTab(tab)} />;
+      case 'employee_departments':
+      case 'employees/departments':
+        return <EmployeeDepartmentsPage onNavigate={(tab) => setActiveTab(tab)} />;
       default:
+        // Dynamic "My Documents" sections (documents_<slug>)
+        if (typeof tabKey === 'string' && tabKey.startsWith('documents_')) {
+          return <AdminDocumentsPage slug={tabKey.slice('documents_'.length) || 'all'} />;
+        }
         // A hyphenated URL such as /admin/add-product: retry with the underscore key before falling back to the dashboard.
         if (typeof tabKey === 'string' && tabKey.includes('-') && keyOverride === undefined) {
           return renderActiveTabContent(tabKey.replace(/-/g, '_'));
@@ -487,7 +485,7 @@ const AdminLayoutContent = () => {
       <div className="flex-1 flex flex-col h-screen overflow-hidden relative min-w-0">
         <AdminHeader />
 
-        <main className="flex-1 overflow-y-auto p-3 sm:p-6">
+        <main className={`flex-1 overflow-y-auto ${String(activeTab || '').startsWith('employee') ? 'p-0' : 'p-3 sm:p-6'}`}>
           <QuotationProvider>
             <DeliveryChallanProvider>
               <EmployeeProvider>

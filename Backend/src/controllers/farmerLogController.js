@@ -15,14 +15,23 @@ const wrap = (fn) => async (req, res) => {
 
 // Whose data: the portal is an employee (their brand), the management API an admin (the selected brand scope)
 const who = (req) => (req.employee
-  ? { employee: req.employee, actor: { id: String(req.employee._id), name: req.employee.fullName || '', role: 'employee' } }
+  ? { employee: req.employee, activeBrandId: req.activeBrandId || req.employee.brandId, activeBrandName: req.activeBrandName || req.employee.brandName, actor: { id: String(req.employee._id), name: req.employee.fullName || '', role: 'employee' } }
   : { scope: req.scope, actor: { id: String(req.user?.id || ''), name: req.user?.name || '', role: String(req.user?.role || '') } });
 
 export const farmers = wrap(async (req, res) => res.json({ success: true, farmers: await svc.listFarmers(who(req), req.query) }));
 export const addFarmer = wrap(async (req, res) => res.status(201).json({ success: true, farmer: await svc.createFarmer(who(req), req.body || {}) }));
 export const editFarmer = wrap(async (req, res) => res.json({ success: true, farmer: await svc.updateFarmer(who(req), req.params.id, req.body || {}) }));
-export const addReading = wrap(async (req, res) => res.status(201).json({ success: true, reading: await svc.addReading(who(req), req.params.id, req.body || {}) }));
-export const editReading = wrap(async (req, res) => res.json({ success: true, reading: await svc.updateReading(who(req), req.params.id, req.body || {}) }));
+export const addReading = wrap(async (req, res) => res.status(201).json({ success: true, reading: await svc.addReading(who(req), req.params.id, req.body || {}, req.file) }));
+export const editReading = wrap(async (req, res) => res.json({ success: true, reading: await svc.updateReading(who(req), req.params.id, req.body || {}, req.file) }));
+export const readingProof = wrap(async (req, res) => {
+  const r = await svc.loadReading(who(req), req.params.id);
+  const file = receiptPath(r.proof?.key);
+  if (!r.proof?.key || !file || !fs.existsSync(file)) return res.status(404).json({ success: false, message: 'No meter image is attached to this reading.' });
+  res.setHeader('Content-Type', r.proof.mime);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Cache-Control', 'private, no-store');
+  return fs.createReadStream(file).pipe(res);
+});
 export const addPayment = wrap(async (req, res) => res.status(201).json({ success: true, ...(await svc.addPayment(who(req), req.params.id, req.body || {})) }));
 export const cancelReading = wrap(async (req, res) => res.json({ success: true, ...(await svc.cancelReading(who(req), req.params.id, req.body?.reason)) }));
 export const cancelPayment = wrap(async (req, res) => res.json({ success: true, ...(await svc.cancelPayment(who(req), req.params.id, req.body?.reason)) }));

@@ -7,7 +7,7 @@ const schema = new mongoose.Schema(
   {
     owner: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin', required: true, index: true },
     title: { type: String, required: true, trim: true, maxlength: 120 },
-    category: { type: String, enum: ADMIN_DOC_CATEGORIES, default: 'Other' },
+    category: { type: String, trim: true, maxlength: 80, default: 'Other' },
     documentNumber: { type: String, default: '', trim: true, maxlength: 60 },
     expiryDate: { type: String, default: '' }, // YYYY-MM-DD, optional
     notes: { type: String, default: '', trim: true, maxlength: 500 },

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Download, Eye, FileText, Image as ImageIcon, Lock, Pencil, Plus, Trash2, Upload, X } from 'lucide-react';
+import { AlertTriangle, Download, Eye, FileText, Image as ImageIcon, Lock, Pencil, Plus, Settings2, Trash2, Upload, X } from 'lucide-react';
 import adminDocumentService from '../services/adminDocumentService';
+import ManageDocumentSectionsModal from './ManageDocumentSectionsModal';
 
 const ALLOWED = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'];
 const MAX = 5 * 1024 * 1024;
@@ -124,12 +125,13 @@ const Preview = ({ doc, onClose }) => {
  * `categories` limits the page to some document types (a sidebar page such as "Identity Documents"); without it every document is shown.
  * Each type page lists only its own documents and adds new ones in that type.
  */
-export default function YourDocuments({ categories = null, title = 'Your Documents', subtitle = '' }) {
+export default function YourDocuments({ categories = null, title = 'Your Documents', subtitle = '', onSectionsChanged }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [form, setForm] = useState(null); // {existing?}
   const [view, setView] = useState(null);
   const [del, setDel] = useState(null);
+  const [manageSections, setManageSections] = useState(false);
   const [msg, setMsg] = useState('');
 
   const load = useCallback(() => adminDocumentService.list().then((d) => { setData(d); setError(''); }).catch((e) => setError(e.message)), []);
@@ -161,7 +163,10 @@ export default function YourDocuments({ categories = null, title = 'Your Documen
             <p className="text-xs text-slate-500 m-0 flex items-center gap-1"><Lock size={11} /> {subtitle || 'Private: only you can see these. Keep your important papers here for emergencies.'}</p>
           </div>
         </div>
-        <button type="button" data-testid="yd-add" onClick={() => { setMsg(''); setForm({}); }} disabled={data && allDocs.length >= data.max} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-bold bg-emerald-600 hover:bg-emerald-700 text-white border-0 cursor-pointer disabled:opacity-50"><Plus size={16} /> Add document</button>
+        <div className="flex items-center gap-2">
+          <button type="button" data-testid="yd-manage-sections" onClick={() => setManageSections(true)} className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-sm font-semibold border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 cursor-pointer"><Settings2 size={15} /> Manage sections</button>
+          <button type="button" data-testid="yd-add" onClick={() => { setMsg(''); setForm({}); }} disabled={data && allDocs.length >= data.max} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-bold bg-emerald-600 hover:bg-emerald-700 text-white border-0 cursor-pointer disabled:opacity-50"><Plus size={16} /> Add document</button>
+        </div>
       </div>
       <div className="p-6 space-y-4">
         {error && <p role="alert" data-testid="yd-list-error" className="m-0 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">{error}</p>}
@@ -204,7 +209,13 @@ export default function YourDocuments({ categories = null, title = 'Your Documen
         )}
         {data && <p className="m-0 text-[11px] text-slate-400">{categories ? `${docs.length} here · ` : ''}{allDocs.length} of {data.max} documents used.</p>}
       </div>
-      {form && data && <DocForm meta={categories ? { ...data, categories } : data} existing={form.existing} onClose={() => setForm(null)} onSaved={() => { setForm(null); setMsg(form.existing ? 'Document updated.' : 'Document saved.'); load(); }} />}
+      {form && data && <DocForm meta={!form.existing && categories ? { ...data, categories } : data} existing={form.existing} onClose={() => setForm(null)} onSaved={() => { setForm(null); setMsg(form.existing ? 'Document updated.' : 'Document saved.'); load(); }} />}
+      {manageSections && (
+        <ManageDocumentSectionsModal
+          onClose={() => setManageSections(false)}
+          onChanged={() => { load(); onSectionsChanged?.(); }}
+        />
+      )}
       {view && <Preview doc={view} onClose={() => setView(null)} />}
       {del && (
         <Modal title="Delete this document?" onClose={() => setDel(null)} testId="yd-confirm">

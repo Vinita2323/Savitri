@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Droplets, Leaf, Plus, Wallet, X } from 'lucide-react';
+import { Camera, Droplets, Leaf, Plus, Wallet, X } from 'lucide-react';
 import { useLocation } from 'react-router-dom';
-import { InvoiceButton } from '../components/FarmerLogUi';
+import { ChosenFile, InvoiceButton, ProofViewer } from '../components/FarmerLogUi';
 import { employeeFarmerService } from '../../../services/farmerLogService';
 import employeePortalService from '../../../services/employeePortalService';
 import { Badge, Empty, Field, Notice, Spinner, btnDanger, btnGhost, btnPrimary, fmtDate, inputCls, todayIST } from '../components/ui';
@@ -45,6 +45,44 @@ const Seg = ({ value, onChange, options }) => (
 
 const formatRate = (paise, mult = 1) => String(Math.round(paise * mult) / 100);
 
+const DungPaymentDone = ({ purchase, payment, onClose }) => {
+  const [viewing, setViewing] = useState(null);
+  const [error, setError] = useState('');
+  const openBill = async () => {
+    setError('');
+    try {
+      setViewing({
+        blob: await employeePortalService.dungPaymentProof(purchase.id, payment.id),
+        name: payment.receipt?.name || `bill-${payment.code || purchase.code}`,
+      });
+    } catch (err) { setError(err.message); }
+  };
+  return (
+    <Modal title="Payment saved · Invoice ready" onClose={onClose} testId="dung-payment-done">
+      <div className="flex flex-col gap-3">
+        <Notice type="success">
+          Payment of <b>{inr(payment.amountPaise)}</b> for <b>{purchase.farmer.name}</b> ({purchase.code}) is recorded.
+          {payment.code && <> Invoice: <b>{payment.code}</b>.</>}
+        </Notice>
+        {error && <Notice type="error">{error}</Notice>}
+        <InvoiceButton
+          load={() => employeeFarmerService.dungInvoice(purchase.id, payment.id)}
+          name={payment.code || purchase.code}
+          label="Preview & download invoice"
+          className={btnPrimary}
+        />
+        {payment.receipt && (
+          <button type="button" className={btnGhost} onClick={openBill} data-testid="done-bill-proof">
+            <Camera className="w-4 h-4 inline mr-1" />View bill proof
+          </button>
+        )}
+        <button type="button" className={btnGhost} onClick={onClose}>Close</button>
+      </div>
+      {viewing && <ProofViewer {...viewing} onClose={() => setViewing(null)} />}
+    </Modal>
+  );
+};
+
 const NewPurchase = ({ farmers, standardRates, preset, onClose, onSaved }) => {
   const [key] = useState(() => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`));
   const defaultDungPaise = standardRates?.dungRatePaise ?? null;
@@ -52,6 +90,8 @@ const NewPurchase = ({ farmers, standardRates, preset, onClose, onSaved }) => {
   const [f, setF] = useState({ purchaseDate: todayIST(), farmerName: preset?.name || '', farmerPhone: preset?.phone || '', village: preset?.village || '', dungType: 'COW', quantity: '', unit: 'KG', rate: defaultDungPaise ? formatRate(defaultDungPaise, 1) : '', settlement: 'MONEY', cashPaid: '', paymentMethod: 'CASH', paymentReference: '', biogasQuantity: '', biogasUnit: 'CYLINDER', biogasRate: '', vehicleNo: '', notes: '' });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [file, setFile] = useState(null);
+  const [billFile, setBillFile] = useState(null);
   useEffect(() => {
     if (defaultDungPaise && !rateCustom) {
       setF((p) => (p.rate === '' ? { ...p, rate: formatRate(defaultDungPaise, KG_PER[p.unit]) } : p));
@@ -90,8 +130,9 @@ const NewPurchase = ({ farmers, standardRates, preset, onClose, onSaved }) => {
     if (amount == null || amount <= 0) return setError('Enter the quantity and the rate per unit.');
     if (withGas && (gas == null || gas <= 0)) return setError('Enter the biogas quantity and its price.');
     if (balance < 0) return setError(`Cash paid plus biogas value (${inr((cash || 0) + (gas || 0))}) is more than the dung amount (${inr(amount)}).`);
+    if (withCash && (cash || 0) > 0 && !billFile) return setError('Upload a bill or payment proof image when an amount is paid.');
     setBusy(true);
-    try { const r = await employeePortalService.addDungPurchase({ ...f, idempotencyKey: key }); onSaved(r.purchase); } catch (err) { setError(err.message); setBusy(false); }
+    try { const r = await employeePortalService.addDungPurchase({ ...f, idempotencyKey: key }, file, billFile); onSaved(r.purchase); } catch (err) { setError(err.message); setBusy(false); }
   };
 
   return (
@@ -136,10 +177,21 @@ const NewPurchase = ({ farmers, standardRates, preset, onClose, onSaved }) => {
         </div>
 
         {withCash && (
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Amount paid now (₹)"><input className={inputCls} inputMode="decimal" value={f.cashPaid} onChange={set('cashPaid')} placeholder="0.00" data-testid="cash" /></Field>
-            <Field label="Paid by"><select className={inputCls} value={f.paymentMethod} onChange={set('paymentMethod')}>{Object.entries(METHOD).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field>
-            {(f.paymentMethod === 'UPI' || f.paymentMethod === 'BANK_TRANSFER') && <div className="col-span-2"><Field label="Transaction reference *"><input className={inputCls} value={f.paymentReference} onChange={set('paymentReference')} maxLength={80} /></Field></div>}
+          <div className="flex flex-col gap-3">
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Amount paid now (₹)"><input className={inputCls} inputMode="decimal" value={f.cashPaid} onChange={set('cashPaid')} placeholder="0.00" data-testid="cash" /></Field>
+              <Field label="Paid by"><select className={inputCls} value={f.paymentMethod} onChange={set('paymentMethod')}>{Object.entries(METHOD).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field>
+              {(f.paymentMethod === 'UPI' || f.paymentMethod === 'BANK_TRANSFER') && <div className="col-span-2"><Field label="Transaction reference *"><input className={inputCls} value={f.paymentReference} onChange={set('paymentReference')} maxLength={80} /></Field></div>}
+            </div>
+            {(cash || 0) > 0 && (
+              <>
+                <Field label="Bill / payment proof * (image or PDF)">
+                  <input type="file" accept="image/jpeg,image/png,image/webp,image/*,.pdf" className="hidden" onChange={(e) => { setBillFile(e.target.files?.[0] || null); e.target.value = ''; setError(''); }} data-testid="dung-bill-proof" />
+                  <span className={`${btnGhost} inline-flex items-center gap-1.5 cursor-pointer`}><Camera className="w-4 h-4" />{billFile ? 'Change bill proof' : 'Upload bill proof'}</span>
+                </Field>
+                {billFile && <ChosenFile file={billFile} onRemove={() => setBillFile(null)} />}
+              </>
+            )}
           </div>
         )}
 
@@ -167,6 +219,12 @@ const NewPurchase = ({ farmers, standardRates, preset, onClose, onSaved }) => {
           <Field label="Notes"><input className={inputCls} value={f.notes} onChange={set('notes')} placeholder="Optional" maxLength={500} /></Field>
         </div>
 
+        <Field label="Dung photo (proof)">
+          <input type="file" accept="image/jpeg,image/png,image/webp,image/*" className="hidden" onChange={(e) => { setFile(e.target.files?.[0] || null); e.target.value = ''; }} data-testid="dung-photo" />
+          <span className={`${btnGhost} inline-flex items-center gap-1.5 cursor-pointer`}><Camera className="w-4 h-4" />{file ? 'Change photo' : 'Upload dung photo'}</span>
+        </Field>
+        {file && <ChosenFile file={file} onRemove={() => setFile(null)} />}
+
         <div className="flex gap-2 pt-1">
           <button type="button" className={`${btnGhost} flex-1`} onClick={onClose}>Cancel</button>
           <button type="submit" className={`${btnPrimary} flex-1`} disabled={busy} data-testid="save-dung">{busy ? 'Saving…' : 'Save purchase'}</button>
@@ -176,16 +234,26 @@ const NewPurchase = ({ farmers, standardRates, preset, onClose, onSaved }) => {
   );
 };
 
-const Detail = ({ id, initial, onClose, onChanged }) => {
+const Detail = ({ id, initial, onClose, onChanged, onPaid }) => {
   const [p, setP] = useState(initial);
   const [mode, setMode] = useState(null); // 'pay' | 'cancel'
   const [pay, setPay] = useState({ amount: '', method: 'CASH', reference: '' });
+  const [payFile, setPayFile] = useState(null);
   const [reason, setReason] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [viewing, setViewing] = useState(null);
   const canCancel = p.status === 'RECORDED' && p.purchaseDate === todayIST();
+  const openPhoto = async () => {
+    setError('');
+    try { setViewing({ blob: await employeePortalService.dungProof(p.id), name: p.proof?.name || `dung-${p.code}` }); } catch (err) { setError(err.message); }
+  };
+  const openBill = async (payment) => {
+    setError('');
+    try { setViewing({ blob: await employeePortalService.dungPaymentProof(p.id, payment.id), name: payment.receipt?.name || `bill-${payment.code || p.code}` }); } catch (err) { setError(err.message); }
+  };
 
-  const run = async (fn) => { setBusy(true); setError(''); try { const r = await fn(); setP(r.purchase); setMode(null); onChanged(); } catch (err) { setError(err.message); } finally { setBusy(false); } };
+  const run = async (fn, after) => { setBusy(true); setError(''); try { const r = await fn(); setP(r.purchase); setMode(null); setPayFile(null); onChanged(); after?.(r.purchase); } catch (err) { setError(err.message); } finally { setBusy(false); } };
   const Row = ({ k, v }) => <div className="flex justify-between gap-3 py-1.5 text-[13px] border-b border-slate-100 last:border-0"><span className="text-slate-500">{k}</span><span className="font-semibold text-slate-800 text-right">{v}</span></div>;
 
   return (
@@ -207,11 +275,21 @@ const Detail = ({ id, initial, onClose, onChanged }) => {
           <Row k="Still to pay" v={<span className={p.balancePaise > 0 ? 'text-amber-600' : 'text-emerald-600'}>{inr(p.balancePaise)}</span>} />
           {p.vehicleNo && <Row k="Vehicle" v={p.vehicleNo} />}
           {p.notes && <Row k="Notes" v={p.notes} />}
+          {p.proof && <Row k="Proof photo" v={<button type="button" onClick={openPhoto} className="inline-flex items-center gap-1 text-sky-700 font-semibold text-xs bg-sky-50 border border-sky-200 rounded-lg px-2 py-1 cursor-pointer" data-testid="dung-view-photo"><Camera className="w-3.5 h-3.5" />View photo</button>} />}
           {p.status === 'CANCELLED' && <Row k="Cancelled" v={p.cancelReason} />}
         </div>
         {p.payments.length > 0 && (
           <div><p className="m-0 mb-1 text-xs font-bold text-slate-600">Payments to the farmer</p>
-            {p.payments.map((x) => <div key={x.id} className="flex justify-between text-[13px] py-1"><span className="text-slate-500">{fmtDate(`${x.paidOn}T12:00:00+05:30`)} · {METHOD[x.method]}{x.reference ? ` · ${x.reference}` : ''}</span><span className="flex items-center gap-2"><b>{inr(x.amountPaise)}</b><InvoiceButton load={() => employeeFarmerService.dungInvoice(id, x.id)} name={p.code} className="text-emerald-700 text-xs font-semibold bg-transparent border-0 cursor-pointer whitespace-nowrap" /></span></div>)}
+            {p.payments.map((x) => (
+              <div key={x.id} className="flex justify-between items-center gap-2 text-[13px] py-1">
+                <span className="text-slate-500 min-w-0 truncate">{fmtDate(`${x.paidOn}T12:00:00+05:30`)} · {METHOD[x.method]}{x.reference ? ` · ${x.reference}` : ''}</span>
+                <span className="flex items-center gap-2 shrink-0">
+                  <b>{inr(x.amountPaise)}</b>
+                  {x.receipt && <button type="button" onClick={() => openBill(x)} className="text-sky-700 text-xs font-semibold bg-transparent border-0 cursor-pointer whitespace-nowrap" data-testid="payment-bill-proof">Bill</button>}
+                  <InvoiceButton load={() => employeeFarmerService.dungInvoice(id, x.id)} name={x.code || p.code} label="Invoice" className="text-emerald-700 text-xs font-semibold bg-transparent border-0 cursor-pointer whitespace-nowrap" />
+                </span>
+              </div>
+            ))}
           </div>
         )}
 
@@ -222,7 +300,28 @@ const Detail = ({ id, initial, onClose, onChanged }) => {
               <Field label="Paid by"><select className={inputCls} value={pay.method} onChange={(e) => setPay({ ...pay, method: e.target.value })}>{Object.entries(METHOD).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field>
             </div>
             {(pay.method === 'UPI' || pay.method === 'BANK_TRANSFER') && <Field label="Transaction reference *"><input className={inputCls} value={pay.reference} onChange={(e) => setPay({ ...pay, reference: e.target.value })} /></Field>}
-            <div className="flex gap-2"><button className={`${btnGhost} flex-1`} onClick={() => setMode(null)}>Back</button><button className={`${btnPrimary} flex-1`} disabled={busy} data-testid="settle-save" onClick={() => run(() => employeePortalService.settleDungPurchase(id, pay))}>{busy ? 'Saving…' : 'Save payment'}</button></div>
+            <Field label="Bill / payment proof * (image or PDF)">
+              <input type="file" accept="image/jpeg,image/png,image/webp,image/*,.pdf" className="hidden" onChange={(e) => { setPayFile(e.target.files?.[0] || null); e.target.value = ''; setError(''); }} data-testid="settle-bill-proof" />
+              <span className={`${btnGhost} inline-flex items-center gap-1.5 cursor-pointer`}><Camera className="w-4 h-4" />{payFile ? 'Change bill proof' : 'Upload bill proof'}</span>
+            </Field>
+            {payFile && <ChosenFile file={payFile} onRemove={() => setPayFile(null)} />}
+            <div className="flex gap-2">
+              <button className={`${btnGhost} flex-1`} onClick={() => { setMode(null); setPayFile(null); }}>Back</button>
+              <button
+                className={`${btnPrimary} flex-1`}
+                disabled={busy}
+                data-testid="settle-save"
+                onClick={() => {
+                  if (!payFile) { setError('Upload a bill or payment proof image when recording a payment.'); return; }
+                  run(
+                    () => employeePortalService.settleDungPurchase(id, pay, payFile),
+                    (updated) => { const latest = updated.payments?.[updated.payments.length - 1]; if (latest) onPaid?.(updated, latest); }
+                  );
+                }}
+              >
+                {busy ? 'Saving…' : 'Save payment & invoice'}
+              </button>
+            </div>
           </div>
         )}
         {mode === 'cancel' && (
@@ -239,6 +338,7 @@ const Detail = ({ id, initial, onClose, onChanged }) => {
         )}
         {!canCancel && p.status === 'RECORDED' && <p className="m-0 text-xs text-slate-400">An entry can be cancelled by you only on the day it was made. Ask your admin after that.</p>}
       </div>
+      {viewing && <ProofViewer {...viewing} onClose={() => setViewing(null)} />}
     </Modal>
   );
 };
@@ -252,6 +352,7 @@ export default function PortalDungPurchases() {
   const preset = useLocation().state?.farmer || null; // came from a farmer card: open the form for them
   const [adding, setAdding] = useState(Boolean(preset));
   const [open, setOpen] = useState(null);
+  const [done, setDone] = useState(null); // { purchase, payment } : invoice ready after paying
   const [toast, setToast] = useState('');
 
   const load = useCallback(async () => {
@@ -292,7 +393,7 @@ export default function PortalDungPurchases() {
                   </div>
                   <div className="flex items-center justify-between mt-2 text-[13px]">
                     <span className="font-bold text-slate-900">{inr(p.amountPaise)}</span>
-                    <span className="text-xs text-slate-500 text-right">{p.biogas ? `Biogas ${inr(p.biogas.valuePaise)} · ` : ''}{p.status === 'CANCELLED' ? 'Not counted' : p.balancePaise > 0 ? <b className="text-amber-600">Due {inr(p.balancePaise)}</b> : 'Settled'}</span>
+                    <span className="text-xs text-slate-500 text-right">{p.proof ? <span className="inline-flex items-center gap-0.5 text-sky-700 font-semibold mr-2"><Camera className="w-3 h-3" />Photo</span> : null}{p.biogas ? `Biogas ${inr(p.biogas.valuePaise)} · ` : ''}{p.status === 'CANCELLED' ? 'Not counted' : p.balancePaise > 0 ? <b className="text-amber-600">Due {inr(p.balancePaise)}</b> : 'Settled'}</span>
                   </div>
                 </button>
               ))}
@@ -300,8 +401,27 @@ export default function PortalDungPurchases() {
           )}
         </>
       )}
-      {adding && <NewPurchase farmers={farmers} standardRates={standardRates} preset={preset} onClose={() => setAdding(false)} onSaved={(p) => { setAdding(false); setToast(`Saved ${p.code} — ${p.farmer.name}, ${inr(p.amountPaise)}.`); setTimeout(() => setToast(''), 5000); load(); }} />}
-      {open && <Detail id={open.id} initial={open} onClose={() => setOpen(null)} onChanged={load} />}
+      {adding && (
+        <NewPurchase
+          farmers={farmers}
+          standardRates={standardRates}
+          preset={preset}
+          onClose={() => setAdding(false)}
+          onSaved={(p) => {
+            setAdding(false);
+            load();
+            const paid = p.payments?.[p.payments.length - 1];
+            if (p.cashPaidPaise > 0 && paid) {
+              setDone({ purchase: p, payment: paid });
+            } else {
+              setToast(`Saved ${p.code} — ${p.farmer.name}, ${inr(p.amountPaise)}.`);
+              setTimeout(() => setToast(''), 5000);
+            }
+          }}
+        />
+      )}
+      {open && <Detail id={open.id} initial={open} onClose={() => setOpen(null)} onChanged={load} onPaid={(purchase, payment) => { setOpen(null); setDone({ purchase, payment }); }} />}
+      {done && <DungPaymentDone {...done} onClose={() => setDone(null)} />}
     </div>
   );
 }

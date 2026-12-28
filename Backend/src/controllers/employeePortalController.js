@@ -29,6 +29,7 @@ import {
   istMidnight,
   isValidDateString,
   eachDate,
+  employeeBrandIds,
   buildMonthlySummary,
   closeSessions,
   generateEmployeeCode,
@@ -469,7 +470,14 @@ export const checkInEmployee = async (req, res) => {
   }
 };
 
-export const getMe = async (req, res) => res.json({ success: true, employee: sanitizeEmployee(req.employee) });
+export const getMe = async (req, res) => res.json({
+  success: true,
+  employee: {
+    ...sanitizeEmployee(req.employee),
+    activeBrandId: req.activeBrandId || req.employee.brandId,
+    activeBrandName: req.activeBrandName || req.employee.brandName,
+  },
+});
 
 export const updateMe = async (req, res) => {
   try {
@@ -618,8 +626,8 @@ const loadMyTask = async (req, res) => {
     fail(res, 404, 'Task not found.');
     return null;
   }
-  // Brand and assignment are both enforced: another employee's task is simply "not found".
-  const task = await EmployeeTask.findOne({ _id: req.params.id, ...mineFilter(req.employee), brandId: req.employee.brandId });
+  // Brand and assignment are both enforced across all brands assigned to this employee.
+  const task = await EmployeeTask.findOne({ _id: req.params.id, ...mineFilter(req.employee), brandId: { $in: employeeBrandIds(req.employee) } });
   if (!task) {
     fail(res, 404, 'Task not found.');
     return null;
@@ -701,11 +709,11 @@ export const createSelfTask = async (req, res) => {
     if (already >= 15) return fail(res, 429, 'You have added the most tasks allowed for one day (15).');
     const task = await EmployeeTask.create({
       taskId: await generateTaskCode(), title, description: str(req.body?.description, 1000), source: 'SELF',
-      brandId: emp.brandId, brandName: emp.brandName || '', department: emp.department || 'General', category: 'Other',
+      brandId: req.activeBrandId || emp.brandId, brandName: req.activeBrandName || emp.brandName || '', department: emp.department || 'General', category: 'Other',
       assignedEmployees: [{ employee: emp._id, employeeId: emp.employeeId, name: emp.fullName, designation: emp.designation || '', avatar: emp.avatar || '' }],
       createdBy: { id: emp._id, name: emp.fullName, role: 'employee' }, priority, startDate: new Date(), dueDate: parseTaskDate(dueStr, { endOfDay: true }), status: 'Assigned',
     });
-    await logActivity({ action: 'task_self_assigned', actor: { id: emp._id, name: emp.fullName, role: 'employee' }, employee: emp, brandId: emp.brandId, entity: 'EmployeeTask', entityId: task._id, details: { taskId: task.taskId, title } });
+    await logActivity({ action: 'task_self_assigned', actor: { id: emp._id, name: emp.fullName, role: 'employee' }, employee: emp, brandId: req.activeBrandId || emp.brandId, entity: 'EmployeeTask', entityId: task._id, details: { taskId: task.taskId, title } });
     return res.status(201).json({ success: true, task: briefShape(task.toObject(), dayStart) });
   } catch (err) {
     return serverError(res, err);

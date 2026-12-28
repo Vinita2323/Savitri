@@ -51,7 +51,7 @@ const shapeFarmer = (f) => ({
 
 /** `who` says whose data this is: an employee (own brand only) or an admin (the selected scope). */
 const brandFilter = (who) => {
-  if (who.employee) return { brandId: who.employee.brandId || '__none__' };
+  if (who.employee) return { brandId: who.activeBrandId || who.employee.brandId || '__none__' };
   return who.scope && !who.scope.isAll ? { brandId: who.scope.brandId } : {};
 };
 
@@ -112,7 +112,7 @@ export const createFarmer = async (who, body) => {
   const name = text(body.name, 100);
   if (!name) throw bad('Enter the farmer\'s name.');
   const p = profile(body);
-  const brandId = who.employee.brandId;
+  const brandId = who.activeBrandId || who.employee.brandId;
   if (!brandId) throw bad('Your account has no brand. Ask your admin.');
   const same = await Farmer.find({ brandId, nameKey: name.toLowerCase() }).lean();
   if (same.some((f) => !p.phone || !f.phone || f.phone === p.phone)) throw bad('A farmer with this name is already added. For a different person with the same name, enter both phone numbers.');
@@ -139,7 +139,24 @@ export const updateFarmer = async (who, id, body) => {
   return shapeFarmer(f);
 };
 
-export const addReading = async (who, farmerId, body) => {
+const IMAGE_MIMES = ['image/jpeg', 'image/png', 'image/webp'];
+const validateMeterImage = (file) => {
+  if (!file) return null;
+  const type = receiptType(file.buffer);
+  if (!type || !IMAGE_MIMES.includes(type.mime)) {
+    throw bad('Upload a JPG, PNG or WEBP image of the meter.');
+  }
+  return type;
+};
+
+export const loadReading = async (who, id) => {
+  if (!mongoose.Types.ObjectId.isValid(id)) throw new LogError(404, 'Reading not found.');
+  const r = await GasReading.findOne({ _id: id, ...brandFilter(who) });
+  if (!r) throw new LogError(404, 'Reading not found.');
+  return r;
+};
+
+export const addReading = async (who, farmerId, body, file = null) => {
   const f = await loadFarmer(who, farmerId);
   if (!takesGas(f)) throw bad('This farmer does not take gas.');
   if (!f.active) throw bad('This farmer is stopped. Ask your admin.');
@@ -149,9 +166,16 @@ export const addReading = async (who, farmerId, body) => {
   if (last && date <= last.date) throw bad(`A reading is already saved up to ${last.date}. Enter a later date, or cancel that reading first.`);
   const previousMilli = last ? last.readingMilli : f.openingReadingMilli;
   if (readingMilli < previousMilli) throw bad(`The reading cannot be less than the last one (${previousMilli / 1000}).`);
+  const imgType = validateMeterImage(file);
+  const proof = imgType ? await saveReceipt(file, imgType) : undefined;
   const unitsMilli = readingMilli - previousMilli;
-  const r = await GasReading.create({ farmer: f._id, brandId: f.brandId, date, previousMilli, readingMilli, unitsMilli, ratePaise: f.gasRatePaise, amountPaise: mulDiv(unitsMilli, f.gasRatePaise, 1000), note: text(body.note, 300), createdBy: who.actor });
-  return { id: String(r._id), date, previous: previousMilli / 1000, reading: readingMilli / 1000, units: unitsMilli / 1000, amountPaise: r.amountPaise };
+  try {
+    const r = await GasReading.create({ farmer: f._id, brandId: f.brandId, date, previousMilli, readingMilli, unitsMilli, ratePaise: f.gasRatePaise, amountPaise: mulDiv(unitsMilli, f.gasRatePaise, 1000), note: text(body.note, 300), ...(proof ? { proof } : {}), createdBy: who.actor });
+    return { id: String(r._id), date, previous: previousMilli / 1000, reading: readingMilli / 1000, units: unitsMilli / 1000, amountPaise: r.amountPaise, proof: publicReceipt(r.proof) };
+  } catch (err) {
+    if (proof?.key) await removeReceipt(proof.key);
+    throw err;
+  }
 };
 
 /** how a payment was made, checked the same way everywhere */
@@ -189,13 +213,10 @@ const cancelEntry = async (Model, who, id, reason, { latestOnly = false } = {}) 
   await e.save();
   return { id: String(e._id) };
 };
-export const updateReading = async (who, id, body) => {
+export const updateReading = async (who, id, body, file = null) => {
   if (!mongoose.Types.ObjectId.isValid(id)) throw new LogError(404, 'Reading not found.');
   const e = await GasReading.findOne({ _id: id, ...brandFilter(who) });
   if (!e || e.status !== 'RECORDED') throw new LogError(404, 'Reading not found.');
-  if (who.employee && (e.createdBy?.id !== who.actor.id || istDateString(e.createdAt) !== istDateString())) {
-    throw new LogError(403, 'You can edit your own reading only on the day you saved it. Please ask your admin.');
-  }
   if (await GasReading.exists({ farmer: e.farmer, status: 'RECORDED', date: { $gt: e.date } })) {
     throw bad('Only the latest reading can be edited because later readings depend on it.');
   }
@@ -203,11 +224,24 @@ export const updateReading = async (who, id, body) => {
   if (readingMilli < e.previousMilli) {
     throw bad(`The reading cannot be less than the previous one (${e.previousMilli / 1000}).`);
   }
+  if (!file) {
+    throw bad('Upload a meter photo as proof when editing a reading.');
+  }
+  const imgType = validateMeterImage(file);
+  const oldKey = e.proof?.key || '';
+  const newProof = await saveReceipt(file, imgType);
   e.readingMilli = readingMilli;
   e.unitsMilli = readingMilli - e.previousMilli;
   e.amountPaise = mulDiv(e.unitsMilli, e.ratePaise, 1000);
   if (body.note !== undefined) e.note = text(body.note, 300);
-  await e.save();
+  e.proof = newProof;
+  try {
+    await e.save();
+  } catch (err) {
+    if (newProof?.key) await removeReceipt(newProof.key);
+    throw err;
+  }
+  if (oldKey) await removeReceipt(oldKey);
   return {
     id: String(e._id),
     date: e.date,
@@ -215,6 +249,7 @@ export const updateReading = async (who, id, body) => {
     reading: e.readingMilli / 1000,
     units: e.unitsMilli / 1000,
     amountPaise: e.amountPaise,
+    proof: publicReceipt(e.proof),
   };
 };
 
@@ -226,7 +261,7 @@ export const farmerSheet = async (who, id, month) => {
   const range = monthRange(month, istDateString());
   const e = await entriesOf(f);
   const inMonth = (x) => x.date >= range.from && x.date <= range.to;
-  const entry = (x, kind) => ({ id: String(x._id), kind, date: x.date, amountPaise: x.amountPaise, by: x.createdBy?.name || '', ...(kind === 'reading' ? { reading: x.readingMilli / 1000, units: x.unitsMilli / 1000 } : { direction: x.direction, method: x.method, reference: x.reference }) });
+  const entry = (x, kind) => ({ id: String(x._id), kind, date: x.date, amountPaise: x.amountPaise, by: x.createdBy?.name || '', ...(kind === 'reading' ? { reading: x.readingMilli / 1000, units: x.unitsMilli / 1000, proof: publicReceipt(x.proof) } : { direction: x.direction, method: x.method, reference: x.reference }) });
   return {
     farmer: shapeFarmer(f), ...range, ...buildSheet({ from: range.from, to: range.to, carried: carriedOf(f), ...e }),
     entries: [...e.readings.filter(inMonth).map((x) => entry(x, 'reading')), ...e.payments.filter(inMonth).map((x) => entry(x, 'payment')),
@@ -238,7 +273,7 @@ export const farmerSheet = async (who, id, month) => {
 
 /** The one brand a bill is for: the employee's own, or the admin's selected / chosen brand. */
 const billBrand = async (who, asked) => {
-  const brandId = who.employee ? who.employee.brandId : who.scope && !who.scope.isAll ? who.scope.brandId : String(asked || '');
+  const brandId = who.employee ? (who.activeBrandId || who.employee.brandId) : who.scope && !who.scope.isAll ? who.scope.brandId : String(asked || '');
   const brand = brandId && brandId !== 'ALL' ? await Brand.findOne({ brandId }).select('brandId name city state').lean() : null;
   if (!brand) throw bad('Choose the brand (site) for this report.');
   return brand;
@@ -347,15 +382,16 @@ export const monthlyBill = async (who, query = {}) => {
     const paid = e.payments.filter((p) => p.direction === 'FROM_FARMER' && p.date >= range.from && p.date <= range.to).pop();
     const read = e.readings.filter((x) => x.date >= range.from && x.date <= range.to).pop();
     const isLatestRead = Boolean(read && !e.readings.some((x) => x.date > read.date));
-    const canEditReading = Boolean(
-      read && isLatestRead && (!who.employee || (read.createdBy?.id === who.actor.id && istDateString(read.createdAt) === istDateString()))
-    );
+    const canEditReading = Boolean(read && isLatestRead);
     rows.push({
       id: String(f._id),
       name: f.name,
       meterNo: f.meterNo || '',
       readingId: read ? String(read._id) : '',
       readingDate: read?.date || '',
+      readingPrevious: read ? read.previousMilli / 1000 : null,
+      readingRatePaise: read ? read.ratePaise : f.gasRatePaise,
+      readingProof: publicReceipt(read?.proof),
       canEditReading,
       ...row,
       paymentDate: paid?.date || '',
@@ -432,7 +468,7 @@ export const expenseOptions = async (who, query = {}) => {
   const brand = query.brandId ? brands.find((b) => b.brandId === String(query.brandId)) : null;
   const sellers = brand ? await Seller.find(await sellersOf(brand)).select('businessName ownerName').sort({ businessName: 1 }).limit(1000).lean() : [];
   return {
-    ownBrandId: who.employee.brandId || '',
+    ownBrandId: who.activeBrandId || who.employee.brandId || '',
     brands: brands.map((b) => ({ brandId: b.brandId, name: b.name, city: b.city })),
     sellers: sellers.map((s) => ({ id: String(s._id), name: s.businessName || s.ownerName || 'Seller' })),
   };
@@ -456,7 +492,7 @@ export const createExpense = async (who, body, files = []) => {
     if (same) return shapeExpense(same, labels);
   }
   // the expense belongs to the chosen brand (its admin approves it); a seller must be one of that brand's
-  const brand = await activeBrand(body.brandId || e.brandId);
+  const brand = await activeBrand(body.brandId || who.activeBrandId || e.brandId);
   if (!brand) throw bad('Choose the brand this expense is for.');
   let seller = null;
   if (body.sellerId) {

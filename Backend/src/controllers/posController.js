@@ -116,11 +116,7 @@ export const getPosProducts = async (req, res) => {
     const { search = '', category = '', page = 1, limit = 50 } = req.query;
     const storeId = req.posSeller ? String(req.posSeller._id) : req.query.storeId || '';
 
-    let query = { status: { $ne: 'Draft' } };
-
-    if (category && category !== 'All') {
-      query.category = category;
-    }
+    let baseQuery = { status: { $ne: 'Draft' } };
 
     // Products of one real store, or (no store named) of the selected brand's stores. A store id that is not a real store is
     // refused: it used to match nothing and silently list every brand's products.
@@ -131,9 +127,15 @@ export const getPosProducts = async (req, res) => {
       if (req.posSellerIds && !req.posSellerIds.some((x) => String(x) === String(storeId))) {
         return res.status(403).json({ success: false, code: 'BRAND_FORBIDDEN', message: 'That store is not part of the selected brand.' });
       }
-      query.$and = [{ $or: [{ sellerId: storeId }, { seller: storeId }] }];
+      baseQuery.$and = [{ $or: [{ sellerId: storeId }, { seller: storeId }] }];
     } else if (req.posSellerIds) {
-      query.$and = [{ sellerId: { $in: req.posSellerIds } }];
+      baseQuery.$and = [{ sellerId: { $in: req.posSellerIds } }];
+    }
+
+    const query = { ...baseQuery, ...(baseQuery.$and ? { $and: [...baseQuery.$and] } : {}) };
+
+    if (category && category !== 'All') {
+      query.category = category;
     }
 
     if (search && search.trim()) {
@@ -142,17 +144,26 @@ export const getPosProducts = async (req, res) => {
       (query.$and ||= []).push({ $or: [{ name: regex }, { sku: regex }, { brand: regex }, { category: regex }, { 'variants.sku': regex }] });
     }
 
-    const total = await Product.countDocuments(query);
-    const products = await Product.find(query)
-      .select('name sku mrp salePrice stock category subCategory brand unit taxRate hsnCode mainImage hasVariants variants')
-      .sort({ stock: -1, createdAt: -1 })
-      .skip((Number(page) - 1) * Number(limit))
-      .limit(Number(limit))
-      .lean();
+    const [total, products, rawCategories] = await Promise.all([
+      Product.countDocuments(query),
+      Product.find(query)
+        .select('name sku mrp salePrice stock category subCategory brand unit taxRate hsnCode mainImage hasVariants variants')
+        .sort({ stock: -1, createdAt: -1 })
+        .skip((Number(page) - 1) * Number(limit))
+        .limit(Number(limit))
+        .lean(),
+      Product.distinct('category', baseQuery),
+    ]);
+
+    const categories = [
+      'All',
+      ...[...new Set(rawCategories.map((c) => String(c || '').trim()).filter((c) => c && c !== 'All'))].sort((a, b) => a.localeCompare(b)),
+    ];
 
     return res.status(200).json({
       success: true,
       total,
+      categories,
       products: products.map((p) => {
         const taxNum = rateOf(p.taxRate);
 

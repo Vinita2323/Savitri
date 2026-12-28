@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { Camera } from 'lucide-react';
 import { useEmployee } from '../context/EmployeeContext';
 import { EmployeeHeader } from '../components/EmployeeHeader';
 import { employeeManagementService } from '../../../../services/employeeService';
 import PurchaseManageBar from '../../purchases/PurchaseManageBar';
+import { ProofViewer } from '../../../employee/components/FarmerLogUi';
 import { Badge, Card, Empty, Notice, Spinner, btnDanger, btnGhost, btnPrimary, fmtDate, inputCls } from '../../../employee/components/ui';
 
 const inr = (p) => `₹${((p || 0) / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -23,6 +25,15 @@ export const EmployeeDungPurchasesPage = ({ onNavigate }) => {
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [view, setView] = useState(null);
+  const [viewing, setViewing] = useState(null);
+  const openPhoto = async (p) => {
+    setError('');
+    try { setViewing({ blob: await employeeManagementService.dungProof(p.id), name: p.proof?.name || `dung-${p.code}` }); } catch (e) { setError(e.message); }
+  };
+  const openBill = async (p, payment) => {
+    setError('');
+    try { setViewing({ blob: await employeeManagementService.dungPaymentProof(p.id, payment.id), name: payment.receipt?.name || `bill-${payment.code || p.code}` }); } catch (e) { setError(e.message); }
+  };
   const set = (k) => (e) => setFilters((p) => ({ ...p, [k]: e.target.value }));
 
   const load = useCallback(() => {
@@ -81,7 +92,7 @@ export const EmployeeDungPurchasesPage = ({ onNavigate }) => {
             <Card title="All purchases">
               {data.purchases.length === 0 ? <Empty>No dung purchases for these filters.</Empty> : (
                 <div className="overflow-x-auto -mx-5 -my-5"><table className="w-full text-sm" data-testid="admin-dung-table">
-                  <thead><tr className="bg-slate-50 text-left text-xs text-slate-500"><th className="px-5 py-3">Date</th><th className="px-3">Code</th><th className="px-3">Employee</th><th className="px-3">Farmer</th><th className="px-3">Dung</th><th className="px-3 text-right">Amount</th><th className="px-3 text-right">Money</th><th className="px-3 text-right">Biogas</th><th className="px-3 text-right">Due</th><th className="px-3">Status</th><th className="px-3" /></tr></thead>
+                  <thead><tr className="bg-slate-50 text-left text-xs text-slate-500"><th className="px-5 py-3">Date</th><th className="px-3">Code</th><th className="px-3">Employee</th><th className="px-3">Farmer</th><th className="px-3">Dung</th><th className="px-3 text-right">Amount</th><th className="px-3 text-right">Money</th><th className="px-3 text-right">Biogas</th><th className="px-3 text-right">Due</th><th className="px-3">Proof</th><th className="px-3">Status</th><th className="px-3" /></tr></thead>
                   <tbody>{data.purchases.map((p) => (
                     <tr key={p.id} onClick={() => setView(p)} className={`border-t border-slate-100 cursor-pointer hover:bg-slate-50 ${p.status === 'CANCELLED' ? 'opacity-50' : ''}`}>
                       <td className="px-5 py-3 whitespace-nowrap">{fmtDate(`${p.purchaseDate}T12:00:00+05:30`)}</td>
@@ -93,6 +104,7 @@ export const EmployeeDungPurchasesPage = ({ onNavigate }) => {
                       <td className="px-3 text-right">{inr(p.cashPaidPaise)}</td>
                       <td className="px-3 text-right">{p.biogas ? `${num(p.biogas.quantity)} ${UNIT[p.biogas.unit]} (${inr(p.biogas.valuePaise)})` : '—'}</td>
                       <td className="px-3 text-right">{inr(p.balancePaise)}</td>
+                      <td className="px-3">{p.proof ? <button type="button" onClick={(e) => { e.stopPropagation(); openPhoto(p); }} className="inline-flex items-center gap-1 text-xs font-semibold text-sky-700 bg-sky-50 border border-sky-200 rounded-lg px-2 py-1 cursor-pointer" data-testid="admin-dung-photo"><Camera className="w-3.5 h-3.5" />Photo</button> : <span className="text-xs text-slate-400">—</span>}</td>
                       <td className="px-3">{p.status === 'CANCELLED' ? <Badge tone="slate">Cancelled</Badge> : <Badge tone={PAY_TONE[p.payStatus]}>{PAY_LABEL[p.payStatus]}</Badge>}</td>
                       <td className="px-3">{p.status === 'RECORDED' && <button className="text-xs font-semibold text-rose-600 bg-transparent border-0 cursor-pointer" onClick={(e) => { e.stopPropagation(); setCancel(p); setReason(''); }}>Cancel</button>}</td>
                     </tr>))}</tbody></table></div>
@@ -109,6 +121,26 @@ export const EmployeeDungPurchasesPage = ({ onNavigate }) => {
             {[['Purchased by', `${view.employeeName} (${view.employeeCode})`], ['Brand', view.brandName], ['Farmer', view.farmer.name], ['Phone', view.farmer.phone], ['Village', view.farmer.village], ['Dung', `${TYPE[view.dungType]}${view.quality ? ` · ${view.quality.toLowerCase()}` : ''}`], ['Quantity', `${num(view.quantity)} ${UNIT[view.unit]}${view.unit !== 'KG' ? ` (${num(view.quantityKg)} kg)` : ''}`], ['Rate', `${inr(view.ratePaise)} / ${UNIT[view.unit]}`], ['Dung amount', inr(view.amountPaise)], ['Paid in money', inr(view.cashPaidPaise)], ['Biogas returned', view.biogas ? `${num(view.biogas.quantity)} ${UNIT[view.biogas.unit]} @ ${inr(view.biogas.ratePaise)} = ${inr(view.biogas.valuePaise)}` : ''], ['Still due', inr(view.balancePaise)], ['Vehicle', view.vehicleNo], ['Notes', view.notes], ['Cancelled', view.status === 'CANCELLED' ? `${view.cancelReason} (by ${view.cancelledBy})` : '']].filter(([, v]) => v).map(([k, v]) => (
               <div key={k} className="flex justify-between gap-3 text-sm border-b border-slate-100 pb-1.5"><span className="text-slate-500">{k}</span><span className="font-semibold text-slate-800 text-right">{v}</span></div>
             ))}
+            {view.proof && (
+              <div className="flex justify-between items-center gap-3 text-sm border-b border-slate-100 pb-1.5">
+                <span className="text-slate-500">Proof photo</span>
+                <button type="button" onClick={() => openPhoto(view)} className="inline-flex items-center gap-1 text-xs font-semibold text-sky-700 bg-sky-50 border border-sky-200 rounded-lg px-2.5 py-1 cursor-pointer"><Camera className="w-3.5 h-3.5" />View photo</button>
+              </div>
+            )}
+            {view.payments?.length > 0 && (
+              <div className="space-y-1.5">
+                <p className="m-0 text-xs font-bold text-slate-600">Payments &amp; bill proofs</p>
+                {view.payments.map((pm) => (
+                  <div key={pm.id} className="flex items-center justify-between gap-2 text-xs border-b border-slate-100 pb-1.5">
+                    <span className="text-slate-600">{fmtDate(`${pm.paidOn}T12:00:00+05:30`)} · {pm.method}{pm.code ? ` · ${pm.code}` : ''}</span>
+                    <span className="flex items-center gap-2 shrink-0">
+                      <b className="text-slate-900">{inr(pm.amountPaise)}</b>
+                      {pm.receipt && <button type="button" onClick={() => openBill(view, pm)} className="inline-flex items-center gap-1 text-sky-700 font-semibold bg-sky-50 border border-sky-200 rounded px-2 py-0.5 cursor-pointer"><Camera className="w-3 h-3" />Bill</button>}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
             <PurchaseManageBar kind="dung" id={view.id} onChanged={load} onDeleted={() => { setView(null); load(); }} />
             {view.history.length > 0 && <div><p className="m-0 mb-1 text-xs font-bold text-slate-600">History</p>{view.history.map((h, i) => <p key={i} className="m-0 text-xs text-slate-500">{fmtDate(h.at)} · {h.action.toLowerCase()} · {h.by}{h.note ? ` — ${h.note}` : ''}</p>)}</div>}
           </div>
@@ -124,6 +156,7 @@ export const EmployeeDungPurchasesPage = ({ onNavigate }) => {
           </div>
         </div>
       )}
+      {viewing && <ProofViewer {...viewing} onClose={() => setViewing(null)} />}
     </div>
   );
 };

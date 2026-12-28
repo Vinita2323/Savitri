@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAdmin } from '../context/useAdmin';
-import { DOCUMENT_PAGES } from '../../../utils/documentPages';
-import { ScanBarcode, 
+import { useDocumentSections } from '../../../hooks/useDocumentSections';
+import ManageDocumentSectionsModal from '../../../components/ManageDocumentSectionsModal';
+import { ScanBarcode,
+  FolderPlus, 
   LayoutDashboard, 
   FolderTree, 
   Tag, 
@@ -62,8 +64,10 @@ const sameTab = (a, b) => String(a ?? '').replace(/-/g, '_') === String(b ?? '')
 export const AdminSidebar = () => {
   const navigate = useNavigate();
   const { sidebarOpen, isCompact, activeTab, setActiveTab } = useAdmin();
+  const { activePages: docPages, refresh: refreshDocSections } = useDocumentSections();
   const [searchQuery, setSearchQuery] = useState('');
   const [showLogoutModal, setShowLogoutModal] = useState(false);
+  const [showManageDocs, setShowManageDocs] = useState(false);
   const [adminUser, setAdminUser] = useState(() => {
     try {
       const stored = localStorage.getItem('savitri_admin_data') || localStorage.getItem('admin_user') || localStorage.getItem('adminUser') || localStorage.getItem('adminData');
@@ -326,7 +330,8 @@ export const AdminSidebar = () => {
           id: 'my_documents',
           label: 'My Documents',
           icon: FileText,
-          submenu: DOCUMENT_PAGES.map((p) => ({ id: `documents_${p.slug}`, label: p.label })),
+          manageAction: () => setShowManageDocs(true),
+          submenu: docPages.map((p) => ({ id: `documents_${p.slug}`, label: p.label })),
         }
       ]
     },
@@ -570,6 +575,16 @@ export const AdminSidebar = () => {
                               </button>
                             );
                           })}
+                          {item.manageAction && (
+                            <button
+                              type="button"
+                              onClick={item.manageAction}
+                              className="w-full flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold text-[#F7941D] hover:bg-[#F7941D]/15 transition-all border border-dashed border-[#F7941D]/40 bg-transparent cursor-pointer mt-1"
+                            >
+                              <FolderPlus size={13} />
+                              <span>Manage Sections</span>
+                            </button>
+                          )}
                         </div>
                       )}
                     </div>
@@ -642,6 +657,13 @@ export const AdminSidebar = () => {
           )}
         </div>
       </div>
+
+      {showManageDocs && (
+        <ManageDocumentSectionsModal
+          onClose={() => setShowManageDocs(false)}
+          onChanged={refreshDocSections}
+        />
+      )}
 
       {/* Logout Confirmation Modal */}
       {showLogoutModal && (

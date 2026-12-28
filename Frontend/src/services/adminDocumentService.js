@@ -12,7 +12,12 @@ const form = (fields, file) => {
   return fd;
 };
 
-/** The signed-in admin's own documents. The server only ever answers with the caller's documents. */
+export const DOCUMENT_SECTIONS_EVENT = 'admin-doc-sections-changed';
+export const notifyDocumentSectionsChanged = () => {
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(DOCUMENT_SECTIONS_EVENT));
+};
+
+/** The signed-in admin's own documents and customizable sidebar sections. */
 export const adminDocumentService = {
   list: () => unwrap(API.get('/admin/documents'), 'Could not load your documents'),
   create: (fields, file, onProgress) =>
@@ -20,6 +25,22 @@ export const adminDocumentService = {
   update: (id, fields, file, onProgress) =>
     unwrap(API.put(`/admin/documents/${id}`, form(fields, file), { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 120000, onUploadProgress: (e) => onProgress?.(e.total ? Math.round((e.loaded / e.total) * 100) : 0) }), 'Could not update the document'),
   remove: (id) => unwrap(API.delete(`/admin/documents/${id}`), 'Could not delete the document'),
+  listSections: () => unwrap(API.get('/admin/documents/sections'), 'Could not load document sections'),
+  createSection: async (payload) => {
+    const res = await unwrap(API.post('/admin/documents/sections', payload), 'Could not create the section');
+    notifyDocumentSectionsChanged();
+    return res;
+  },
+  updateSection: async (id, payload) => {
+    const res = await unwrap(API.put(`/admin/documents/sections/${id}`, payload), 'Could not update the section');
+    notifyDocumentSectionsChanged();
+    return res;
+  },
+  deleteSection: async (id) => {
+    const res = await unwrap(API.delete(`/admin/documents/sections/${id}`), 'Could not delete the section');
+    notifyDocumentSectionsChanged();
+    return res;
+  },
   /** The file is fetched with the login token and shown from a temporary in-memory URL (no token ever appears in a link). */
   blob: async (id, download = false) => {
     try {

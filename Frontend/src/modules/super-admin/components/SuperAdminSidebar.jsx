@@ -37,22 +37,25 @@ import {
   HeartPulse,
   Phone,
   FolderOpen,
+  FolderPlus,
   FolderTree,
   PackagePlus,
   Leaf,
   Search,
   X,
 } from 'lucide-react';
-import { DOCUMENT_PAGES } from '../../../utils/documentPages';
+import { getDocumentIcon } from '../../../utils/documentPages';
+import { useDocumentSections } from '../../../hooks/useDocumentSections';
+import ManageDocumentSectionsModal from '../../../components/ManageDocumentSectionsModal';
 import { SuperAdminBrandSwitcher } from './SuperAdminBrandSwitcher';
-
-const DOC_ICONS = { all: FolderOpen, identity: IdCard, address: MapPinned, tax: FileText, bank: Landmark, legal: Scale, insurance: HeartPulse, emergency: Phone, other: FileText };
 
 export const SuperAdminSidebar = () => {
   const { sidebarOpen, setSidebarOpen, logout, superAdmin } = useSuperAdmin();
+  const { activePages: docPages, refresh: refreshDocSections } = useDocumentSections();
   const location = useLocation();
   const navigate = useNavigate();
   const [query, setQuery] = useState('');
+  const [showManageDocs, setShowManageDocs] = useState(false);
 
   // Keep the open page's section in view (after a reload, a link from a page, or clearing the search). A menu item that
   // is already visible is left where it is, so clicking in the menu never makes it jump.
@@ -98,7 +101,12 @@ export const SuperAdminSidebar = () => {
     },
     {
       group: 'MY DOCUMENTS',
-      items: DOCUMENT_PAGES.map((p) => ({ to: `/super-admin/documents/${p.slug}`, label: p.label, icon: DOC_ICONS[p.slug] || FileText })),
+      manageAction: () => setShowManageDocs(true),
+      items: docPages.map((p) => ({
+        to: `/super-admin/documents/${p.slug}`,
+        label: p.label,
+        icon: getDocumentIcon(p.icon, p.slug),
+      })),
     },
     {
       group: 'SETTLEMENTS & PAYOUTS',
@@ -309,6 +317,11 @@ export const SuperAdminSidebar = () => {
           icon: ClipboardList,
         },
         {
+          to: '/super-admin/employees/departments',
+          label: 'Departments & Roles',
+          icon: Users,
+        },
+        {
           to: '/super-admin/employees/activity',
           label: 'Activity Log',
           icon: ClipboardList,
@@ -408,9 +421,22 @@ export const SuperAdminSidebar = () => {
         {shownSections.map((sec, idx) => (
           <div key={idx} data-section className={`space-y-1 ${idx > 0 ? 'border-t border-white/10 pt-4' : ''}`}>
             {sidebarOpen && (
-              <h4 className="m-0 mb-2 rounded-r-lg border-l-4 border-[#F7941D] bg-[#F7941D]/10 px-3 py-1.5 text-sm font-bold uppercase leading-snug tracking-wide text-[#F7941D]">
-                {sec.group}
-              </h4>
+              <div className="mb-2 flex items-center justify-between gap-2 rounded-r-lg border-l-4 border-[#F7941D] bg-[#F7941D]/10 px-3 py-1.5">
+                <h4 className="m-0 text-sm font-bold uppercase leading-snug tracking-wide text-[#F7941D]">
+                  {sec.group}
+                </h4>
+                {sec.manageAction && (
+                  <button
+                    type="button"
+                    onClick={sec.manageAction}
+                    title="Manage sections"
+                    aria-label="Manage document sections"
+                    className="inline-flex items-center gap-1 rounded-md border border-[#F7941D]/40 bg-[#F7941D]/15 px-1.5 py-0.5 text-[11px] font-semibold text-[#F7941D] cursor-pointer hover:bg-[#F7941D] hover:text-[#1A2E0A] transition-colors"
+                  >
+                    <FolderPlus size={12} /> Manage
+                  </button>
+                )}
+              </div>
             )}
             <div className="space-y-1">
               {sec.items.map((item) => {
@@ -419,7 +445,9 @@ export const SuperAdminSidebar = () => {
                   location.pathname === item.to ||
                   (item.to === '/super-admin/employees'
                     ? location.pathname === '/super-admin/employees' || location.pathname === '/super-admin/employees/' || location.pathname === '/super-admin/employees/dashboard'
-                    : item.to !== '/super-admin/dashboard' && location.pathname.startsWith(item.to));
+                    : item.to.startsWith('/super-admin/documents/')
+                      ? location.pathname === item.to
+                      : item.to !== '/super-admin/dashboard' && location.pathname.startsWith(item.to));
 
                 return (
                   <NavLink
@@ -481,6 +509,13 @@ export const SuperAdminSidebar = () => {
           )}
         </div>
       </div>
+
+      {showManageDocs && (
+        <ManageDocumentSectionsModal
+          onClose={() => setShowManageDocs(false)}
+          onChanged={refreshDocSections}
+        />
+      )}
     </aside>
   );
 };

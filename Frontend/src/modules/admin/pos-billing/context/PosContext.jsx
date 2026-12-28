@@ -106,6 +106,9 @@ export const PosProvider = ({ children }) => {
       setProducts(data.products || []);
       if (data.categories?.length > 0) {
         setCategories(data.categories);
+        if (selectedCategory !== 'All' && !data.categories.includes(selectedCategory)) {
+          setSelectedCategory('All');
+        }
       }
     } catch (err) {
       setProducts([]);

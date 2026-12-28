@@ -73,9 +73,26 @@ function EmployeeLayoutInner() {
       <aside className="hidden lg:flex lg:flex-col w-64 shrink-0 bg-white border-r border-slate-200 sticky top-0 h-screen">
         <div className="flex items-center gap-3 px-5 py-5 border-b border-slate-100">
           <img src="/LogoSavitri.png" alt="" className="w-9 h-9 object-contain" onError={(e) => (e.currentTarget.style.display = 'none')} />
-          <div>
+          <div className="min-w-0 flex-1">
             <p className="text-sm font-extrabold text-slate-900 m-0 leading-tight">Employee Portal</p>
-            <p className="text-xs text-slate-500 m-0">{employee?.brandName}</p>
+            {employee?.brands?.length > 1 ? (
+              <select
+                aria-label="Active brand"
+                data-testid="employee-brand-switcher"
+                value={employee.activeBrandId || employee.brandId}
+                onChange={(e) => {
+                  localStorage.setItem('savitri_employee_active_brand_id', e.target.value);
+                  window.location.reload();
+                }}
+                className="mt-1 w-full text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2 py-1 cursor-pointer"
+              >
+                {employee.brands.map((b) => (
+                  <option key={b.brandId} value={b.brandId}>{b.brandName}{b.isPrimary ? ' (Primary)' : ''}</option>
+                ))}
+              </select>
+            ) : (
+              <p className="text-xs text-slate-500 m-0 truncate">{employee?.activeBrandName || employee?.brandName}</p>
+            )}
           </div>
         </div>
         <nav className="flex-1 overflow-y-auto p-3 space-y-1">
@@ -109,7 +126,23 @@ function EmployeeLayoutInner() {
             <img src="/LogoSavitri.png" alt="" className="w-7 h-7 min-[360px]:w-8 min-[360px]:h-8 object-contain shrink-0" onError={(e) => (e.currentTarget.style.display = 'none')} />
             <div className="min-w-0 leading-tight">
               <p className="text-sm min-[400px]:text-[15px] font-bold text-slate-900 m-0 truncate">Employee Portal</p>
-              <p className="text-xs text-slate-500 m-0 truncate">{employee?.brandName}</p>
+              {employee?.brands?.length > 1 ? (
+                <select
+                  aria-label="Active brand"
+                  value={employee.activeBrandId || employee.brandId}
+                  onChange={(e) => {
+                    localStorage.setItem('savitri_employee_active_brand_id', e.target.value);
+                    window.location.reload();
+                  }}
+                  className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-1.5 py-0.5 max-w-[160px] cursor-pointer"
+                >
+                  {employee.brands.map((b) => (
+                    <option key={b.brandId} value={b.brandId}>{b.brandName}</option>
+                  ))}
+                </select>
+              ) : (
+                <p className="text-xs text-slate-500 m-0 truncate">{employee?.activeBrandName || employee?.brandName}</p>
+              )}
             </div>
           </div>
           <div className="flex-1" />

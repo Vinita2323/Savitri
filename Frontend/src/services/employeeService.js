@@ -129,6 +129,20 @@ export const employeeManagementService = {
   decideLeave: (id, status, notes = '') => unwrap(API.post(`/employee-management/leaves/${id}/decision`, { status, notes }), 'Could not save decision'),
 
   dungPurchases: (params = {}) => unwrap(API.get('/employee-management/dung-purchases', { params }), 'Could not load dung purchases'),
+  dungProof: async (id) => {
+    try { return (await API.get(`/employee-management/dung-purchases/${id}/proof`, { responseType: 'blob', timeout: 120000 })).data; } catch (err) {
+      let message = 'Could not load the photo';
+      try { message = JSON.parse(await err.response.data.text()).message || message; } catch { /* not JSON */ }
+      throw new Error(message);
+    }
+  },
+  dungPaymentProof: async (id, paymentId) => {
+    try { return (await API.get(`/employee-management/dung-purchases/${id}/payments/${paymentId}/proof`, { responseType: 'blob', timeout: 120000 })).data; } catch (err) {
+      let message = 'Could not load the bill proof';
+      try { message = JSON.parse(await err.response.data.text()).message || message; } catch { /* not JSON */ }
+      throw new Error(message);
+    }
+  },
   cancelDungPurchase: (id, reason) => unwrap(API.put(`/employee-management/dung-purchases/${id}/cancel`, { reason }), 'Could not cancel the purchase'),
 
   activity: (params = {}) => unwrap(API.get('/employee-management/activity', { params }), 'Could not load activity'),
@@ -143,6 +157,12 @@ export const employeeManagementService = {
 
   listAdminAccess: () => unwrap(API.get('/employee-management/admin-access'), 'Could not load admins'),
   saveAdminAccess: (id, authorizedBrands) => unwrap(API.put(`/employee-management/admin-access/${id}`, { authorizedBrands }), 'Could not save access'),
+  setEmployeeBrands: (id, payload) => unwrap(API.put(`/employee-management/employees/${id}/brands`, payload), 'Could not update assigned brands'),
+
+  listDepartments: (params = {}) => unwrap(API.get('/employee-management/departments', { params }), 'Could not load departments'),
+  createDepartment: (body) => unwrap(API.post('/employee-management/departments', body), 'Could not add department'),
+  updateDepartment: (id, body) => unwrap(API.put(`/employee-management/departments/${id}`, body), 'Could not update department'),
+  deleteDepartment: (id) => unwrap(API.delete(`/employee-management/departments/${id}`), 'Could not delete department'),
 };
 
 export default employeeService;

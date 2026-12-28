@@ -1,11 +1,14 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import payrollService from '../../../../services/payrollService';
+import { employeeManagementService } from '../../../../services/employeeService';
 import { SalarySection, SalaryConfigModal, emptySalary, formToBody } from '../payroll/SalaryForm';
 import { useEmployee } from '../context/EmployeeContext';
 import { EmployeeHeader } from '../components/EmployeeHeader';
 import { FilePreview } from '../components/FilePreview';
 import ChangeBrandModal from '../components/ChangeBrandModal';
+import ManageBrandsModal from '../components/ManageBrandsModal';
+import ManageDepartmentsModal from '../components/ManageDepartmentsModal';
 import {
   Users,
   Search,
@@ -25,15 +28,6 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 
-const DEPARTMENTS = [
-  'Retail Operations',
-  'Warehouse & Inventory',
-  'Logistics & Dispatch',
-  'Customer Support',
-  'Management & Accounts',
-  'Security & Maintenance',
-];
-
 export const EmployeeDirectoryPage = ({ onNavigate }) => {
   const {
     employees,
@@ -49,6 +43,21 @@ export const EmployeeDirectoryPage = ({ onNavigate }) => {
   } = useEmployee();
   const isSuper = useLocation().pathname.startsWith('/super-admin');
   const [brandFor, setBrandFor] = useState(null);
+  const [manageBrandsFor, setManageBrandsFor] = useState(null);
+  const [manageDeptsOpen, setManageDeptsOpen] = useState(false);
+  const [deptDocs, setDeptDocs] = useState([]);
+
+  const loadDepartments = useCallback(() => {
+    const params = activeBrandId && activeBrandId !== 'ALL' ? { brandId: activeBrandId } : {};
+    return employeeManagementService
+      .listDepartments(params)
+      .then((r) => setDeptDocs(r.departments || []))
+      .catch(() => {});
+  }, [activeBrandId]);
+
+  useEffect(() => {
+    loadDepartments();
+  }, [loadDepartments]);
 
   const [search, setSearch] = useState('');
   const [departmentFilter, setDepartmentFilter] = useState('ALL');
@@ -69,11 +78,61 @@ export const EmployeeDirectoryPage = ({ onNavigate }) => {
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [designation, setDesignation] = useState('');
-  const [department, setDepartment] = useState('Retail Operations');
+  const [department, setDepartment] = useState('');
   // Follows the brand selected at the top of the panel; with "All Brands" it must be chosen (nothing is preset)
   const fixedBrand = activeBrandId && activeBrandId !== 'ALL' ? activeBrandId : '';
   const [brandId, setBrandId] = useState(fixedBrand);
   useEffect(() => { setBrandId(fixedBrand); }, [fixedBrand, isAddModalOpen]);
+
+  // Dynamic department list from MongoDB (plus any legacy names already on employees so nothing disappears)
+  const activeDeptNamesFor = useCallback(
+    (targetBrand) => {
+      const names = deptDocs
+        .filter((d) => d.isActive !== false && (!targetBrand || targetBrand === 'ALL' || d.brandId === 'ALL' || d.brandId === targetBrand))
+        .map((d) => d.name);
+      return [...new Set(names)].sort((a, b) => a.localeCompare(b));
+    },
+    [deptDocs]
+  );
+  const filterDepartments = useMemo(() => {
+    const names = new Set([
+      ...deptDocs.map((d) => d.name),
+      ...(employees || []).map((e) => e.department).filter(Boolean),
+    ]);
+    return [...names].sort((a, b) => a.localeCompare(b));
+  }, [deptDocs, employees]);
+  const addDepartmentOptions = useMemo(() => activeDeptNamesFor(brandId), [activeDeptNamesFor, brandId]);
+  const editDepartmentOptions = useMemo(() => {
+    const opts = activeDeptNamesFor(editingEmp?.brandId);
+    if (editingEmp?.department && !opts.includes(editingEmp.department)) return [editingEmp.department, ...opts];
+    return opts;
+  }, [activeDeptNamesFor, editingEmp]);
+
+  const designationsFor = useCallback(
+    (deptName, targetBrand) => {
+      if (!deptName) return [];
+      const matches = deptDocs.filter(
+        (d) =>
+          d.isActive !== false &&
+          d.name?.toLowerCase() === deptName.toLowerCase() &&
+          (!targetBrand || targetBrand === 'ALL' || d.brandId === 'ALL' || d.brandId === targetBrand)
+      );
+      return [...new Set(matches.flatMap((d) => d.designations || []))].sort((a, b) => a.localeCompare(b));
+    },
+    [deptDocs]
+  );
+  const addDesignationOptions = useMemo(() => designationsFor(department, brandId), [designationsFor, department, brandId]);
+  const editDesignationOptions = useMemo(
+    () => designationsFor(editingEmp?.department, editingEmp?.brandId),
+    [designationsFor, editingEmp]
+  );
+
+  useEffect(() => {
+    if (!addDepartmentOptions.length) return;
+    if (!department || !addDepartmentOptions.includes(department)) {
+      setDepartment(addDepartmentOptions[0]);
+    }
+  }, [addDepartmentOptions, department]);
   const [employmentType, setEmploymentType] = useState('Full-time');
   const [shiftName, setShiftName] = useState(shifts[0]?.name || 'Standard Shift');
   const [emgName, setEmgName] = useState('');
@@ -82,7 +141,10 @@ export const EmployeeDirectoryPage = ({ onNavigate }) => {
 
   // Filtered employees
   const filteredEmployees = (employees || []).filter((emp) => {
-    if (activeBrandId && activeBrandId !== 'ALL' && emp.brandId !== activeBrandId) return false;
+    if (activeBrandId && activeBrandId !== 'ALL') {
+      const ids = emp.brandIds?.length ? emp.brandIds : (emp.brandId ? [emp.brandId] : []);
+      if (!ids.includes(activeBrandId)) return false;
+    }
     if (departmentFilter !== 'ALL' && emp.department !== departmentFilter) return false;
     if (statusFilter === 'CURRENT') { if (!['Active', 'On Leave'].includes(emp.employmentStatus)) return false; }
     else if (statusFilter !== 'ALL' && emp.employmentStatus !== statusFilter) return false;
@@ -104,7 +166,7 @@ export const EmployeeDirectoryPage = ({ onNavigate }) => {
     setEmail('');
     setPhone('');
     setDesignation('');
-    setDepartment('Retail Operations');
+    setDepartment(addDepartmentOptions[0] || '');
     setEmploymentType('Full-time');
     setEmgName('');
     setEmgPhone('');
@@ -188,12 +250,22 @@ Open Payroll > Salary setup to finish it.`);
               className="text-sm font-semibold bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-slate-700 focus:outline-none cursor-pointer"
             >
               <option value="ALL">All Departments</option>
-              {DEPARTMENTS.map((d) => (
+              {filterDepartments.map((d) => (
                 <option key={d} value={d}>
                   {d}
                 </option>
               ))}
             </select>
+            {isSuper && (
+              <button
+                type="button"
+                onClick={() => setManageDeptsOpen(true)}
+                data-testid="dir-manage-depts"
+                className="text-xs font-bold px-3 py-2.5 bg-white border border-slate-200 hover:border-emerald-300 hover:text-emerald-700 text-slate-700 rounded-xl cursor-pointer whitespace-nowrap"
+              >
+                Manage departments
+              </button>
+            )}
 
             {/* Status Filter */}
             <select
@@ -278,8 +350,19 @@ Open Payroll > Salary setup to finish it.`);
 
                       {/* Brand & Store */}
                       <td className="py-4 px-4.5">
-                        <div className="text-sm font-bold text-slate-800">
-                          {emp.brandName || emp.brandId}
+                        <div className="flex flex-wrap gap-1 items-center">
+                          {(emp.brands?.length ? emp.brands : [{ brandId: emp.brandId, brandName: emp.brandName || emp.brandId }]).map((b) => {
+                            const isPrimary = b.brandId === emp.brandId;
+                            const multi = (emp.brands?.length || 1) > 1;
+                            return (
+                              <span
+                                key={b.brandId}
+                                className={`inline-flex items-center text-[11px] font-bold px-2 py-0.5 rounded-full ${isPrimary ? 'bg-slate-100 text-slate-800' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'}`}
+                              >
+                                {b.brandName || b.brandId}{multi && isPrimary ? ' · Primary' : ''}
+                              </span>
+                            );
+                          })}
                         </div>
                         <div className="text-xs text-slate-500 mt-0.5 font-medium">{emp.storeName}</div>
                       </td>
@@ -448,27 +531,49 @@ Open Payroll > Salary setup to finish it.`);
                   <input
                     type="text"
                     required
+                    list="add-designation-options"
                     placeholder="e.g. Retail Associate"
                     value={designation}
                     onChange={(e) => setDesignation(e.target.value)}
                     className="w-full text-sm px-3.5 py-2.5 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 font-medium"
                   />
+                  <datalist id="add-designation-options">
+                    {addDesignationOptions.map((r) => <option key={r} value={r} />)}
+                  </datalist>
                 </div>
 
                 <div>
-                  <label className="text-xs font-bold text-slate-700 block mb-1.5 uppercase tracking-wide">
-                    Department *
-                  </label>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="text-xs font-bold text-slate-700 uppercase tracking-wide m-0">
+                      Department *
+                    </label>
+                    {isSuper && (
+                      <button
+                        type="button"
+                        onClick={() => setManageDeptsOpen(true)}
+                        data-testid="add-manage-depts"
+                        className="text-[11px] font-bold text-emerald-700 hover:underline bg-transparent border-0 p-0 cursor-pointer"
+                      >
+                        + Manage
+                      </button>
+                    )}
+                  </div>
                   <select
+                    required
                     value={department}
                     onChange={(e) => setDepartment(e.target.value)}
+                    data-testid="add-department"
                     className="w-full text-sm font-semibold px-3.5 py-2.5 border border-slate-200 rounded-xl focus:outline-none focus:border-emerald-500 bg-white"
                   >
-                    {DEPARTMENTS.map((d) => (
-                      <option key={d} value={d}>
-                        {d}
-                      </option>
-                    ))}
+                    {addDepartmentOptions.length === 0 ? (
+                      <option value="">No departments — add one first</option>
+                    ) : (
+                      addDepartmentOptions.map((d) => (
+                        <option key={d} value={d}>
+                          {d}
+                        </option>
+                      ))
+                    )}
                   </select>
                 </div>
 
@@ -710,15 +815,30 @@ Open Payroll > Salary setup to finish it.`);
                   <label className="text-xs font-bold text-slate-700 block mb-1.5 uppercase tracking-wide">Designation</label>
                   <input
                     type="text"
+                    list="edit-designation-options"
                     value={editingEmp.designation}
                     onChange={(e) =>
                       setEditingEmp({ ...editingEmp, designation: e.target.value })
                     }
                     className="w-full px-3.5 py-2.5 border rounded-xl text-sm font-medium"
                   />
+                  <datalist id="edit-designation-options">
+                    {editDesignationOptions.map((r) => <option key={r} value={r} />)}
+                  </datalist>
                 </div>
                 <div>
-                  <label className="text-xs font-bold text-slate-700 block mb-1.5 uppercase tracking-wide">Department</label>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="text-xs font-bold text-slate-700 uppercase tracking-wide m-0">Department</label>
+                    {isSuper && (
+                      <button
+                        type="button"
+                        onClick={() => setManageDeptsOpen(true)}
+                        className="text-[11px] font-bold text-emerald-700 hover:underline bg-transparent border-0 p-0 cursor-pointer"
+                      >
+                        + Manage
+                      </button>
+                    )}
+                  </div>
                   <select
                     value={editingEmp.department}
                     onChange={(e) =>
@@ -726,7 +846,7 @@ Open Payroll > Salary setup to finish it.`);
                     }
                     className="w-full px-3.5 py-2.5 border rounded-xl bg-white text-sm font-semibold"
                   >
-                    {DEPARTMENTS.map((d) => (
+                    {editDepartmentOptions.map((d) => (
                       <option key={d} value={d}>
                         {d}
                       </option>
@@ -787,9 +907,17 @@ Open Payroll > Salary setup to finish it.`);
                 <button data-perm="payroll.view" type="button" data-testid="dir-salary" onClick={() => setSalaryFor({ id: editingEmp._id, employeeId: editingEmp.employeeId, name: editingEmp.fullName, brandId: editingEmp.brandId })} className="px-3 py-1.5 text-xs font-bold bg-white border border-emerald-300 text-emerald-800 rounded-lg cursor-pointer">Open salary</button>
               </div>
 
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 flex items-center justify-between gap-3">
-                <span className="text-xs text-slate-700">Brand: <b>{editingEmp.brandName || editingEmp.brandId}</b>{!isSuper && ' (only a Super Admin can change it)'}</span>
-                {isSuper && <button data-perm="employees.manage" type="button" data-testid="dir-brand" onClick={() => { setBrandFor(editingEmp); setEditingEmp(null); }} className="px-3 py-1.5 text-xs font-bold bg-white border border-slate-300 text-slate-800 rounded-lg cursor-pointer">Change brand</button>}
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs text-slate-700">
+                  Brands: <b>{(editingEmp.brands?.length ? editingEmp.brands.map((b) => b.brandName || b.brandId).join(', ') : (editingEmp.brandName || editingEmp.brandId))}</b>
+                  {!isSuper && ' (only a Super Admin can change)'}
+                </span>
+                {isSuper && (
+                  <div className="flex gap-2">
+                    <button data-perm="employees.manage" type="button" data-testid="dir-manage-brands" onClick={() => { setManageBrandsFor(editingEmp); setEditingEmp(null); }} className="px-3 py-1.5 text-xs font-bold bg-emerald-600 text-white border-0 rounded-lg cursor-pointer hover:bg-emerald-700">Manage brands</button>
+                    <button data-perm="employees.manage" type="button" data-testid="dir-brand" onClick={() => { setBrandFor(editingEmp); setEditingEmp(null); }} className="px-3 py-1.5 text-xs font-bold bg-white border border-slate-300 text-slate-800 rounded-lg cursor-pointer">Move primary</button>
+                  </div>
+                )}
               </div>
 
               {editError && (
@@ -818,6 +946,23 @@ Open Payroll > Salary setup to finish it.`);
 
       {salaryFor && <SalaryConfigModal employee={salaryFor} brandId={salaryFor.brandId} onClose={() => setSalaryFor(null)} />}
       {brandFor && <ChangeBrandModal employee={brandFor} brands={brandsList} onClose={() => setBrandFor(null)} onDone={(text) => { setBrandFor(null); showAlert?.(text, 'success'); fetchEmployees?.(); }} />}
+      {manageBrandsFor && <ManageBrandsModal employee={manageBrandsFor} brands={brandsList} onClose={() => setManageBrandsFor(null)} onDone={(text) => { setManageBrandsFor(null); showAlert?.(text, 'success'); fetchEmployees?.(); }} />}
+      {manageDeptsOpen && (
+        <ManageDepartmentsModal
+          brands={brandsList}
+          activeBrandId={activeBrandId}
+          isSuper={isSuper}
+          onClose={() => setManageDeptsOpen(false)}
+          onChanged={async (createdName) => {
+            await loadDepartments();
+            fetchEmployees?.();
+            if (createdName) {
+              setDepartment(createdName);
+              setEditingEmp((prev) => (prev ? { ...prev, department: createdName } : prev));
+            }
+          }}
+        />
+      )}
       {preview && <FilePreview files={preview.files} index={preview.index} onIndex={(i) => setPreview((q) => ({ ...q, index: i }))} onClose={() => setPreview(null)} />}
     </div>
   );

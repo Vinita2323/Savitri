@@ -42,7 +42,15 @@ const entry = {
 
 /** One meter reading. Units = this reading minus the previous one; the rate is frozen on the entry. */
 const readingSchema = new mongoose.Schema(
-  { ...entry, previousMilli: paise, readingMilli: paise, unitsMilli: paise, ratePaise: paise, amountPaise: paise },
+  {
+    ...entry,
+    previousMilli: paise,
+    readingMilli: paise,
+    unitsMilli: paise,
+    ratePaise: paise,
+    amountPaise: paise,
+    proof: { key: String, name: String, mime: String, size: Number },
+  },
   { timestamps: true }
 );
 // one reading per farmer per day, and two people saving at once cannot both bill the same gas

@@ -80,6 +80,7 @@ const EmployeePayrollPage = lazy(() => import('../../admin/employees/pages/Emplo
 const EmployeeDungPurchasesPage = lazy(() => import('../../admin/employees/pages/EmployeeDungPurchasesPage'));
 const FarmerLogsPage = lazy(() => import('../../admin/employees/pages/FarmerLogsPage'));
 const EmployeeActivityPage = lazy(() => import('../../admin/employees/pages/EmployeeActivityPage'));
+const EmployeeDepartmentsPage = lazy(() => import('../../admin/employees/pages/EmployeeDepartmentsPage'));
 
 const SuperAdminEmployeeWrapper = ({ Component, currentTab }) => {
   const navigate = useNavigate();
@@ -261,6 +262,7 @@ const SuperAdminRoutesContent = () => {
           <Route path="/employees/dung-purchases" element={<SuperAdminEmployeeWrapper Component={EmployeeDungPurchasesPage} currentTab="dung-purchases" />} />
           <Route path="/employees/farmer-logs" element={<SuperAdminEmployeeWrapper Component={FarmerLogsPage} currentTab="farmer-logs" />} />
           <Route path="/employees/activity" element={<SuperAdminEmployeeWrapper Component={EmployeeActivityPage} currentTab="activity" />} />
+          <Route path="/employees/departments" element={<SuperAdminEmployeeWrapper Component={EmployeeDepartmentsPage} currentTab="departments" />} />
 
           <Route path="/captain-settlements" element={<Navigate to="/super-admin/dashboard" replace />} />
           <Route path="/payouts" element={<Navigate to="/super-admin/payouts/sellers" replace />} />

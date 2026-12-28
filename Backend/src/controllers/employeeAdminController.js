@@ -1,6 +1,6 @@
 import bcrypt from 'bcryptjs';
 import { clearEmployeePushTokens } from '../utils/pushNotificationHelper.js';
-import { BrandChangeError, changeEmployeeBrand, previewBrandChange } from '../services/employeeBrandService.js';
+import { BrandChangeError, changeEmployeeBrand, previewBrandChange, updateEmployeeBrands } from '../services/employeeBrandService.js';
 import mongoose from 'mongoose';
 import Employee from '../models/Employee.model.js';
 import Attendance from '../models/Attendance.model.js';
@@ -22,6 +22,8 @@ import {
   applyLeaveToAttendance,
   buildMonthlySummary,
   eachDate,
+  employeeBrandFilter,
+  employeeCoversBrand,
   escapeRegex,
   findLeaveConflicts,
   getRules,
@@ -63,7 +65,7 @@ const brandFilter = (req) => {
   const q = str(req.query?.brandId, 60);
   return q && q.toUpperCase() !== 'ALL' ? { brandId: q } : {};
 };
-const inBrand = (req, doc) => !req.scope || req.scope.isAll || (doc && doc.brandId === req.scope.brandId);
+const inBrand = (req, doc) => !req.scope || req.scope.isAll || (doc && (doc.brandIds?.length || doc.brands?.length ? employeeCoversBrand(doc, req.scope.brandId) : doc.brandId === req.scope.brandId));
 const loadEmployee = async (req, res, id = req.params.id) => {
   if (!isOid(id)) { fail(res, 404, 'Employee not found.'); return null; }
   const emp = await Employee.findById(id);
@@ -82,10 +84,11 @@ export const getOverview = async (req, res) => {
     const working = !rules.weeklyOffs.includes(weekdayOfDateString(today)) && !(await Holiday.exists({ dateString: today, isOptional: { $ne: true }, brandId: { $in: [bf.brandId || 'ALL', 'ALL'] } }));
     const pastGrace = istMinutesOfDay() > parseHHmm(rules.officeStartTime, 570) + (Number(rules.graceMinutes) || 0);
 
-    const live = { ...bf, registrationStatus: { $ne: 'Pending' }, employmentStatus: { $in: ['Active', 'On Leave'] } };
+    const ebf = bf.brandId ? employeeBrandFilter(bf.brandId) : {};
+    const live = { ...ebf, registrationStatus: { $ne: 'Pending' }, employmentStatus: { $in: ['Active', 'On Leave'] } };
     const [total, active, pending, rejected, att, tasksByStatus, overdue, brandRows, pendingLeaves] = await Promise.all([
-      Employee.countDocuments({ ...bf, registrationStatus: { $nin: ['Pending', 'Rejected'] } }),
-      Employee.countDocuments({ ...bf, registrationStatus: { $ne: 'Pending' }, employmentStatus: 'Active' }),
+      Employee.countDocuments({ ...ebf, registrationStatus: { $nin: ['Pending', 'Rejected'] } }),
+      Employee.countDocuments({ ...ebf, registrationStatus: { $ne: 'Pending' }, employmentStatus: 'Active' }),
       Employee.countDocuments({ ...bf, registrationStatus: 'Pending' }),
       Employee.countDocuments({ ...bf, registrationStatus: 'Rejected' }),
       Attendance.find({ ...bf, dateString: today }).select('status employee').lean(),
@@ -1022,6 +1025,29 @@ export const updateAdminAccess = async (req, res) => {
     await logActivity({ action: 'admin_brand_access_changed', actor: actorFromReq(req), entity: 'Admin', entityId: admin._id, details: { admin: admin.email, before, after: list } });
     return res.json({ success: true, admin: { _id: admin._id, name: admin.name, email: admin.email, authorizedBrands: admin.authorizedBrands } });
   } catch (err) {
+    return serverError(res, err);
+  }
+};
+
+/** Super Admin only: assign multiple brands to one employee (keeping primary brand intact). */
+export const setEmployeeBrands = async (req, res) => {
+  try {
+    if (!isSuper(req)) return fail(res, 403, 'Only Super Admin can assign multiple brands to an employee.');
+    if (!isOid(req.params.id)) return fail(res, 404, 'Employee not found.');
+    const { brandIds, primaryBrandId } = req.body || {};
+    const { employee, added, removed } = await updateEmployeeBrands(req.params.id, { brandIds, primaryBrandId });
+    await logActivity({
+      action: 'employee_brands_updated',
+      actor: actorFromReq(req),
+      employee,
+      brandId: employee.brandId,
+      entity: 'Employee',
+      entityId: employee._id,
+      details: { primaryBrandId: employee.brandId, brandIds: employee.brandIds, added, removed },
+    });
+    return res.json({ success: true, employee: sanitizeEmployee(employee), added, removed });
+  } catch (err) {
+    if (err instanceof BrandChangeError) return fail(res, err.status, err.message, { code: err.code, ...err.extra });
     return serverError(res, err);
   }
 };

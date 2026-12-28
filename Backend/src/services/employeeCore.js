@@ -517,11 +517,60 @@ export const buildMonthlySummary = async (emp, month) => {
   return { month: m, rules, counts, totalWorkedMinutes: minutes, days };
 };
 
+/** All brandIds assigned to an employee (primary first, deduplicated). */
+export const employeeBrandIds = (e) => {
+  if (!e) return [];
+  const out = new Set();
+  const primary = String(e.brandId || '').trim();
+  if (primary) out.add(primary);
+  (e.brandIds || []).forEach((id) => {
+    const s = String(id || '').trim();
+    if (s) out.add(s);
+  });
+  (e.brands || []).forEach((b) => {
+    const s = String(b?.brandId || '').trim();
+    if (s) out.add(s);
+  });
+  return [...out];
+};
+
+/** Normalized list of `{ brandId, brandName, isPrimary }` for an employee. */
+export const employeeBrandEntries = (e) => {
+  if (!e) return [];
+  const primary = String(e.brandId || '').trim();
+  const names = new Map();
+  if (primary) names.set(primary, String(e.brandName || '').trim() || primary);
+  (e.brands || []).forEach((b) => {
+    const id = String(b?.brandId || '').trim();
+    if (id && !names.has(id)) names.set(id, String(b?.brandName || '').trim() || id);
+    else if (id && b?.brandName && names.get(id) === id) names.set(id, String(b.brandName).trim());
+  });
+  employeeBrandIds(e).forEach((id) => {
+    if (!names.has(id)) names.set(id, id);
+  });
+  return [...names.entries()].map(([brandId, brandName]) => ({ brandId, brandName, isPrimary: brandId === primary }));
+};
+
+export const employeeCoversBrand = (e, brandId) => {
+  const id = String(brandId || '').trim();
+  if (!id || !e) return false;
+  return employeeBrandIds(e).includes(id);
+};
+
+/** Mongo filter matching employees assigned to `brandId` (either primary or extra brand). */
+export const employeeBrandFilter = (brandId) => {
+  const id = String(brandId || '').trim();
+  if (!id || id.toUpperCase() === 'ALL') return {};
+  return { $or: [{ brandIds: id }, { brandId: id }] };
+};
+
 export const sanitizeEmployee = (e) => {
   if (!e) return e;
   const o = typeof e.toObject === 'function' ? e.toObject() : { ...e };
   delete o.password;
   delete o.tokenVersion;
+  o.brandIds = employeeBrandIds(o);
+  o.brands = employeeBrandEntries(o);
   return o;
 };
 

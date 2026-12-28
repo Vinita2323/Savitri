@@ -9,6 +9,14 @@ const blob = async (path, params) => {
   }
 };
 
+const readingPayload = (body, file) => {
+  if (!file) return [body, undefined];
+  const fd = new FormData();
+  Object.entries(body || {}).forEach(([k, v]) => { if (v !== undefined && v !== null) fd.append(k, v); });
+  fd.append('receipt', file);
+  return [fd, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 120000 }];
+};
+
 /** The same farmer and expense data for the employee app (`/employee-portal`) and the admin panels (`/employee-management`). */
 const serviceFor = (base) => ({
   bill: (params) => call(API.get(`${base}/biogas-bill`, { params }), 'Could not load the report'),
@@ -19,8 +27,9 @@ const serviceFor = (base) => ({
   editFarmer: (id, body) => call(API.put(`${base}/farmers/${id}`, body), 'Could not save the farmer'),
   sheet: (id, month) => call(API.get(`${base}/farmers/${id}/sheet`, { params: { month } }), 'Could not load the sheet'),
   sheetFile: (id, month, format) => blob(`${base}/farmers/${id}/sheet`, { month, format }),
-  addReading: (id, body) => call(API.post(`${base}/farmers/${id}/readings`, body), 'Could not save the reading'),
-  editReading: (id, body) => call(API.put(`${base}/farmer-readings/${id}`, body), 'Could not update the reading'),
+  addReading: (id, body, file = null) => { const [data, cfg] = readingPayload(body, file); return call(API.post(`${base}/farmers/${id}/readings`, data, cfg), 'Could not save the reading'); },
+  editReading: (id, body, file = null) => { const [data, cfg] = readingPayload(body, file); return call(API.put(`${base}/farmer-readings/${id}`, data, cfg), 'Could not update the reading'); },
+  readingProof: (id) => blob(`${base}/farmer-readings/${id}/proof`),
   addPayment: (id, body) => call(API.post(`${base}/farmers/${id}/payments`, body), 'Could not save the payment'),
   cancelEntry: (kind, id, reason) => call(API.put(`${base}/farmer-${kind}s/${id}/cancel`, { reason }), 'Could not cancel the entry'),
   expenseOptions: (brandId) => call(API.get(`${base}/expense-options`, { params: brandId ? { brandId } : {} }), 'Could not load brands and sellers'),

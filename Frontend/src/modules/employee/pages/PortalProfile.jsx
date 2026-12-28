@@ -47,7 +47,7 @@ export default function PortalProfile() {
       <Card title="Employment details (managed by your administrator)">
         <div className="grid sm:grid-cols-3 gap-5">
           <Row label="Name" value={employee?.fullName} /><Row label="Employee ID" value={employee?.employeeId} /><Row label="Email" value={employee?.email} />
-          <Row label="Department" value={employee?.department} /><Row label="Designation" value={employee?.designation} /><Row label="Brand" value={employee?.brandName} />
+          <Row label="Department" value={employee?.department} /><Row label="Designation" value={employee?.designation} /><Row label={employee?.brands?.length > 1 ? 'Brands' : 'Brand'} value={employee?.brands?.length > 1 ? employee.brands.map((b) => `${b.brandName}${b.isPrimary ? ' (Primary)' : ''}`).join(', ') : employee?.brandName} />
           <Row label="Joining date" value={fmtDate(employee?.joiningDate)} /><Row label="Gender" value={employee?.gender} /><Row label="Date of birth" value={employee?.dateOfBirth ? fmtDate(employee.dateOfBirth) : ''} />
         </div>
       </Card>

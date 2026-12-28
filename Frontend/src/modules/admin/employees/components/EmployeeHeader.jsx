@@ -41,6 +41,7 @@ export const EmployeeHeader = ({ activeTabName = 'dashboard', onNavigate }) => {
     { id: 'dashboard', to: `${basePath}`, label: 'Dashboard', icon: LayoutDashboard },
     { id: 'registrations', to: `${basePath}/registrations`, label: 'Registrations', icon: UserPlus },
     { id: 'directory', to: `${basePath}/directory`, label: 'Directory', icon: Users },
+    { id: 'departments', to: `${basePath}/departments`, label: 'Departments', icon: Building2 },
     { id: 'attendance', to: `${basePath}/attendance`, label: 'Attendance', icon: Clock },
     { id: 'attendance-report', to: `${basePath}/attendance-report`, label: 'Attendance Reports', icon: CalendarRange },
     { id: 'work-summary', to: `${basePath}/work-summary`, label: 'Work Summary', icon: Timer },
@@ -58,7 +59,7 @@ export const EmployeeHeader = ({ activeTabName = 'dashboard', onNavigate }) => {
   ];
 
   return (
-    <div className="bg-white border-b border-slate-200 sticky top-0 z-30">
+    <div className="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-xs">
       {/* Toast Alert Notification */}
       {alert && (
         <div className="absolute top-2 left-1/2 -translate-x-1/2 z-50 animate-in fade-in slide-in-from-top duration-200">

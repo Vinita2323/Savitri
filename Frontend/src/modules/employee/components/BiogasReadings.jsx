@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Pencil } from 'lucide-react';
-import { Empty, Notice, Spinner, btnGhost, btnPrimary, inputCls, todayIST } from './ui';
-import { day, inr, num } from './FarmerLogUi';
+import { Camera, Pencil, X } from 'lucide-react';
+import { Empty, Field, Notice, Spinner, btnGhost, btnPrimary, inputCls, todayIST } from './ui';
+import { ChosenFile, Modal, ProofViewer, day, inr, num } from './FarmerLogUi';
 
 const MODE = { CASH: 'Cash', UPI: 'UPI', BANK_TRANSFER: 'Bank transfer', OTHER: 'Other' };
 const signedInr = (paise) => `${(paise || 0) < 0 ? '-' : ''}${inr(paise)}`;
@@ -13,20 +13,109 @@ const monthEnd = (month) => {
   return `${month}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')}`;
 };
 
-/** Type or edit this month's meter reading for one farmer, right in the list. */
-const EnterReading = ({ row, date, service, onSaved, editing = false, onCancel }) => {
-  const [value, setValue] = useState(editing ? String(row.currentReading) : '');
+/** Modal for editing a saved meter reading — requires both the meter reading and a meter photo proof. */
+const EditReadingModal = ({ row, service, onClose, onSaved, onViewCurrent }) => {
+  const [value, setValue] = useState(String(row.currentReading));
+  const [file, setFile] = useState(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const prev = row.readingPrevious ?? row.previousReading;
+  const ratePaise = row.readingRatePaise ?? row.gasRatePaise;
+  const units = value === '' ? null : Number(value) - prev;
+
+  const save = async (e) => {
+    e.preventDefault();
+    setError('');
+    if (value === '' || Number.isNaN(Number(value))) {
+      setError('Enter the meter reading.');
+      return;
+    }
+    if (units < 0) {
+      setError(`The reading cannot be less than the previous one (${num(prev)}).`);
+      return;
+    }
+    if (!file) {
+      setError('Upload a meter photo as proof to save this edit.');
+      return;
+    }
+    setBusy(true);
+    try {
+      await service.editReading(row.readingId, { reading: value }, file);
+      await onSaved();
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal title={`Edit meter reading · ${row.name}`} onClose={onClose} testId="edit-reading-modal">
+      <form onSubmit={save} className="flex flex-col gap-3">
+        {error && <Notice type="error">{error}</Notice>}
+        <p className="m-0 text-[13px] text-slate-500">
+          Previous reading: <b>{num(prev)}</b> · Reading date: <b>{day(row.readingDate)}</b>
+        </p>
+        <Field label="Meter reading *">
+          <input
+            className={inputCls}
+            inputMode="decimal"
+            value={value}
+            onChange={(e) => { setValue(e.target.value); setError(''); }}
+            autoFocus
+            data-testid="edit-reading-value"
+          />
+        </Field>
+        <Field label="Meter photo (proof) *">
+          <input
+            type="file"
+            accept="image/jpeg,image/png,image/webp,image/*"
+            className="hidden"
+            onChange={(e) => { setFile(e.target.files?.[0] || null); e.target.value = ''; setError(''); }}
+            data-testid="edit-reading-photo"
+          />
+          <div className="flex flex-wrap items-center gap-2">
+            <span className={`${btnGhost} inline-flex items-center gap-1.5 cursor-pointer`}>
+              <Camera className="w-4 h-4" />{file ? 'Change meter photo' : 'Upload meter photo'}
+            </span>
+            {row.readingProof && (
+              <button
+                type="button"
+                onClick={onViewCurrent}
+                className="text-xs font-semibold text-sky-700 bg-transparent border-0 cursor-pointer underline"
+              >
+                View current photo
+              </button>
+            )}
+          </div>
+        </Field>
+        {file && <ChosenFile file={file} onRemove={() => setFile(null)} />}
+        <div className="rounded-xl bg-sky-50 border border-sky-200 px-4 py-3 text-[13px] text-sky-900">
+          {units !== null && units >= 0
+            ? <><b>{num(units)}</b> units × {inr(ratePaise)} = <b>{inr(units * ratePaise)}</b></>
+            : 'The reading cannot be less than the previous one.'}
+        </div>
+        <div className="flex gap-2 pt-1">
+          <button type="button" className={`${btnGhost} flex-1`} disabled={busy} onClick={onClose}>Cancel</button>
+          <button type="submit" className={`${btnPrimary} flex-1`} disabled={busy} data-testid="edit-reading-save">
+            {busy ? 'Saving…' : 'Save changes'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+};
+
+/** Type this month's meter reading (with optional meter photo proof) right in the list. */
+const EnterReading = ({ row, date, service, onSaved }) => {
+  const [value, setValue] = useState('');
+  const [file, setFile] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const units = value === '' ? null : Number(value) - row.previousReading;
   const save = async (e) => {
     e.preventDefault(); setError(''); setBusy(true);
     try {
-      if (editing) {
-        await service.editReading(row.readingId, { reading: value });
-      } else {
-        await service.addReading(row.id, { date, reading: value });
-      }
+      await service.addReading(row.id, { date, reading: value }, file);
       await onSaved();
     } catch (err) { setError(err.message); }
     setBusy(false);
@@ -34,29 +123,47 @@ const EnterReading = ({ row, date, service, onSaved, editing = false, onCancel }
   return (
     <form onSubmit={save} className="flex flex-col gap-1">
       <div className="flex gap-1.5 items-center">
-        <input className={`${inputCls} !w-24`} inputMode="decimal" value={value} onChange={(e) => { setValue(e.target.value); setError(''); }} placeholder="Meter no." aria-label={`Meter reading of ${row.name}`} autoFocus={editing} data-testid="reading-input" />
+        <input className={`${inputCls} !w-24`} inputMode="decimal" value={value} onChange={(e) => { setValue(e.target.value); setError(''); }} placeholder="Meter no." aria-label={`Meter reading of ${row.name}`} data-testid="reading-input" />
+        <label className={`${btnGhost} inline-flex items-center gap-1 !px-2 cursor-pointer`} title={file ? file.name : 'Upload meter photo'}>
+          <input type="file" accept="image/jpeg,image/png,image/webp,image/*" className="hidden" onChange={(e) => { setFile(e.target.files?.[0] || null); e.target.value = ''; setError(''); }} data-testid="reading-photo-input" />
+          <Camera className="w-3.5 h-3.5" />
+          <span className="text-xs">{file ? 'Change' : 'Photo'}</span>
+        </label>
         <button type="submit" className={btnPrimary} disabled={busy || value === ''} data-testid="reading-save">{busy ? 'Saving…' : 'Save'}</button>
-        {editing && <button type="button" className={btnGhost} disabled={busy} onClick={onCancel} data-testid="reading-cancel">Cancel</button>}
       </div>
+      {file && (
+        <span className="inline-flex items-center gap-1 text-[11px] text-emerald-700 font-medium max-w-[260px]">
+          <span className="truncate">{file.name}</span>
+          <button type="button" aria-label="Remove photo" onClick={() => setFile(null)} className="border-0 bg-transparent p-0 text-rose-500 cursor-pointer shrink-0"><X className="w-3 h-3" /></button>
+        </span>
+      )}
       {units !== null && !error && <span className={`text-xs font-semibold ${units < 0 ? 'text-rose-600' : 'text-sky-700'}`}>{units < 0 ? 'Cannot be less than the previous reading' : `${num(units)} units = ${inr(units * row.gasRatePaise)}`}</span>}
       {error && <span className="text-xs font-semibold text-rose-600 whitespace-normal">{error}</span>}
     </form>
   );
 };
 
-/** All farmers of one site with their monthly biogas bill register columns. Employees can enter and edit same-day readings (`canEnter`); admins can edit saved readings. */
+/** All farmers of one site with their monthly biogas bill register columns. Employees can enter readings (`canEnter`); latest readings always show Edit (requiring reading + meter photo). */
 export default function BiogasReadings({ service, brands, canEnter }) {
   const [month, setMonth] = useState(() => todayIST().slice(0, 7));
   const [picked, setPicked] = useState('');
   const brandId = picked || brands?.[0]?.[0] || '';
   const [bill, setBill] = useState(null);
   const [error, setError] = useState('');
-  const [editingId, setEditingId] = useState('');
+  const [editingRow, setEditingRow] = useState(null);
+  const [viewing, setViewing] = useState(null);
   const load = useCallback(
     () => service.bill({ month, ...(brandId ? { brandId } : {}) }).then((r) => { setBill(r.bill); setError(''); }).catch((e) => setError(e.message)),
     [service, month, brandId]
   );
-  useEffect(() => { setBill(null); setError(''); setEditingId(''); load(); }, [load]);
+  useEffect(() => { setBill(null); setError(''); setEditingRow(null); load(); }, [load]);
+  const openPhoto = async (r) => {
+    setError('');
+    try {
+      const blob = await service.readingProof(r.readingId);
+      setViewing({ blob, name: r.readingProof?.name || `meter-${r.name}-${r.readingDate}` });
+    } catch (e) { setError(e.message); }
+  };
   // the reading belongs to the month chosen: today for the running month, its last day for an earlier one
   const date = month === todayIST().slice(0, 7) ? todayIST() : monthEnd(month);
   const rows = bill?.rows || [];
@@ -126,26 +233,28 @@ export default function BiogasReadings({ service, brands, canEnter }) {
                         {!hasGas ? (
                           <span className="text-slate-400">—</span>
                         ) : r.readingDate ? (
-                          editingId === r.readingId ? (
-                            <EnterReading
-                              key={`edit-${r.readingId}-${r.currentReading}`}
-                              row={r}
-                              date={date}
-                              service={service}
-                              editing
-                              onCancel={() => setEditingId('')}
-                              onSaved={async () => { setEditingId(''); await load(); }}
-                            />
-                          ) : (
-                            <div className="flex items-start justify-between gap-2">
-                              <div>
-                                <b>{num(r.currentReading)}</b>
-                                <span className="block text-xs text-slate-400">read on {day(r.readingDate)}</span>
-                              </div>
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <b>{num(r.currentReading)}</b>
+                              <span className="block text-xs text-slate-400">read on {day(r.readingDate)}</span>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {r.readingId && r.readingProof && (
+                                <button
+                                  type="button"
+                                  onClick={() => openPhoto(r)}
+                                  title="View meter photo"
+                                  aria-label={`View meter photo of ${r.name}`}
+                                  data-testid="reading-view-photo"
+                                  className="inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold text-sky-700 bg-sky-50 hover:bg-sky-100 border border-sky-200 rounded-lg cursor-pointer"
+                                >
+                                  <Camera className="w-3 h-3" />Photo
+                                </button>
+                              )}
                               {r.readingId && r.canEditReading && (
                                 <button
                                   type="button"
-                                  onClick={() => setEditingId(r.readingId)}
+                                  onClick={() => setEditingRow(r)}
                                   title="Edit reading"
                                   aria-label={`Edit reading of ${r.name}`}
                                   data-testid="reading-edit"
@@ -155,7 +264,7 @@ export default function BiogasReadings({ service, brands, canEnter }) {
                                 </button>
                               )}
                             </div>
-                          )
+                          </div>
                         ) : canEnter ? (
                           <EnterReading key={`${r.id}-${month}`} row={r} date={date} service={service} onSaved={load} />
                         ) : (
@@ -209,6 +318,16 @@ export default function BiogasReadings({ service, brands, canEnter }) {
               </tfoot>
             </table>
           </div>
+          {editingRow && (
+            <EditReadingModal
+              row={editingRow}
+              service={service}
+              onClose={() => setEditingRow(null)}
+              onSaved={async () => { setEditingRow(null); await load(); }}
+              onViewCurrent={() => openPhoto(editingRow)}
+            />
+          )}
+          {viewing && <ProofViewer {...viewing} onClose={() => setViewing(null)} />}
         </>
       )}
     </div>

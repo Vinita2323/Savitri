@@ -82,43 +82,67 @@ const StatTile = ({ icon: Icon, label, value, tone, bg, active, onClick }) => (
   </button>
 );
 
-// light card colours per person (stable), so the list is colourful without being heavy
-const CARD_TONES = ['bg-emerald-100/70 border-emerald-200', 'bg-sky-100/70 border-sky-200', 'bg-violet-100/70 border-violet-200', 'bg-amber-100/70 border-amber-200', 'bg-rose-100/70 border-rose-200', 'bg-cyan-100/70 border-cyan-200'];
-const cardToneFor = (key) => CARD_TONES[[...String(key)].reduce((a, c) => a + c.charCodeAt(0), 0) % CARD_TONES.length];
-// light row colours by task state
-const ROW_BG = { Overdue: 'bg-rose-100/60 hover:bg-rose-100', 'Waiting for your review': 'bg-violet-100/60 hover:bg-violet-100', 'In progress': 'bg-sky-100/60 hover:bg-sky-100', Blocked: 'bg-rose-100/60 hover:bg-rose-100', Completed: 'bg-emerald-100/60 hover:bg-emerald-100', 'Changes requested': 'bg-amber-100/60 hover:bg-amber-100' };
+// Distinct alternating soft background + left accent bar per employee card
+const CARD_ACCENTS = [
+  { border: 'border-l-emerald-500 border-emerald-200', bg: 'bg-emerald-100/70 hover:bg-emerald-100' },
+  { border: 'border-l-sky-500 border-sky-200', bg: 'bg-sky-100/70 hover:bg-sky-100' },
+  { border: 'border-l-violet-500 border-violet-200', bg: 'bg-violet-100/70 hover:bg-violet-100' },
+  { border: 'border-l-amber-500 border-amber-200', bg: 'bg-amber-100/70 hover:bg-amber-100' },
+  { border: 'border-l-rose-500 border-rose-200', bg: 'bg-rose-100/70 hover:bg-rose-100' },
+  { border: 'border-l-cyan-500 border-cyan-200', bg: 'bg-cyan-100/70 hover:bg-cyan-100' },
+];
+const cardAccentAt = (index) => CARD_ACCENTS[index % CARD_ACCENTS.length];
 
-const STRIPE = { Overdue: 'border-l-rose-500', 'Waiting for your review': 'border-l-violet-500', 'In progress': 'border-l-blue-500', Blocked: 'border-l-rose-400', Completed: 'border-l-emerald-500', 'Changes requested': 'border-l-amber-500' };
+// Thin status left stripe for each task row inside a card
+const STRIPE = {
+  Overdue: 'border-l-rose-500',
+  'Waiting for your review': 'border-l-violet-500',
+  'In progress': 'border-l-sky-500',
+  Blocked: 'border-l-rose-400',
+  Completed: 'border-l-emerald-500',
+  'Changes requested': 'border-l-amber-500',
+  Rejected: 'border-l-slate-400',
+};
+const PROGRESS_FILL = {
+  Overdue: 'bg-rose-500',
+  Completed: 'bg-emerald-500',
+  'In progress': 'bg-sky-500',
+  'Waiting for your review': 'bg-violet-500',
+  'Changes requested': 'bg-amber-500',
+  Rejected: 'bg-slate-400',
+};
 
-/** Everything one person has been given, in a single card. Click it to open the list of their tasks. */
-const PersonGroup = ({ g, open, onToggle, onOpenTask, onGiveAnother }) => {
+/** Everything one person has been given, in a single clean card. Click it to open the list of their tasks. */
+const PersonGroup = ({ g, index, open, onToggle, onOpenTask, onGiveAnother }) => {
   const st = g.stats;
   const chips = [
     st.overdue && { n: st.overdue, label: 'overdue', tone: 'bg-rose-50 text-rose-700 ring-1 ring-rose-100' },
     st.review && { n: st.review, label: 'to review', tone: 'bg-violet-50 text-violet-700 ring-1 ring-violet-100' },
     st.progress && { n: st.progress, label: 'in progress', tone: 'bg-sky-50 text-sky-700 ring-1 ring-sky-100' },
-    st.notStarted && { n: st.notStarted, label: 'not started', tone: 'bg-white text-slate-600 ring-1 ring-slate-200' },
+    st.notStarted && { n: st.notStarted, label: 'not started', tone: 'bg-slate-50 text-slate-600 ring-1 ring-slate-200' },
     st.done && { n: st.done, label: 'completed', tone: 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-100' },
-    st.rejected && { n: st.rejected, label: 'rejected', tone: 'bg-slate-200 text-slate-700' },
+    st.rejected && { n: st.rejected, label: 'rejected', tone: 'bg-slate-100 text-slate-600 ring-1 ring-slate-200' },
   ].filter(Boolean);
   const pctDone = st.total ? Math.round((st.done / st.total) * 100) : 0;
 
+  const accent = cardAccentAt(index);
+
   return (
-    <div data-testid="tg-card" data-person={g.name} className={`border rounded-xl overflow-hidden transition ${cardToneFor(g.key)} ${open ? 'shadow-sm' : 'hover:shadow-sm'}`}>
-      <button type="button" data-testid="tg-toggle" aria-expanded={open} onClick={onToggle} className="w-full text-left px-4 py-3 flex items-center gap-3 bg-transparent hover:bg-white/40 border-0 cursor-pointer">
-        <span className={`w-9 h-9 shrink-0 rounded-full flex items-center justify-center text-[15px] font-extrabold ${toneFor(g.key)}`}>{(g.name || '?').trim().charAt(0).toUpperCase()}</span>
+    <div data-testid="tg-card" data-person={g.name} className={`bg-white border border-l-4 ${accent.border} rounded-xl overflow-hidden transition ${open ? 'shadow-sm' : 'hover:shadow-sm'}`}>
+      <button type="button" data-testid="tg-toggle" aria-expanded={open} onClick={onToggle} className={`w-full text-left px-4 py-3.5 flex items-center gap-3.5 border-0 cursor-pointer transition ${accent.bg}`}>
+        <span className={`w-10 h-10 shrink-0 rounded-full flex items-center justify-center text-[15px] font-extrabold ${toneFor(g.key)}`}>{(g.name || '?').trim().charAt(0).toUpperCase()}</span>
         <div className="min-w-0 flex-1">
           <p className="text-[15px] font-extrabold text-slate-900 m-0 truncate">{g.name}</p>
-          <p className="text-[12.5px] text-slate-500 mt-0 mb-0 truncate">{[g.designation, `${st.total} task${st.total === 1 ? '' : 's'}`].filter(Boolean).join(' · ')}</p>
+          <p className="text-[12.5px] text-slate-500 mt-0.5 mb-0 truncate">{[g.designation, `${st.total} task${st.total === 1 ? '' : 's'}`].filter(Boolean).join(' · ')}</p>
           <div className="flex flex-wrap gap-1.5 mt-1.5">
-            {chips.map((c) => <span key={c.label} className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11.5px] font-semibold ${c.tone}`}>{c.n} {c.label}</span>)}
+            {chips.map((c) => <span key={c.label} className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold ${c.tone}`}>{c.n} {c.label}</span>)}
           </div>
         </div>
         <div className="hidden sm:block w-36 shrink-0">
           <p className="text-[12px] font-semibold text-slate-600 m-0 mb-1 text-right">{st.done} of {st.total} done · {pctDone}%</p>
-          <div className="h-2 bg-white/80 rounded-full overflow-hidden flex">
+          <div className="h-1.5 bg-slate-200/80 rounded-full overflow-hidden flex">
             <div className="h-full bg-emerald-500" style={{ width: `${st.total ? (st.done / st.total) * 100 : 0}%` }} />
-            <div className="h-full bg-blue-400" style={{ width: `${st.total ? (st.progress / st.total) * 100 : 0}%` }} />
+            <div className="h-full bg-sky-400" style={{ width: `${st.total ? (st.progress / st.total) * 100 : 0}%` }} />
             <div className="h-full bg-rose-400" style={{ width: `${st.total ? (st.overdue / st.total) * 100 : 0}%` }} />
           </div>
         </div>
@@ -126,33 +150,42 @@ const PersonGroup = ({ g, open, onToggle, onOpenTask, onGiveAnother }) => {
       </button>
 
       {open && (
-        <div data-testid="tg-tasks" className="border-t border-white/70 bg-white/40 p-2">
-          <ul className="m-0 p-0 list-none space-y-1.5">
-            {g.tasks.map((t) => {
+        <div data-testid="tg-tasks" className="border-t border-slate-100 bg-slate-50/80 p-3">
+          <ul className="m-0 p-0 list-none space-y-2">
+            {g.tasks.map((t, taskIdx) => {
               const label = statusOf(t);
+              const pct = Number(t.progressPercent || 0);
               const others = (t.assignedEmployees || []).filter((a) => String(a.employee || a.name) !== g.key).map((a) => a.name);
+              const altBg = taskIdx % 2 === 0 ? 'bg-white hover:bg-slate-50' : 'bg-slate-100/80 hover:bg-slate-100';
               return (
                 <li key={t._id}>
-                  <button type="button" data-testid="tg-task" onClick={() => onOpenTask(t._id)} className={`w-full text-left px-3.5 py-2.5 rounded-lg border-0 border-l-4 cursor-pointer ${STRIPE[label] || 'border-l-slate-300'} ${ROW_BG[label] || 'bg-white hover:bg-slate-50'}`}>
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="text-[14.5px] font-bold text-slate-900 m-0 break-words">{t.title}</p>
-                        <p className="text-[12.5px] text-slate-500 mt-0.5 mb-0">
-                          Given <strong className="font-semibold text-slate-700">{fmtDate(t.startDate || t.createdAt)}</strong> · Due{' '}
-                          <strong className={`font-semibold ${isOverdue(t) ? 'text-rose-600' : 'text-slate-700'}`}>{fmtDate(t.dueDate)}</strong>
-                          {t.completedAt ? <> · Completed <strong className="font-semibold text-emerald-700">{fmtDate(t.completedAt)}</strong> <span className="text-slate-400">({lateness(t)})</span></> : null}
+                  <button
+                    type="button"
+                    data-testid="tg-task"
+                    onClick={() => onOpenTask(t._id)}
+                    className={`w-full text-left px-4 py-3 rounded-lg border border-slate-200/80 border-l-[3px] hover:border-slate-300 transition cursor-pointer ${altBg} ${STRIPE[label] || 'border-l-slate-300'}`}
+                  >
+                    <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[14px] font-medium text-slate-900 m-0 break-words leading-snug">{t.title}</p>
+                        <p className="text-[12px] text-slate-500 mt-1 mb-0">
+                          Given <strong className="font-medium text-slate-700">{fmtDate(t.startDate || t.createdAt)}</strong> · Due{' '}
+                          <strong className={`font-medium ${isOverdue(t) ? 'text-rose-600' : 'text-slate-700'}`}>{fmtDate(t.dueDate)}</strong>
+                          {t.completedAt ? <> · Completed <strong className="font-medium text-emerald-700">{fmtDate(t.completedAt)}</strong> <span className="text-slate-400">({lateness(t)})</span></> : null}
                           {others.length > 0 ? <> · <span className="text-slate-400">Shared with {others.join(', ')}</span></> : null}
                         </p>
                       </div>
-                      <div className="flex flex-wrap gap-2">
-                        {t.source === 'SELF' && <Pill label="Added by employee" tone="bg-violet-50 text-violet-700 border-violet-200" />}
-                        <Pill label={`${t.priority} priority`} tone={PRIORITY_TONE[t.priority] || PRIORITY_TONE.Medium} />
+                      <div className="flex flex-wrap lg:flex-nowrap items-center gap-2 shrink-0">
+                        {t.source === 'SELF' && <Pill label="Self" tone="bg-violet-50 text-violet-700 ring-1 ring-violet-100" />}
+                        <Pill label={t.priority} tone={PRIORITY_TONE[t.priority] || PRIORITY_TONE.Medium} />
                         <Pill label={label} tone={STATUS_TONE[label] || STATUS_TONE['Not started']} />
+                        <div className="flex items-center gap-2 pl-1 w-28 shrink-0">
+                          <div className="flex-1 h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                            <div className={`h-full rounded-full ${PROGRESS_FILL[label] || 'bg-emerald-500'}`} style={{ width: `${pct}%` }} />
+                          </div>
+                          <span className="text-[11.5px] font-semibold text-slate-600 tabular-nums w-8 text-right">{pct}%</span>
+                        </div>
                       </div>
-                    </div>
-                    <div className="mt-2 flex items-center gap-2.5">
-                      <div className="flex-1 h-1.5 bg-white/80 rounded-full overflow-hidden"><div className="h-full bg-emerald-500 rounded-full" style={{ width: `${t.progressPercent || 0}%` }} /></div>
-                      <span className="text-[12px] font-semibold text-slate-600 w-9 text-right">{t.progressPercent || 0}%</span>
                     </div>
                   </button>
                 </li>
@@ -230,11 +263,10 @@ export const EmployeeTasksPage = ({ onNavigate }) => {
       .filter((t) => (filter === 'ALL' ? true : filter === 'OVERDUE' ? isOverdue(t) : f.statuses.includes(t.status)))
       .filter((t) => !q || t.title?.toLowerCase().includes(q) || t.taskId?.toLowerCase().includes(q) || t.assignedEmployees?.some((a) => a.name?.toLowerCase().includes(q)))
       .sort((a, b) => {
-        // Tasks the employee added themselves come first, newest on top; the rest follow by due date
-        const as = a.source === 'SELF' ? 1 : 0, bs = b.source === 'SELF' ? 1 : 0;
-        if (as !== bs) return bs - as;
-        if (as) return new Date(b.createdAt || 0) - new Date(a.createdAt || 0);
-        return new Date(a.dueDate) - new Date(b.dueDate);
+        // Latest task always appears on top
+        const at = new Date(a.createdAt || a.startDate || a.dueDate || 0).getTime();
+        const bt = new Date(b.createdAt || b.startDate || b.dueDate || 0).getTime();
+        return bt - at || new Date(b.dueDate || 0) - new Date(a.dueDate || 0);
       });
   }, [inScope, filter, search]);
 
@@ -264,8 +296,8 @@ export const EmployeeTasksPage = ({ onNavigate }) => {
         return { ...g, stats };
       })
       .sort((a, b) => {
-        // A person who just added their own task moves to the top
-        const ln = (g) => Math.max(0, ...g.tasks.filter((t) => t.source === 'SELF').map((t) => new Date(t.createdAt || 0).getTime()));
+        // Person with the most recent task moves to the top
+        const ln = (g) => Math.max(0, ...g.tasks.map((t) => new Date(t.createdAt || t.startDate || t.dueDate || 0).getTime()));
         return ln(b) - ln(a) || b.stats.overdue - a.stats.overdue || a.name.localeCompare(b.name);
       });
   }, [visible]);
@@ -347,10 +379,11 @@ export const EmployeeTasksPage = ({ onNavigate }) => {
                 </div>
               )}
             </div>
-            {groups.map((g) => (
+            {groups.map((g, idx) => (
               <PersonGroup
                 key={g.key}
                 g={g}
+                index={idx}
                 open={isGroupOpen(g.key)}
                 onToggle={() => setOpenGroups((o) => ({ ...o, [g.key]: !isGroupOpen(g.key) }))}
                 onOpenTask={setSelectedId}

@@ -88,6 +88,10 @@ API.interceptors.request.use(
     // (even when it calls /super-admin/* endpoints that are now dual-role accessible)
     if (requestUrl.includes('/employee-portal') || currentPath.startsWith('/employee/')) {
       token = localStorage.getItem('savitri_employee_token');
+      const activeBrandId = localStorage.getItem('savitri_employee_active_brand_id');
+      if (activeBrandId && config.headers) {
+        config.headers['x-active-brand-id'] = activeBrandId;
+      }
     } else if (requestUrl.includes('/user/notifications') || requestUrl.includes('/user/notifications/')) {
       token = localStorage.getItem('savitri_user_token');
     } else if (currentPath.startsWith('/super-admin')) {
@@ -198,6 +202,7 @@ API.interceptors.response.use(
         if (!currentPath.startsWith('/employee/login') && !currentPath.startsWith('/employee/register') && !currentPath.startsWith('/employee/forgot-password')) {
           localStorage.removeItem('savitri_employee_token');
           localStorage.removeItem('savitri_employee_data');
+          localStorage.removeItem('savitri_employee_active_brand_id');
           sessionStorage.setItem('savitri_employee_auth_expired_redirect', currentPath + window.location.search);
           window.location.href = '/employee/login';
         }

@@ -10,6 +10,8 @@ import { parseTaskDate } from '../utils/taskDates.js';
 import bcrypt from 'bcryptjs';
 import {
   actorFromReq,
+  employeeBrandFilter,
+  employeeCoversBrand,
   escapeRegex,
   generateEmployeeCode,
   generateTaskCode,
@@ -31,6 +33,7 @@ import { correctAttendance, decideLeave } from './employeeAdminController.js';
 // Brand check for by-id access (IDOR protection). Consolidated scope (isAll) sees every brand;
 // otherwise the record must belong to the validated brand. Callers answer 404 on failure.
 const inBrand = (req, doc) => !req.scope || req.scope.isAll || (doc && doc.brandId === req.scope.brandId);
+const empInBrand = (req, emp) => !req.scope || req.scope.isAll || employeeCoversBrand(emp, req.scope.brandId);
 
 // Helper: YYYY-MM-DD in the business timezone (Asia/Kolkata), never the server's local time
 const toDateString = (d = new Date()) => istDateString(d);
@@ -51,10 +54,11 @@ export const getEmployees = async (req, res) => {
     // Pending / rejected self-registrations live in the Registration Requests list.
     const query = { registrationStatus: { $nin: ['Pending', 'Rejected'] } };
 
-    // Scoped brand filter
+    // Scoped brand filter (includes employees assigned to this brand as primary or extra brand)
     const activeBrandId = (req.scope && !req.scope.isAll) ? req.scope.brandId : (brandId && brandId !== 'ALL' ? brandId : null);
+    const clauses = [];
     if (activeBrandId) {
-      query.brandId = activeBrandId;
+      clauses.push(employeeBrandFilter(activeBrandId));
     }
 
     if (department && department !== 'ALL') {
@@ -67,14 +71,18 @@ export const getEmployees = async (req, res) => {
 
     if (search && search.trim()) {
       const regex = new RegExp(escapeRegex(search.trim()), 'i');
-      query.$or = [
-        { fullName: regex },
-        { employeeId: regex },
-        { email: regex },
-        { phone: regex },
-        { designation: regex },
-      ];
+      clauses.push({
+        $or: [
+          { fullName: regex },
+          { employeeId: regex },
+          { email: regex },
+          { phone: regex },
+          { designation: regex },
+        ],
+      });
     }
+    if (clauses.length === 1) Object.assign(query, clauses[0]);
+    else if (clauses.length > 1) query.$and = clauses;
 
     const total = await Employee.countDocuments(query);
     const employees = await Employee.find(query)
@@ -100,7 +108,7 @@ export const getEmployeeById = async (req, res) => {
     const { id } = req.params;
     const employee = await Employee.findById(id).lean();
 
-    if (!employee || !inBrand(req, employee)) {
+    if (!employee || !empInBrand(req, employee)) {
       return res.status(404).json({ success: false, message: 'Employee not found.' });
     }
 
@@ -140,6 +148,7 @@ export const createEmployee = async (req, res) => {
       designation,
       department,
       brandId,
+      brandIds: extraBrandIds,
       storeId,
       storeName,
       employmentType,
@@ -189,6 +198,17 @@ export const createEmployee = async (req, res) => {
 
     const employeeId = await generateEmployeeId();
 
+    const isSuperAdmin = String(req.user?.role || '').replace(/-/g, '_') === 'super_admin';
+    const requestedBrandIds = isSuperAdmin && Array.isArray(extraBrandIds)
+      ? [...new Set([brand.brandId, ...extraBrandIds.map((x) => String(x || '').trim()).filter(Boolean)])]
+      : [brand.brandId];
+    const resolvedBrands = requestedBrandIds.length > 1
+      ? await Brand.find({ brandId: { $in: requestedBrandIds }, status: 'Active' }).select('brandId name').lean()
+      : [{ brandId: brand.brandId, name: brand.name }];
+    const validBrandIds = [brand.brandId, ...resolvedBrands.map((b) => b.brandId).filter((id) => id !== brand.brandId)];
+    const validBrandMap = new Map(resolvedBrands.map((b) => [b.brandId, b.name]));
+    validBrandMap.set(brand.brandId, brand.name);
+
     const newEmp = new Employee({
       employeeId,
       fullName: fullName.trim(),
@@ -198,6 +218,8 @@ export const createEmployee = async (req, res) => {
       department: department || 'Operations',
       brandId: brand.brandId,
       brandName: brand.name,
+      brandIds: validBrandIds,
+      brands: validBrandIds.map((id) => ({ brandId: id, brandName: validBrandMap.get(id) || id })),
       storeId: storeId || '',
       storeName: storeName || '',
       employmentType: employmentType || 'Full-time',
@@ -245,7 +267,7 @@ export const updateEmployee = async (req, res) => {
     const { id } = req.params;
 
     const current = await Employee.findById(id);
-    if (!current || !inBrand(req, current)) {
+    if (!current || !empInBrand(req, current)) {
       return res.status(404).json({ success: false, message: 'Employee not found.' });
     }
 
@@ -620,7 +642,7 @@ export const getTasks = async (req, res) => {
 
     const total = await EmployeeTask.countDocuments(query);
     const tasks = await EmployeeTask.find(query)
-      .sort({ dueDate: 1, priority: -1 })
+      .sort({ createdAt: -1, dueDate: -1 })
       .skip((Number(page) - 1) * limit)
       .limit(limit)
       .lean();
@@ -644,6 +666,7 @@ export const createTask = async (req, res) => {
       title,
       description,
       brandId,
+      brandIds: extraBrandIds,
       storeId,
       department,
       category,
@@ -671,15 +694,15 @@ export const createTask = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Select a valid brand for this task.' });
     }
 
-    // Assignees must be approved, active employees of THIS brand (ids from the client are never trusted on their own).
+    // Assignees must be approved, active employees of THIS brand (primary or extra assigned brand).
     const ids = (Array.isArray(assignedEmployeeIds) ? assignedEmployeeIds : []).filter((i) => mongoose.Types.ObjectId.isValid(i));
-    const eligible = { brandId: brand.brandId, registrationStatus: { $ne: 'Pending' }, employmentStatus: { $in: ['Active', 'On Leave'] } };
+    const eligible = { ...employeeBrandFilter(brand.brandId), registrationStatus: { $ne: 'Pending' }, employmentStatus: { $in: ['Active', 'On Leave'] } };
     const orClauses = [];
     if (ids.length) orClauses.push({ _id: { $in: ids } });
     if (assignedDepartment) orClauses.push({ department: String(assignedDepartment) });
     let assigned = [];
     if (orClauses.length) {
-      const emps = await Employee.find({ ...eligible, $or: orClauses }).select('_id employeeId fullName designation avatar brandId');
+      const emps = await Employee.find({ $and: [eligible, { $or: orClauses }] }).select('_id employeeId fullName designation avatar brandId brandIds');
       assigned = emps.map((e) => ({ employee: e._id, employeeId: e.employeeId, name: e.fullName, designation: e.designation, avatar: e.avatar }));
       if (ids.length && !assigned.length) return res.status(400).json({ success: false, message: 'None of the selected employees belong to this brand.' });
     }

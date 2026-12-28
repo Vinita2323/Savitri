@@ -28,6 +28,18 @@ export const proofsUploadMiddleware = (req, res, next) =>
     return res.status(400).json({ success: false, message: 'The files could not be read. Send PDF, JPG, PNG or WEBP files.' });
   });
 
+/** Dung purchase upload: optional dung photo (`receipt`) and optional/conditional payment bill proof (`billProof`). */
+const dungFields = multer({ storage: multer.memoryStorage(), limits: { fileSize: RECEIPT_MAX, files: 2 } }).fields([
+  { name: 'receipt', maxCount: 1 },
+  { name: 'billProof', maxCount: 1 },
+]);
+export const dungUploadMiddleware = (req, res, next) =>
+  dungFields(req, res, (err) => {
+    if (!err) return next();
+    if (err.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ success: false, message: 'Each file must be 5 MB or smaller.' });
+    return res.status(400).json({ success: false, message: 'The files could not be read. Send JPG, PNG, WEBP or PDF files.' });
+  });
+
 /** The real type from the file's content, or null when it is not an accepted receipt. */
 export const receiptType = (buffer) => { const t = sniffBill(buffer); return t && ALLOWED.includes(t.ext) ? t : null; };
 

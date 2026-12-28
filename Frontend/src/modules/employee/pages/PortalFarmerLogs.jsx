@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Plus } from 'lucide-react';
+import { Camera, Plus } from 'lucide-react';
 import { employeeFarmerService as service } from '../../../services/farmerLogService';
 import { Badge, Empty, Field, Notice, Spinner, btnGhost, btnPrimary, inputCls, todayIST } from '../components/ui';
 import BiogasBill from '../components/BiogasBill';
@@ -64,14 +64,20 @@ const NewFarmer = ({ onClose }) => {
 
 const NewReading = ({ farmer, onClose }) => {
   const [f, set] = useForm({ date: todayIST(), reading: '' });
+  const [file, setFile] = useState(null);
   const units = f.reading === '' ? 0 : Number(f.reading) - farmer.lastReading;
   return (
-    <FormModal title={`Meter reading · ${farmer.name}`} testId="reading-form" submitLabel="Save reading" onClose={onClose} onSubmit={() => service.addReading(farmer.id, f)}>
+    <FormModal title={`Meter reading · ${farmer.name}`} testId="reading-form" submitLabel="Save reading" onClose={onClose} onSubmit={() => service.addReading(farmer.id, f, file)}>
       <p className="m-0 text-[13px] text-slate-500">Last reading: <b>{num(farmer.lastReading)}</b>{farmer.lastReadingDate && ` on ${day(farmer.lastReadingDate)}`}</p>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Date"><input type="date" className={inputCls} value={f.date} max={todayIST()} onChange={set('date')} /></Field>
         <Field label="Reading now *"><input className={inputCls} inputMode="decimal" value={f.reading} onChange={set('reading')} autoFocus data-testid="reading" /></Field>
       </div>
+      <Field label="Meter photo (proof)">
+        <input type="file" accept="image/jpeg,image/png,image/webp,image/*" className="hidden" onChange={(e) => { setFile(e.target.files?.[0] || null); e.target.value = ''; }} data-testid="reading-photo" />
+        <span className={`${btnGhost} inline-flex items-center gap-1.5 cursor-pointer`}><Camera className="w-4 h-4" />{file ? 'Change photo' : 'Upload meter photo'}</span>
+      </Field>
+      {file && <ChosenFile file={file} onRemove={() => setFile(null)} />}
       <div className="rounded-xl bg-sky-50 border border-sky-200 px-4 py-3 text-[13px] text-sky-900" data-testid="reading-total">
         {units >= 0 ? <><b>{num(units)}</b> units × {inr(farmer.gasRatePaise)} = <b>{inr(units * farmer.gasRatePaise)}</b></> : 'The reading cannot be less than the last one.'}
       </div>

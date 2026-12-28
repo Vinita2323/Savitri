@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { publicReceipt } from '../utils/paymentReceipts.js';
+import { publicReceipt, receiptType, removeReceipt, saveReceipt } from '../utils/paymentReceipts.js';
 import DungPurchase, { DUNG_TYPES, DUNG_UNITS, BIOGAS_UNITS, SETTLEMENTS, PAY_METHODS, QUALITIES } from '../models/DungPurchase.model.js';
 import { MoneyError, mulDiv, toPaise } from '../utils/payrollMoney.js';
 import { istDateString, isValidDateString } from './employeeCore.js';
@@ -37,6 +37,14 @@ const derive = (d) => {
   return { balancePaise: balance, payStatus: balance === 0 ? 'PAID' : d.cashPaidPaise + (d.biogas?.valuePaise || 0) > 0 ? 'PARTIAL' : 'UNPAID' };
 };
 
+const IMAGE_MIMES = ['image/jpeg', 'image/png', 'image/webp'];
+const validateDungImage = (file) => {
+  if (!file) return null;
+  const type = receiptType(file.buffer);
+  if (!type || !IMAGE_MIMES.includes(type.mime)) throw bad('Upload a JPG, PNG or WEBP image as proof.');
+  return type;
+};
+
 export const shape = (d) => {
   const o = d.toObject ? d.toObject() : d;
   return {
@@ -44,7 +52,7 @@ export const shape = (d) => {
     purchaseDate: o.purchaseDate, farmer: o.farmer, dungType: o.dungType, quality: o.quality, quantity: o.quantityMilli / 1000, unit: o.unit, quantityKg: o.quantityKgMilli / 1000,
     ratePaise: o.ratePaise, amountPaise: o.amountPaise, settlement: o.settlement, cashPaidPaise: o.cashPaidPaise,
     biogas: o.biogas?.valuePaise ? { quantity: o.biogas.quantityMilli / 1000, unit: o.biogas.unit, ratePaise: o.biogas.ratePaise, valuePaise: o.biogas.valuePaise } : null,
-    balancePaise: o.balancePaise, payStatus: o.payStatus, vehicleNo: o.vehicleNo, notes: o.notes, status: o.status,
+    balancePaise: o.balancePaise, payStatus: o.payStatus, vehicleNo: o.vehicleNo, notes: o.notes, proof: publicReceipt(o.proof), status: o.status,
     payments: (o.payments || []).map((p) => ({ id: String(p._id), code: p.code, paidOn: p.paidOn, amountPaise: p.amountPaise, method: p.method, reference: p.reference, note: p.note, by: p.by?.name || '', reversed: Boolean(p.reversed), reverseReason: p.reverseReason || '', receipt: publicReceipt(p.receipt) })),
     cancelReason: o.cancelReason, cancelledAt: o.cancelledAt, cancelledBy: o.cancelledBy?.name || '', createdAt: o.createdAt,
     history: (o.history || []).map((h) => ({ at: h.at, action: h.action, by: h.by, note: h.note })),
@@ -53,7 +61,14 @@ export const shape = (d) => {
 
 // ───────────── employee side ─────────────
 
-export const createDungPurchase = async ({ employee, body }) => {
+const validateBillProof = (file) => {
+  if (!file) return null;
+  const type = receiptType(file.buffer);
+  if (!type) throw bad('Upload a JPG, PNG, WEBP or PDF file as bill proof.');
+  return type;
+};
+
+export const createDungPurchase = async ({ employee, body, file = null, billFile = null }) => {
   const farmerName = text(body.farmerName, 100);
   if (!farmerName) throw bad('Enter the farmer\'s name.');
   const phone = text(body.farmerPhone, 20);
@@ -81,6 +96,7 @@ export const createDungPurchase = async ({ employee, body }) => {
     if (!PAY_METHODS.includes(method)) throw bad('Choose how it was paid.');
     reference = text(body.paymentReference, 80);
     if (cashPaise > 0 && (method === 'UPI' || method === 'BANK_TRANSFER') && !reference) throw bad('Enter the transaction reference for the UPI / bank payment.');
+    if (cashPaise > 0 && !billFile) throw bad('Upload a bill or payment proof image when an amount is paid.');
   }
   let biogas = { quantityMilli: 0, unit: '', ratePaise: 0, valuePaise: 0 };
   if (settlement !== 'MONEY') {
@@ -99,15 +115,26 @@ export const createDungPurchase = async ({ employee, body }) => {
     const same = await DungPurchase.findOne({ employee: employee._id, idempotencyKey });
     if (same) return { duplicate: true, purchase: shape(same) };
   }
+  const imgType = validateDungImage(file);
+  const billType = cashPaise > 0 ? validateBillProof(billFile) : null;
+  const proof = imgType ? await saveReceipt(file, imgType) : undefined;
+  const billReceipt = billType ? await saveReceipt(billFile, billType) : undefined;
   const base = {
     code: newCode('DNG'), employee: employee._id, employeeCode: employee.employeeId || '', employeeName: employee.fullName || '', brandId: employee.brandId || '', brandName: employee.brandName || '',
     idempotencyKey, purchaseDate, farmer: { name: farmerName, phone, village: text(body.village, 100) }, dungType, quality,
     quantityMilli, unit, quantityKgMilli: quantityMilli * KG_PER_UNIT[unit], ratePaise, amountPaise, settlement,
-    cashPaidPaise: cashPaise, payments: cashPaise > 0 ? [{ paidOn: purchaseDate, amountPaise: cashPaise, method, reference, note: 'Paid at purchase' }] : [],
+    cashPaidPaise: cashPaise,
+    payments: cashPaise > 0 ? [{ code: newCode('INV'), paidOn: purchaseDate, amountPaise: cashPaise, method, reference, note: 'Paid at purchase', by: { name: employee.fullName || '', role: 'employee' }, ...(billReceipt ? { receipt: billReceipt } : {}) }] : [],
     biogas, vehicleNo: text(body.vehicleNo, 20).toUpperCase(), notes: text(body.notes, 500),
+    ...(proof ? { proof } : {}),
   };
-  const doc = await DungPurchase.create({ ...base, ...derive(base), history: [hist('RECORDED', { name: employee.fullName }, `${(quantityMilli / 1000)} ${unit} @ ₹${(ratePaise / 100).toFixed(2)}`)] });
-  return { duplicate: false, purchase: shape(doc) };
+  try {
+    const doc = await DungPurchase.create({ ...base, ...derive(base), history: [hist('RECORDED', { name: employee.fullName }, `${(quantityMilli / 1000)} ${unit} @ ₹${(ratePaise / 100).toFixed(2)}`)] });
+    return { duplicate: false, purchase: shape(doc) };
+  } catch (err) {
+    await Promise.all([proof?.key ? removeReceipt(proof.key) : null, billReceipt?.key ? removeReceipt(billReceipt.key) : null]);
+    throw err;
+  }
 };
 
 const monthRange = (month) => {
@@ -129,7 +156,7 @@ const totalsOf = (rows) => {
 
 export const listMine = async ({ employee, query }) => {
   const { month, from, to } = monthRange(query.month);
-  const filter = { employee: employee._id, purchaseDate: { $gte: from, $lte: to } };
+  const filter = { employee: employee._id, brandId: employee.brandId || '', purchaseDate: { $gte: from, $lte: to } };
   if (query.farmer) filter['farmer.name'] = new RegExp(String(query.farmer).slice(0, 60).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
   const rows = await DungPurchase.find(filter).sort({ purchaseDate: -1, createdAt: -1 }).limit(300).lean();
   return { month, purchases: rows.map(shape), totals: totalsOf(rows) };
@@ -137,7 +164,7 @@ export const listMine = async ({ employee, query }) => {
 
 /** farmers this employee bought from: for quick re-entry (last rate, village, phone) and to see what is still owed */
 export const myFarmers = async (employee) => {
-  const rows = await DungPurchase.find({ employee: employee._id, status: 'RECORDED' }).sort({ createdAt: -1 }).limit(500).lean();
+  const rows = await DungPurchase.find({ employee: employee._id, brandId: employee.brandId || '', status: 'RECORDED' }).sort({ createdAt: -1 }).limit(500).lean();
   const map = new Map();
   rows.forEach((r) => {
     const key = `${r.farmer.name.toLowerCase()}|${r.farmer.phone}`;
@@ -157,7 +184,7 @@ const loadOwn = async (employee, id) => {
 export const getMine = async ({ employee, id }) => shape(await loadOwn(employee, id));
 
 /** pay the farmer (part of) what is still owed */
-export const settleMine = async ({ employee, id, body }) => {
+export const settleMine = async ({ employee, id, body, file = null }) => {
   const d = await loadOwn(employee, id);
   if (d.status !== 'RECORDED') throw new DungError(409, 'This purchase is cancelled.');
   const amountPaise = money(body.amount, 'Amount', { allowZero: false });
@@ -168,13 +195,25 @@ export const settleMine = async ({ employee, id, body }) => {
   if ((method === 'UPI' || method === 'BANK_TRANSFER') && !reference) throw bad('Enter the transaction reference for the UPI / bank payment.');
   const paidOn = body.paidOn || istDateString();
   if (!isValidDateString(paidOn) || paidOn > istDateString()) throw bad('Enter a valid payment date (not in the future).');
+  if (!file) throw bad('Upload a bill or payment proof image when recording a payment.');
+  const billType = validateBillProof(file);
+  const billReceipt = await saveReceipt(file, billType);
   // atomic: what was paid can never exceed what is owed, even with two taps at once
-  const r = await DungPurchase.findOneAndUpdate(
-    { _id: d._id, status: 'RECORDED', $expr: { $lte: [{ $add: ['$cashPaidPaise', '$biogas.valuePaise', amountPaise] }, '$amountPaise'] } },
-    { $inc: { cashPaidPaise: amountPaise }, $push: { payments: { paidOn, amountPaise, method, reference, note: text(body.note, 200) }, history: hist('PAYMENT', { name: employee.fullName }, `₹${(amountPaise / 100).toFixed(2)} by ${method}`) } },
-    { new: true }
-  );
-  if (!r) throw new DungError(409, 'The balance changed. Reload and try again.');
+  let r;
+  try {
+    r = await DungPurchase.findOneAndUpdate(
+      { _id: d._id, status: 'RECORDED', $expr: { $lte: [{ $add: ['$cashPaidPaise', '$biogas.valuePaise', amountPaise] }, '$amountPaise'] } },
+      { $inc: { cashPaidPaise: amountPaise }, $push: { payments: { code: newCode('INV'), paidOn, amountPaise, method, reference, note: text(body.note, 200), by: { name: employee.fullName || '', role: 'employee' }, receipt: billReceipt }, history: hist('PAYMENT', { name: employee.fullName }, `₹${(amountPaise / 100).toFixed(2)} by ${method}`) } },
+      { new: true }
+    );
+  } catch (err) {
+    await removeReceipt(billReceipt.key);
+    throw err;
+  }
+  if (!r) {
+    await removeReceipt(billReceipt.key);
+    throw new DungError(409, 'The balance changed. Reload and try again.');
+  }
   const fin = await DungPurchase.findByIdAndUpdate(r._id, derive(r), { new: true });
   return shape(fin);
 };
@@ -223,4 +262,24 @@ export const adminGet = async ({ scope, id }) => {
   const d = await DungPurchase.findById(id);
   if (!d || (scope && !scope.isAll && d.brandId !== scope.brandId)) throw new DungError(404, 'Purchase not found.');
   return shape(d);
+};
+
+export const loadPaymentProof = async ({ id, paymentId, ownerId = null, scope = null }) => {
+  if (!mongoose.Types.ObjectId.isValid(id)) throw new DungError(404, 'Purchase not found.');
+  const d = await DungPurchase.findById(id).select('employee brandId payments').lean();
+  if (!d || (ownerId && String(d.employee) !== String(ownerId)) || (scope && !scope.isAll && d.brandId !== scope.brandId)) {
+    throw new DungError(404, 'Purchase not found.');
+  }
+  const p = (d.payments || []).find((x) => String(x._id) === String(paymentId));
+  if (!p?.receipt?.key) throw new DungError(404, 'No bill proof is attached to this payment.');
+  return { proof: p.receipt };
+};
+
+export const loadProofDoc = async ({ id, ownerId = null, scope = null }) => {
+  if (!mongoose.Types.ObjectId.isValid(id)) throw new DungError(404, 'Purchase not found.');
+  const d = await DungPurchase.findById(id).select('employee brandId proof').lean();
+  if (!d || (ownerId && String(d.employee) !== String(ownerId)) || (scope && !scope.isAll && d.brandId !== scope.brandId)) {
+    throw new DungError(404, 'Purchase not found.');
+  }
+  return d;
 };

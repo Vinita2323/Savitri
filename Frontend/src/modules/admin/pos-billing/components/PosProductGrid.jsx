@@ -24,10 +24,10 @@ export const PosProductGrid = () => {
   return (
     <div className="flex-1 flex flex-col h-full overflow-hidden bg-gray-50/50">
       {/* Search & Category Filter Header */}
-      <div className="bg-white border-b border-gray-200 p-3 space-y-2.5 shrink-0">
-        <div className="flex items-center gap-2">
+      <div className="bg-white border-b border-gray-200 p-3 shrink-0">
+        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
           {/* Search Box */}
-          <div className="relative flex-1">
+          <div className="relative flex-1 min-w-[200px]">
             <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               ref={searchInputRef}
@@ -59,6 +59,21 @@ export const PosProductGrid = () => {
             )}
           </div>
 
+          {/* Category Dropdown */}
+          <select
+            aria-label="Filter by category"
+            data-testid="pos-category-select"
+            value={selectedCategory}
+            onChange={(e) => setSelectedCategory(e.target.value)}
+            className="px-3 py-2 text-xs font-semibold bg-gray-50 border border-gray-200 rounded-lg text-gray-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all cursor-pointer min-w-[160px]"
+          >
+            {categories.map((cat) => (
+              <option key={cat} value={cat}>
+                {cat === 'All' ? 'All Categories' : cat}
+              </option>
+            ))}
+          </select>
+
           {/* Refresh Button */}
           <button
             type="button"
@@ -71,27 +86,6 @@ export const PosProductGrid = () => {
               className={`w-4 h-4 ${isLoadingProducts ? 'animate-spin text-emerald-600' : ''}`}
             />
           </button>
-        </div>
-
-        {/* Categories Bar */}
-        <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-0.5">
-          {categories.map((cat) => {
-            const isSelected = selectedCategory === cat;
-            return (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => setSelectedCategory(cat)}
-                className={`px-3 py-1 rounded-full text-xs font-medium whitespace-nowrap transition-all ${
-                  isSelected
-                    ? 'bg-emerald-600 text-white shadow-xs font-semibold'
-                    : 'bg-gray-100 text-gray-600 hover:bg-gray-200/80 hover:text-gray-900'
-                }`}
-              >
-                {cat}
-              </button>
-            );
-          })}
         </div>
       </div>
 
