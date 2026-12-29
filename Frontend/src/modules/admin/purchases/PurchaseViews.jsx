@@ -148,10 +148,11 @@ export function PurchaseDetail({ id, onClose, onChanged, fetcher = adminPurchase
             <button data-perm="purchases.export" type="button" data-testid="pur-pdf" className={`${btnGhost} ml-auto`} onClick={() => { try { downloadPurchasePdf(d); } catch (e) { setError(`Could not create the PDF: ${e.message}`); } }}><Download size={14} className="inline mr-1" />Download PDF</button></div>
           <div className="grid sm:grid-cols-3 gap-3 rounded-xl bg-slate-50 p-3 text-sm">
             <div><p className="m-0 text-[11px] text-slate-500">Supplier</p><p className="m-0 font-bold">{p.supplierName}</p><p className="m-0 text-xs text-slate-500">{[p.supplierPhone, p.supplierEmail].filter(Boolean).join(' · ')}</p>{p.supplierAddress && <p className="m-0 text-xs text-slate-500">{p.supplierAddress}</p>}</div>
+            <div><p className="m-0 text-[11px] text-slate-500">Brand</p><p className="m-0 font-bold text-[#1A2E0A]">{p.brandName || p.brandId || '—'}</p></div>
+            <div><p className="m-0 text-[11px] text-slate-500">Purchased By</p><p className="m-0 font-bold">{p.adminName || '—'}</p></div>
             <div><p className="m-0 text-[11px] text-slate-500">Invoice no.</p><p className="m-0 font-bold">{p.invoiceNumber || '-'}</p></div>
             <div><p className="m-0 text-[11px] text-slate-500">Recorded</p><p className="m-0 font-bold">{fmtDateTime(p.createdAt)}</p></div>
-            <div><p className="m-0 text-[11px] text-slate-500">Purchase Head</p><p className="m-0 font-bold">{p.purchaseHeadName || 'Uncategorized'}</p></div>
-            <div><p className="m-0 text-[11px] text-slate-500">Purchase Sub-Head</p><p className="m-0 font-bold">{p.purchaseSubHeadName || 'Uncategorized'}</p></div>
+            <div><p className="m-0 text-[11px] text-slate-500">Purchase Head / Sub-Head</p><p className="m-0 font-bold">{[p.purchaseHeadName, p.purchaseSubHeadName].filter(Boolean).join(' / ') || 'Uncategorized'}</p></div>
           </div>
           <div className="overflow-x-auto rounded-xl border border-slate-200">
             <table className="w-full text-sm" data-testid="pur-lines">
@@ -220,14 +221,14 @@ export function PurchaseDetail({ id, onClose, onChanged, fetcher = adminPurchase
 
 // ───────────────────────── my purchase history ─────────────────────────
 
-export function History({ version, onChanged, listFn = adminPurchaseService.list, detailFetcher, showAdmin = false, extraFilters = null, readOnlyDetail = false, adminOptions = [], invoiceLoaderFor, exportExcel }) {
-  const [f, setF] = useState({ search: '', status: '', paymentStatus: '', purchaseHeadId: '', purchaseSubHeadId: '', from: '', to: '', adminId: '' });
+export function History({ version, onChanged, listFn = adminPurchaseService.list, detailFetcher, showAdmin = true, showBrand = true, showBrandFilter = false, extraFilters = null, readOnlyDetail = false, adminOptions = [], invoiceLoaderFor, exportExcel }) {
+  const [f, setF] = useState({ search: '', status: '', paymentStatus: '', purchaseHeadId: '', purchaseSubHeadId: '', from: '', to: '', adminId: '', filterBrandId: '' });
   const [page, setPage] = useState(1);
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [open, setOpen] = useState(null);
   const search = useDebounced(f.search);
-  const load = useCallback(() => { setError(''); return listFn({ ...f, search, page, limit: 20 }).then(setData).catch((e) => setError(e.message)); }, [f.status, f.paymentStatus, f.purchaseHeadId, f.purchaseSubHeadId, f.from, f.to, f.adminId, search, page, version, listFn]); // eslint-disable-line react-hooks/exhaustive-deps
+  const load = useCallback(() => { setError(''); return listFn({ ...f, search, page, limit: 20 }).then(setData).catch((e) => setError(e.message)); }, [f.status, f.paymentStatus, f.purchaseHeadId, f.purchaseSubHeadId, f.from, f.to, f.adminId, f.filterBrandId, search, page, version, listFn]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { load(); }, [load]);
   const set = (p) => { setF({ ...f, ...p }); setPage(1); };
   const [pdfBusy, setPdfBusy] = useState(false);
@@ -248,15 +249,17 @@ export function History({ version, onChanged, listFn = adminPurchaseService.list
       const used = Object.entries({ ...f, search, adminId: adminName || '' }).filter(([, v]) => v).map(([k, v]) => `${k === 'adminId' ? 'admin' : k === 'paymentStatus' ? 'payment' : k}: ${v}`).join(', ');
       const units = Math.round(rec.reduce((t, p) => t + (p.totalQuantity || 0), 0) * 1000) / 1000;
       const grand = rec.reduce((t, p) => t + (p.finalPaise || 0), 0);
+      const brand = (p) => (showBrand ? [p.brandName || p.brandId || '—'] : []);
       const admin = (p) => (showAdmin ? [p.adminName || ''] : []);
+      const extraCols = (showBrand ? 1 : 0) + (showAdmin ? 1 : 0);
       downloadTablePdf({
-        title: showAdmin ? 'Admin Purchases' : 'My Store Purchases',
+        title: 'Purchase History',
         subtitle: `${used ? `Filters: ${used}. ` : 'All purchases. '}Recorded purchases: ${rec.length}  |  Total items purchased: ${units}  |  Total amount: ${money(grand)}`,
-        columns: ['Date', 'Purchase ID', ...(showAdmin ? ['Admin'] : []), 'Head / Sub-Head', 'Supplier', 'Products', 'HSN', 'Qty', 'GST rate', 'CGST', 'SGST', 'IGST', 'GST amt', 'Amount', 'Payment', 'Status'],
-        rows: all.map((p) => [fmtDate(p.purchaseDate), p.purchaseId, ...admin(p), [p.purchaseHeadName, p.purchaseSubHeadName].filter(Boolean).join(' / ') || 'Uncategorized', p.supplierName, p.productsText || '', p.hsnText || '—', String(p.totalQuantity ?? ''), p.gstRateText || '—', ...[p.cgstPaise, p.sgstPaise, p.igstPaise].map((v) => (v == null ? '—' : money(v))), money(p.gstPaise), money(p.finalPaise), p.paymentStatus, p.status]),
-        totals: ['Total (recorded)', '', ...(showAdmin ? [''] : []), '', '', '', '', String(units), '', ...['cgstPaise', 'sgstPaise', 'igstPaise', 'gstPaise'].map((k) => money(rec.reduce((t, p) => t + (p[k] || 0), 0))), money(grand), '', ''],
-        numericColumns: (showAdmin ? [7, 8, 9, 10, 11, 12, 13] : [6, 7, 8, 9, 10, 11, 12]),
-        filename: `${showAdmin ? 'admin' : 'my'}-purchases-${new Date().toISOString().slice(0, 10)}.pdf`,
+        columns: ['Date', 'Purchase ID', ...(showBrand ? ['Brand'] : []), ...(showAdmin ? ['Purchased By'] : []), 'Head / Sub-Head', 'Supplier', 'Products', 'HSN', 'Qty', 'GST rate', 'CGST', 'SGST', 'IGST', 'GST amt', 'Amount', 'Payment', 'Status'],
+        rows: all.map((p) => [fmtDate(p.purchaseDate), p.purchaseId, ...brand(p), ...admin(p), [p.purchaseHeadName, p.purchaseSubHeadName].filter(Boolean).join(' / ') || 'Uncategorized', p.supplierName, p.productsText || '', p.hsnText || '—', String(p.totalQuantity ?? ''), p.gstRateText || '—', ...[p.cgstPaise, p.sgstPaise, p.igstPaise].map((v) => (v == null ? '—' : money(v))), money(p.gstPaise), money(p.finalPaise), p.paymentStatus, p.status]),
+        totals: ['Total (recorded)', '', ...(showBrand ? [''] : []), ...(showAdmin ? [''] : []), '', '', '', '', String(units), '', ...['cgstPaise', 'sgstPaise', 'igstPaise', 'gstPaise'].map((k) => money(rec.reduce((t, p) => t + (p[k] || 0), 0))), money(grand), '', ''],
+        numericColumns: [6 + extraCols, 7 + extraCols, 8 + extraCols, 9 + extraCols, 10 + extraCols, 11 + extraCols, 12 + extraCols],
+        filename: `purchases-${new Date().toISOString().slice(0, 10)}.pdf`,
       });
     } catch (e) { setError(e.message || 'Could not create the PDF.'); } finally { setPdfBusy(false); }
   };
@@ -275,8 +278,16 @@ export function History({ version, onChanged, listFn = adminPurchaseService.list
     <div className="space-y-4" data-testid="history">
       <Card>
         <div className="flex flex-wrap items-end gap-3">
-          <label className="text-xs font-semibold text-slate-500 flex-1 min-w-[180px]">Search<input data-testid="h-search" className={`${inputCls} mt-1`} placeholder="Purchase ID, supplier, product, SKU" value={f.search} onChange={(e) => set({ search: e.target.value })} /></label>
-          {showAdmin && <label className="text-xs font-semibold text-slate-500">Admin<select data-testid="h-admin" className={`${inputCls} mt-1`} value={f.adminId} onChange={(e) => set({ adminId: e.target.value })}><option value="">All admins</option>{(data?.admins || adminOptions).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>}
+          <label className="text-xs font-semibold text-slate-500 flex-1 min-w-[180px]">Search<input data-testid="h-search" className={`${inputCls} mt-1`} placeholder="Purchase ID, admin, supplier, product, SKU" value={f.search} onChange={(e) => set({ search: e.target.value })} /></label>
+          {showBrandFilter && (data?.brands?.length > 0) && (
+            <label className="text-xs font-semibold text-slate-500">Brand
+              <select data-testid="h-brand" className={`${inputCls} mt-1`} value={f.filterBrandId} onChange={(e) => set({ filterBrandId: e.target.value, adminId: '' })}>
+                <option value="">All brands</option>
+                {data.brands.map((b) => <option key={b.brandId} value={b.brandId}>{b.name}</option>)}
+              </select>
+            </label>
+          )}
+          {showAdmin && <label className="text-xs font-semibold text-slate-500">Purchased By<select data-testid="h-admin" className={`${inputCls} mt-1`} value={f.adminId} onChange={(e) => set({ adminId: e.target.value })}><option value="">All admins</option>{(data?.admins || adminOptions).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>}
           <label className="text-xs font-semibold text-slate-500">Status<select data-testid="h-status" className={`${inputCls} mt-1`} value={f.status} onChange={(e) => set({ status: e.target.value })}><option value="">All</option><option value="RECORDED">Recorded</option><option value="CANCELLED">Cancelled</option></select></label>
           <label className="text-xs font-semibold text-slate-500">Payment<select data-testid="h-pay" className={`${inputCls} mt-1`} value={f.paymentStatus} onChange={(e) => set({ paymentStatus: e.target.value })}><option value="">All</option><option value="PAID">Paid</option><option value="PARTIAL">Partial</option><option value="UNPAID">Unpaid</option></select></label>
           <PurchaseHeadSelector
@@ -310,17 +321,25 @@ export function History({ version, onChanged, listFn = adminPurchaseService.list
           <Card>
             {data.purchases.length === 0 ? <Empty>No purchases found.</Empty> : (
               <Table testId="h-table">
-                <thead><tr className={headCls}><TH>Purchase</TH>{showAdmin && <TH>Admin</TH>}<TH>Head / Sub-Head</TH><TH>Supplier</TH><TH>Products</TH><TH>HSN</TH><TH>Date</TH><TH right>Qty</TH><TH right>GST rate</TH><TH right>CGST</TH><TH right>SGST</TH><TH right>IGST</TH><TH right>GST amt</TH><TH right>Amount</TH><TH>Payment</TH><TH>Status</TH><TH /></tr></thead>
+                <thead><tr className={headCls}><TH>Purchase</TH>{showBrand && <TH>Brand</TH>}{showAdmin && <TH>Purchased By</TH>}<TH>Head / Sub-Head</TH><TH>Supplier</TH><TH>Items</TH><TH>HSN</TH><TH>Date</TH><TH right>Qty</TH><TH right>GST rate</TH><TH right>CGST</TH><TH right>SGST</TH><TH right>IGST</TH><TH right>GST amt</TH><TH right>Amount</TH><TH>Payment</TH><TH>Status</TH><TH /></tr></thead>
                 <tbody className="divide-y divide-slate-100">
                   {data.purchases.map((p) => (
                     <tr key={p.id} data-testid="h-row" data-id={p.purchaseId} data-status={p.status}>
                       <td className="px-3 py-3 font-bold whitespace-nowrap">{p.purchaseId}</td>
-                      {showAdmin && <td className="px-3 py-3">{p.adminName}</td>}
+                      {showBrand && <td className="px-3 py-3 text-xs font-semibold text-[#1A2E0A] whitespace-nowrap">{p.brandName || p.brandId || '—'}</td>}
+                      {showAdmin && <td className="px-3 py-3 text-xs font-medium text-slate-800 whitespace-nowrap">{p.adminName || '—'}</td>}
                       <td className="px-3 py-3 text-xs">
                         {p.purchaseHeadName ? <><div className="font-semibold text-slate-800">{p.purchaseHeadName}</div><div className="text-slate-400">{p.purchaseSubHeadName}</div></> : <span className="text-slate-400">Uncategorized</span>}
                       </td>
                       <td className="px-3 py-3">{p.supplierName}</td>
-                      <td className="px-3 py-3 text-xs text-slate-500 max-w-[220px] truncate">{p.productsText}</td>
+                      <td className="px-3 py-3 text-xs text-slate-700 max-w-[220px]" title={p.productsText}>
+                        <div className="truncate font-medium">{p.firstProductName || p.productsText || '—'}</div>
+                        {p.extraProductCount > 0 && (
+                          <span className="mt-0.5 inline-block rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
+                            +{p.extraProductCount} more
+                          </span>
+                        )}
+                      </td>
                       <td className="px-3 py-3 text-xs">{p.hsnText || '—'}</td>
                       <td className="px-3 py-3 whitespace-nowrap">{fmtDate(p.purchaseDate)}</td>
                       <td className="px-3 py-3 text-right">{p.totalQuantity}</td>

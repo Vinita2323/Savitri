@@ -21,8 +21,10 @@ router.use(markRestrictedAdmin);
 const ownBrandPurchase = async (req, res, next) => {
   try {
     if (!req.restricted || !mongoose.Types.ObjectId.isValid(req.params.id)) return next();
-    const p = await AdminPurchase.findById(req.params.id).select('brandId').lean();
-    if (p?.brandId && !(await isBrandAuthorizedForUser(req.user, p.brandId))) return res.status(404).json({ success: false, message: 'Purchase not found.' });
+    const p = await AdminPurchase.findById(req.params.id).select('brandId adminId').lean();
+    if (!p) return next();
+    if (p.brandId && !(await isBrandAuthorizedForUser(req.user, p.brandId))) return res.status(404).json({ success: false, message: 'Purchase not found.' });
+    if (!p.brandId && String(p.adminId) !== String(req.user.id)) return res.status(404).json({ success: false, message: 'Purchase not found.' });
     return next();
   } catch (e) { return next(e); }
 };

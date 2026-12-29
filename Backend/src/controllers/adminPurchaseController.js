@@ -9,12 +9,13 @@ import { SUPPLIER_STATE_REQUIRED, readSupplierState, splitGstList, sumSplit } fr
 import { companyState } from '../services/companyGst.js';
 import { adminPurchaseWorkbook } from '../services/adminPurchaseExcel.js';
 import Product from '../models/Product.model.js';
+import Brand from '../models/Brand.model.js';
 import Seller from '../models/Seller.model.js';
 import SellerPurchase from '../models/SellerPurchase.model.js';
 import AdminPurchase, { PAY_METHODS, PAY_STATUSES } from '../models/AdminPurchase.model.js';
 import StockMovement from '../models/StockMovement.model.js';
 import StockTransfer from '../models/StockTransfer.model.js';
-import { canAccessAllBrands } from '../middleware/scopeMiddleware.js';
+import { canAccessAllBrands, findBrandByParam, isBrandAuthorizedForUser } from '../middleware/scopeMiddleware.js';
 import { scopedSellerIds } from './sellerPurchaseController.js';
 import { validateActiveHeadPair } from './purchaseHeadController.js';
 import { invalidateProductsCache } from './productController.js';
@@ -381,17 +382,55 @@ export const withHsn = async (docs) => {
   return docs.map((d) => { const o = d.toObject ? d.toObject() : d; return { ...o, lines: (o.lines || []).map((l) => (l.hsnCode ? l : { ...l, hsnCode: map.get(String(l.product)) || '' })) }; });
 };
 
+/** Attaches the current Brand name for each purchase without touching the stored brandId or creator fields. */
+const withBrands = async (docs) => {
+  const brandIds = [...new Set(docs.map((d) => d.brandId).filter(Boolean))];
+  if (!brandIds.length) return docs;
+  const brands = await Brand.find({ brandId: { $in: brandIds } }).select('brandId name').lean();
+  const map = new Map(brands.map((b) => [b.brandId, b.name]));
+  return docs.map((d) => {
+    const o = d.toObject ? d.toObject() : d;
+    return { ...o, brandName: o.brandId ? (map.get(o.brandId) || o.brandId) : '' };
+  });
+};
+
+/** Brand-level visibility filter for AdminPurchase. Never leaks legacy brandless entries to other admins. */
+const purchaseScopeFilter = (req) => {
+  if (req.scope && !req.scope.isAll) {
+    if (req.restricted) {
+      return {
+        $or: [
+          { brandId: req.scope.brandId },
+          { brandId: { $in: ['', null] }, adminId: new mongoose.Types.ObjectId(String(req.user.id)) },
+        ],
+      };
+    }
+    return { brandId: req.scope.brandId };
+  }
+  return {};
+};
+
+const canReadPurchase = async (req, p) => {
+  if (!p) return false;
+  if (isSuper(req)) return true;
+  if (String(p.adminId) === String(req.user.id)) return true;
+  if (p.brandId) return Boolean(await isBrandAuthorizedForUser(req.user, p.brandId));
+  return false;
+};
+
 export const shape = (p, { full = true } = {}) => {
   const o = p.toObject ? p.toObject() : p;
+  const lines = o.lines || [];
   const base = {
-    id: String(o._id), purchaseId: o.purchaseId, adminId: String(o.adminId), adminName: o.adminName, storeName: o.storeName, brandId: o.brandId, supplierName: o.supplierName, supplierPhone: o.supplierPhone,
+    id: String(o._id), purchaseId: o.purchaseId, adminId: String(o.adminId), adminName: o.adminName, storeName: o.storeName, brandId: o.brandId, brandName: o.brandName || '', supplierName: o.supplierName, supplierPhone: o.supplierPhone,
     purchaseHead: o.purchaseHead ? String(o.purchaseHead) : '', purchaseHeadName: o.purchaseHeadName || '', purchaseSubHead: o.purchaseSubHead ? String(o.purchaseSubHead) : '', purchaseSubHeadName: o.purchaseSubHeadName || '',
-    purchaseDate: o.purchaseDate, invoiceNumber: o.invoiceNumber, status: o.status, totalQuantity: o.totalQuantity, lineCount: (o.lines || []).length,
+    purchaseDate: o.purchaseDate, invoiceNumber: o.invoiceNumber, status: o.status, totalQuantity: o.totalQuantity, lineCount: lines.length,
+    firstProductName: lines[0]?.productName || '', extraProductCount: Math.max(0, lines.length - 1),
     cgstPaise: o.cgstPaise ?? null, sgstPaise: o.sgstPaise ?? null, igstPaise: o.igstPaise ?? null, supplierGstin: o.supplierGstin || '', supplierStateCode: o.supplierStateCode || '', buyerStateCode: o.buyerStateCode || '',
     subtotalPaise: o.subtotalPaise, gstPaise: o.gstPaise, additionalExpensesPaise: o.additionalExpensesPaise, discountPaise: o.discountPaise, finalPaise: o.finalPaise,
     paymentStatus: o.paymentStatus, paidPaise: o.paidPaise, balancePaise: Math.max(0, o.finalPaise - o.paidPaise), paymentMethod: o.paymentMethod, hasInvoice: billsOf(o, 'key').length > 0, createdAt: o.createdAt,
-    productsText: (o.lines || []).map((l) => l.productName).join(', ').slice(0, 160),
-    hsnText: hsnLabel((o.lines || []).map((l) => l.hsnCode)), gstRateText: rateLabel((o.lines || []).map((l) => (l.gstPercentX100 || 0) / 100)),
+    productsText: lines.map((l) => l.productName).join(', ').slice(0, 160),
+    hsnText: hsnLabel(lines.map((l) => l.hsnCode)), gstRateText: rateLabel(lines.map((l) => (l.gstPercentX100 || 0) / 100)),
   };
   if (!full) return base;
   return {
@@ -548,11 +587,15 @@ export const cancelAdminPurchase = async (req, res) => {
   }
 };
 
-// ───────────────────────── my purchases ─────────────────────────
+// ───────────────────────── shared brand purchase history ─────────────────────────
 
 const myFilter = (req, extra = {}) => {
   const q = req.query || {};
-  const f = { adminId: new mongoose.Types.ObjectId(String(req.user.id)), status: { $in: ['RECORDED', 'CANCELLED', 'CANCELLING', 'PROCESSING'] }, ...extra };
+  const scopeF = purchaseScopeFilter(req);
+  const f = { status: { $in: ['RECORDED', 'CANCELLED', 'CANCELLING', 'PROCESSING'] }, ...extra };
+  const and = [];
+  if (Object.keys(scopeF).length > 0) and.push(scopeF);
+  if (q.adminId && isId(q.adminId)) f.adminId = new mongoose.Types.ObjectId(String(q.adminId));
   if (q.status && q.status !== 'ALL') f.status = String(q.status).toUpperCase();
   if (q.paymentStatus && PAY_STATUSES.includes(String(q.paymentStatus).toUpperCase())) f.paymentStatus = String(q.paymentStatus).toUpperCase();
   if (q.purchaseHeadId && isId(q.purchaseHeadId)) f.purchaseHead = new mongoose.Types.ObjectId(String(q.purchaseHeadId));
@@ -560,9 +603,11 @@ const myFilter = (req, extra = {}) => {
   const from = day(q.from); const to = day(q.to, true);
   if (from || to) f.purchaseDate = { ...(from ? { $gte: from } : {}), ...(to ? { $lte: to } : {}) };
   const s = String(q.search || '').trim().slice(0, 80);
-  if (s) { const rx = new RegExp(esc(s), 'i'); f.$or = [{ purchaseId: rx }, { supplierName: rx }, { invoiceNumber: rx }, { purchaseHeadName: rx }, { purchaseSubHeadName: rx }, { 'lines.productName': rx }, { 'lines.sku': rx }]; }
-  // a brand-restricted admin sees the purchases of the selected brand (and old ones recorded without a brand)
-  if (req.restricted) f.brandId = { $in: [req.scope.brandId, '', null] };
+  if (s) {
+    const rx = new RegExp(esc(s), 'i');
+    and.push({ $or: [{ purchaseId: rx }, { adminName: rx }, { supplierName: rx }, { invoiceNumber: rx }, { purchaseHeadName: rx }, { purchaseSubHeadName: rx }, { 'lines.productName': rx }, { 'lines.sku': rx }] });
+  }
+  if (and.length > 0) f.$and = and;
   return f;
 };
 
@@ -592,14 +637,22 @@ export const listMySuppliers = async (req, res) => {
 export const listMyAdminPurchases = async (req, res) => {
   try {
     const filter = myFilter(req);
+    const scopeF = purchaseScopeFilter(req);
     const { page, limit } = pageOf(req.query);
-    const [total, rows, agg] = await Promise.all([
+    const [total, rows, agg, admins] = await Promise.all([
       AdminPurchase.countDocuments(filter),
       AdminPurchase.find(filter).sort({ purchaseDate: -1, createdAt: -1 }).skip((page - 1) * limit).limit(limit).lean(),
-      AdminPurchase.aggregate([{ $match: { ...filter, status: 'RECORDED' } }, { $group: { _id: null, amount: { $sum: '$finalPaise' }, qty: { $sum: '$totalQuantity' }, n: { $sum: 1 }, paid: { $sum: '$paidPaise' } } }]),
+      AdminPurchase.aggregate([{ $match: { ...filter, status: 'RECORDED' } }, { $group: { _id: null, amount: { $sum: '$finalPaise' }, qty: { $sum: '$totalQuantity' }, n: { $sum: 1 }, paid: { $sum: '$paidPaise' }, admins: { $addToSet: '$adminId' } } }]),
+      AdminPurchase.aggregate([...(Object.keys(scopeF).length ? [{ $match: scopeF }] : []), { $group: { _id: '$adminId', name: { $last: '$adminName' } } }, { $sort: { name: 1 } }]),
     ]);
     const a = agg[0] || {};
-    return res.json({ success: true, total, page, pages: Math.max(1, Math.ceil(total / limit)), summary: { purchases: a.n || 0, amountPaise: a.amount || 0, quantity: round3(a.qty), paidPaise: a.paid || 0, outstandingPaise: Math.max(0, (a.amount || 0) - (a.paid || 0)) }, purchases: (await withHsn(rows)).map((r) => shape(r, { full: false })) });
+    const enriched = await withBrands(await withHsn(rows));
+    return res.json({
+      success: true, total, page, pages: Math.max(1, Math.ceil(total / limit)),
+      summary: { purchases: a.n || 0, amountPaise: a.amount || 0, quantity: round3(a.qty), paidPaise: a.paid || 0, outstandingPaise: Math.max(0, (a.amount || 0) - (a.paid || 0)), admins: a.admins?.length || 0 },
+      admins: admins.filter((x) => x._id).map((x) => ({ id: String(x._id), name: x.name || 'Admin' })),
+      purchases: enriched.map((r) => shape(r, { full: false })),
+    });
   } catch (err) {
     console.error('[AdminPurchase] list', err);
     return fail(res, 500, 'Could not load your purchases.');
@@ -609,24 +662,25 @@ export const listMyAdminPurchases = async (req, res) => {
 export const getAdminPurchase = async (req, res) => {
   try {
     if (!isId(req.params.id)) return fail(res, 404, 'Purchase not found.');
-    const p = await AdminPurchase.findOne({ _id: req.params.id, adminId: req.user.id }).lean();
-    if (!p) return fail(res, 404, 'Purchase not found.');
+    const p = await AdminPurchase.findById(req.params.id).lean();
+    if (!p || !(await canReadPurchase(req, p))) return fail(res, 404, 'Purchase not found.');
     const movements = await StockMovement.find({ referenceId: p.purchaseId }).sort({ createdAt: 1 }).lean();
-    return res.json({ success: true, purchase: shape((await withHsn([p]))[0]), movements: movements.map(shapeMovement) });
+    const [enriched] = await withBrands(await withHsn([p]));
+    return res.json({ success: true, purchase: shape(enriched), movements: movements.map(shapeMovement) });
   } catch (err) {
     console.error('[AdminPurchase] get', err);
     return fail(res, 500, 'Could not load the purchase.');
   }
 };
 
-/** One proof photo (by its position): only the admin who bought it, or a Super Admin. */
+/** One proof photo (by its position): creator, same-brand authorized admin, or Super Admin. */
 export const downloadProofPhoto = async (req, res) => {
   try {
     const n = Number(req.params.n);
     if (!isId(req.params.id) || !Number.isInteger(n) || n < 0 || n >= MAX_PROOF_PHOTOS) return fail(res, 404, 'Photo not found.');
-    const p = await AdminPurchase.findById(req.params.id).select('adminId proofPhotos').lean();
+    const p = await AdminPurchase.findById(req.params.id).select('adminId brandId proofPhotos').lean();
     const ph = p?.proofPhotos?.[n];
-    if (!ph?.key || (!isSuper(req) && String(p.adminId) !== String(req.user.id))) return fail(res, 404, 'Photo not found.');
+    if (!ph?.key || !(await canReadPurchase(req, p))) return fail(res, 404, 'Photo not found.');
     const f = invoicePath(ph.key);
     if (!f || !fs.existsSync(f)) return fail(res, 410, 'The stored photo is missing.');
     res.setHeader('Content-Type', ph.mime || 'application/octet-stream');
@@ -641,14 +695,14 @@ export const downloadProofPhoto = async (req, res) => {
   }
 };
 
-/** One bill (by its position, the first by default): only the admin who bought it, or a Super Admin. */
+/** One bill (by its position, the first by default): creator, same-brand authorized admin, or Super Admin. */
 export const downloadInvoice = async (req, res) => {
   try {
     if (!isId(req.params.id)) return fail(res, 404, 'Purchase not found.');
-    const p = await AdminPurchase.findById(req.params.id).select('adminId invoiceFile invoiceFiles').lean();
+    const p = await AdminPurchase.findById(req.params.id).select('adminId brandId invoiceFile invoiceFiles').lean();
     const n = req.params.n === undefined ? 0 : Number(req.params.n);
     const bill = Number.isInteger(n) && n >= 0 ? billsOf(p, 'key')[n] : null;
-    if (!bill || (!isSuper(req) && String(p.adminId) !== String(req.user.id))) return fail(res, 404, 'Invoice not found.');
+    if (!bill || !(await canReadPurchase(req, p))) return fail(res, 404, 'Invoice not found.');
     const f = invoicePath(bill.key);
     if (!f || !fs.existsSync(f)) return fail(res, 410, 'The stored invoice file is missing.');
     res.setHeader('Content-Type', bill.mime || 'application/octet-stream');
@@ -670,9 +724,10 @@ const shapeMovement = (m) => ({ id: String(m._id), type: m.type, product: String
 export const listStockUpdates = async (req, res) => {
   try {
     const q = req.query || {};
-    // my own-store stock changes + the changes made by my purchases on platform products
+    // Stock updates for this brand's shared admin purchases + this admin's transfers
+    const scopeF = purchaseScopeFilter(req);
     const mine = [
-      ...(await AdminPurchase.find({ adminId: req.user.id }).distinct('purchaseId')),
+      ...(await AdminPurchase.find(scopeF).distinct('purchaseId')),
       ...(await StockTransfer.find({ adminId: req.user.id }).distinct('transferId')),
       ...(await SellerPurchase.find({ fromAdminId: req.user.id }).distinct('purchaseId')),
     ];
@@ -705,15 +760,15 @@ export const adminPurchaseDashboard = async (req, res) => {
     const period = PERIODS.includes(q.period) ? q.period : 'day';
     const from = day(q.from); const to = day(q.to, true);
     const range = from || to ? { purchaseDate: { ...(from ? { $gte: from } : {}), ...(to ? { $lte: to } : {}) } } : {};
-    const ownBrand = req.restricted ? { brandId: { $in: [req.scope.brandId, '', null] } } : {};
-    const mineMatch = { adminId: new mongoose.Types.ObjectId(String(req.user.id)), status: 'RECORDED', ...range, ...ownBrand };
+    const scopeF = purchaseScopeFilter(req);
+    const mineMatch = { status: 'RECORDED', ...range, ...(Object.keys(scopeF).length ? scopeF : {}) };
     const sellerBase = await sellerFilterFor(req);
     const sellerMatch = { ...sellerBase, status: 'RECORDED', ...range };
 
     const [mineAgg, mineDays, recentMine, sellerCount, sellerAgg, sellerDays, recentSeller] = await Promise.all([
       AdminPurchase.aggregate([{ $match: mineMatch }, { $group: { _id: null, n: { $sum: 1 }, amount: { $sum: '$finalPaise' }, qty: { $sum: '$totalQuantity' }, paid: { $sum: '$paidPaise' } } }]),
       AdminPurchase.aggregate([{ $match: mineMatch }, { $group: { _id: { $dateToString: { format: '%Y-%m-%d', date: '$purchaseDate', timezone: 'Asia/Kolkata' } }, purchases: { $sum: 1 }, amount: { $sum: '$finalPaise' }, quantity: { $sum: '$totalQuantity' } } }]),
-      AdminPurchase.find({ adminId: req.user.id, status: { $in: ['RECORDED', 'CANCELLED'] }, ...ownBrand }).sort({ createdAt: -1 }).limit(5).lean(),
+      AdminPurchase.find({ status: { $in: ['RECORDED', 'CANCELLED'] }, ...(Object.keys(scopeF).length ? scopeF : {}) }).sort({ createdAt: -1 }).limit(5).lean(),
       Seller.countDocuments(sellerBase.sellerId ? { _id: sellerBase.sellerId } : {}),
       SellerPurchase.aggregate([{ $match: sellerMatch }, { $group: { _id: null, n: { $sum: 1 }, amount: { $sum: '$totalAmount' }, qty: { $sum: '$quantity' }, sellers: { $addToSet: '$sellerId' } } }]),
       SellerPurchase.aggregate([{ $match: sellerMatch }, { $group: { _id: { $dateToString: { format: '%Y-%m-%d', date: '$purchaseDate', timezone: 'Asia/Kolkata' } }, purchases: { $sum: 1 }, amount: { $sum: '$totalAmount' }, quantity: { $sum: '$quantity' } } }]),
@@ -857,11 +912,16 @@ export const sellerWiseSummary = async (req, res) => {
 // ───────────────────────── Super Admin: every admin's purchases ─────────────────────────
 
 /** The filters of the Super Admin's "Admin Purchases" page, shared by the list and its Excel download. */
-const superFilter = (req) => {
+const superFilter = async (req) => {
   const q = req.query || {};
   const f = { status: { $in: ['RECORDED', 'CANCELLED', 'CANCELLING', 'PROCESSING'] } };
   if (q.adminId && isId(q.adminId)) f.adminId = new mongoose.Types.ObjectId(String(q.adminId));
-  if (req.scope && !req.scope.isAll) f.brandId = req.scope.brandId;
+  if (req.scope && !req.scope.isAll) {
+    f.brandId = req.scope.brandId;
+  } else if (typeof q.filterBrandId === 'string' && q.filterBrandId.trim() && q.filterBrandId.trim().toUpperCase() !== 'ALL') {
+    const b = await findBrandByParam(q.filterBrandId.trim());
+    if (b) f.brandId = b.brandId;
+  }
   if (q.status && q.status !== 'ALL') f.status = String(q.status).toUpperCase();
   if (q.paymentStatus && PAY_STATUSES.includes(String(q.paymentStatus).toUpperCase())) f.paymentStatus = String(q.paymentStatus).toUpperCase();
   if (q.purchaseHeadId && isId(q.purchaseHeadId)) f.purchaseHead = new mongoose.Types.ObjectId(String(q.purchaseHeadId));
@@ -869,14 +929,14 @@ const superFilter = (req) => {
   const from = day(q.from); const to = day(q.to, true);
   if (from || to) f.purchaseDate = { ...(from ? { $gte: from } : {}), ...(to ? { $lte: to } : {}) };
   const s = String(q.search || '').trim().slice(0, 80);
-  if (s) { const rx = new RegExp(esc(s), 'i'); f.$or = [{ purchaseId: rx }, { adminName: rx }, { supplierName: rx }, { purchaseHeadName: rx }, { purchaseSubHeadName: rx }, { 'lines.productName': rx }]; }
+  if (s) { const rx = new RegExp(esc(s), 'i'); f.$or = [{ purchaseId: rx }, { adminName: rx }, { supplierName: rx }, { purchaseHeadName: rx }, { purchaseSubHeadName: rx }, { 'lines.productName': rx }, { 'lines.sku': rx }]; }
   return f;
 };
 
 export const superExportAdminPurchases = async (req, res) => {
   try {
     if (!isSuper(req)) return fail(res, 403, 'Only a Super Admin can download all admin purchases.');
-    const rows = await AdminPurchase.find(superFilter(req)).sort({ purchaseDate: -1, createdAt: -1 }).limit(5000).lean();
+    const rows = await AdminPurchase.find(await superFilter(req)).sort({ purchaseDate: -1, createdAt: -1 }).limit(5000).lean();
     const q = req.query || {};
     const period = q.from || q.to ? `Purchase date: ${q.from || 'start'} to ${q.to || 'today'}` : 'All dates';
     const wb = adminPurchaseWorkbook(await withHsn(rows), `${period}. ${rows.length} purchase(s). Totals count recorded purchases only.`);
@@ -894,19 +954,24 @@ export const superListAdminPurchases = async (req, res) => {
   try {
     if (!isSuper(req)) return fail(res, 403, 'Only a Super Admin can view all admin purchases.');
     const q = req.query || {};
-    const f = superFilter(req);
+    const f = await superFilter(req);
+    const adminScopeMatch = f.brandId ? { brandId: f.brandId } : {};
     const { page, limit } = pageOf(q);
-    const [total, rows, agg, admins] = await Promise.all([
+    const [total, rows, agg, admins, brands] = await Promise.all([
       AdminPurchase.countDocuments(f),
       AdminPurchase.find(f).sort({ purchaseDate: -1, createdAt: -1 }).skip((page - 1) * limit).limit(limit).lean(),
       AdminPurchase.aggregate([{ $match: { ...f, status: 'RECORDED' } }, { $group: { _id: null, n: { $sum: 1 }, amount: { $sum: '$finalPaise' }, qty: { $sum: '$totalQuantity' }, admins: { $addToSet: '$adminId' } } }]),
-      AdminPurchase.aggregate([{ $group: { _id: '$adminId', name: { $last: '$adminName' } } }]),
+      AdminPurchase.aggregate([...(Object.keys(adminScopeMatch).length ? [{ $match: adminScopeMatch }] : []), { $group: { _id: '$adminId', name: { $last: '$adminName' } } }, { $sort: { name: 1 } }]),
+      req.scope?.isAll ? Brand.find().select('brandId name').sort({ name: 1 }).lean() : Promise.resolve([]),
     ]);
     const a = agg[0] || {};
+    const enriched = await withBrands(await withHsn(rows));
     return res.json({
       success: true, total, page, pages: Math.max(1, Math.ceil(total / limit)),
       summary: { purchases: a.n || 0, amountPaise: a.amount || 0, quantity: round3(a.qty), admins: a.admins?.length || 0 },
-      admins: admins.map((x) => ({ id: String(x._id), name: x.name })), purchases: (await withHsn(rows)).map((r) => shape(r, { full: false })),
+      admins: admins.filter((x) => x._id).map((x) => ({ id: String(x._id), name: x.name || 'Admin' })),
+      brands: brands.map((b) => ({ brandId: b.brandId, name: b.name })),
+      purchases: enriched.map((r) => shape(r, { full: false })),
     });
   } catch (err) {
     console.error('[AdminPurchase] super list', err);
@@ -921,7 +986,8 @@ export const superGetAdminPurchase = async (req, res) => {
     const p = await AdminPurchase.findById(req.params.id).lean();
     if (!p) return fail(res, 404, 'Purchase not found.');
     const movements = await StockMovement.find({ referenceId: p.purchaseId }).sort({ createdAt: 1 }).lean();
-    return res.json({ success: true, purchase: shape((await withHsn([p]))[0]), movements: movements.map(shapeMovement) });
+    const [enriched] = await withBrands(await withHsn([p]));
+    return res.json({ success: true, purchase: shape(enriched), movements: movements.map(shapeMovement) });
   } catch (err) {
     console.error('[AdminPurchase] super get', err);
     return fail(res, 500, 'Could not load the purchase.');

@@ -60,7 +60,7 @@ export default function AdminPurchasePage({ tab = 'dashboard' }) {
         ) : <PurchaseForm onSaved={(purchase, duplicate) => { setSaved({ purchase, duplicate }); bump(); }} />
       )}
       {tab === 'mystock' && <MyStock />}
-      {tab === 'history' && <History version={version} onChanged={bump} />}
+      {tab === 'history' && <History version={version} onChanged={bump} showAdmin showBrand />}
       {tab === 'stock' && <StockUpdates version={version} />}
       {tab === 'heads' && <PurchaseHeadsManager />}
       {tab === 'reports' && <CategorizedPurchaseReport mode="admin" />}
