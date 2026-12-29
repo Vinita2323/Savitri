@@ -38,7 +38,7 @@ const TABS = {
   ...each('products bulk_uploads catalog_control sku_audit', ['products.view']),
   ...each('add_product', ['products.create', 'products.edit']),
   ...each('taxes settings payment_list sms_gateway billing_charges', ['settings.view']),
-  ...each('orders orders_all orders_pending orders_received orders_processed orders_shipped orders_out_for_delivery orders_delivered orders_cancelled orders_fulfilments', ['orders.view']),
+  ...each('orders orders_overview orders_all orders_pending orders_received orders_processed orders_shipped orders_out_for_delivery orders_delivered orders_cancelled orders_fulfilments', ['orders.view']),
   ...each('orders_return returns return_management', ['returns.view']),
   ...each('transport transport_all vehicle_logistics logistics transport_searching transport_active transport_in_progress transport_completed transport_cancelled', ['transport.view']),
   ...each('wallet fund_transfer seller_transaction financial_dashboard', ['finance.view']),

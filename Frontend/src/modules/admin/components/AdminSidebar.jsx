@@ -242,6 +242,7 @@ export const AdminSidebar = () => {
           label: 'Order List',
           icon: ShoppingCart,
           submenu: [
+            { id: 'orders_overview', label: 'All Orders (Full View)', icon: ShoppingCart },
             { id: 'orders_all', label: 'All Order', icon: ShoppingCart },
             { id: 'orders_pending', label: 'Pending Order', icon: Clock },
             { id: 'orders_received', label: 'Received Order', icon: CheckCircle },

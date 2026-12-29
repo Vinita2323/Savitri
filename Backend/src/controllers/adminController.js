@@ -1,5 +1,9 @@
 import mongoose from 'mongoose';
 import Seller from '../models/Seller.model.js';
+import Brand from '../models/Brand.model.js';
+import AdminPurchase from '../models/AdminPurchase.model.js';
+import SellerPurchase from '../models/SellerPurchase.model.js';
+import DungPurchase from '../models/DungPurchase.model.js';
 import Captain from '../models/Captain.model.js';
 import Order from '../models/Order.model.js';
 import User from '../models/User.model.js';
@@ -22,6 +26,7 @@ import {
   captainInScope,
   getScopedUserIds,
   canAccessAllBrands,
+  findBrandByParam,
 } from '../middleware/scopeMiddleware.js';
 
 // Combine a scope filter with a query ({} filter = consolidated scope = no restriction).
@@ -55,6 +60,15 @@ export const getDashboardStats = async (req, res, next) => {
     sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 6);
     sevenDaysAgo.setHours(0, 0, 0, 0);
 
+    // Current & previous month bounds (IST) for brand-wise "Purchases this month"
+    const istNow = new Date(Date.now() + 330 * 60000);
+    const curYear = istNow.getUTCFullYear();
+    const curMonth = istNow.getUTCMonth();
+    const monthStart = new Date(Date.UTC(curYear, curMonth, 1, 0, 0, 0) - 330 * 60000);
+    const prevMonthStart = new Date(Date.UTC(curYear, curMonth - 1, 1, 0, 0, 0) - 330 * 60000);
+    const brandOnly = scope.isAll ? {} : { brandId: scope.brandId };
+    const sellerPurchaseScope = scope.isAll ? {} : { sellerId: { $in: scopedSellerIds || [] } };
+
     const [
       totalUsers,
       totalCategories,
@@ -74,7 +88,14 @@ export const getDashboardStats = async (req, res, next) => {
       totalVolumeAgg,
       recentOrders,
       topSellers,
-      weeklyOrdersAgg
+      weeklyOrdersAgg,
+      adminPurThisAgg,
+      adminPurPrevAgg,
+      sellerPurThisAgg,
+      sellerPurPrevAgg,
+      dungPurThisAgg,
+      dungPurPrevAgg,
+      brandListForPurchases,
     ] = await Promise.all([
       User.countDocuments(withScope(userF, { role: { $ne: 'admin' } })).catch(() => 0),
       Category.countDocuments({ parent: null }).catch(() => 0),
@@ -120,8 +141,70 @@ export const getDashboardStats = async (req, res, next) => {
           }
         },
         { $sort: { _id: 1 } }
-      ]).catch(() => [])
+      ]).catch(() => []),
+      AdminPurchase.aggregate([
+        { $match: { ...brandOnly, status: 'RECORDED', purchaseDate: { $gte: monthStart } } },
+        { $group: { _id: { $ifNull: ['$brandId', ''] }, paise: { $sum: { $ifNull: ['$finalPaise', 0] } } } },
+      ]).catch(() => []),
+      AdminPurchase.aggregate([
+        { $match: { ...brandOnly, status: 'RECORDED', purchaseDate: { $gte: prevMonthStart, $lt: monthStart } } },
+        { $group: { _id: null, paise: { $sum: { $ifNull: ['$finalPaise', 0] } } } },
+      ]).catch(() => []),
+      SellerPurchase.aggregate([
+        { $match: { ...sellerPurchaseScope, status: 'RECORDED', purchaseDate: { $gte: monthStart } } },
+        { $lookup: { from: 'sellers', localField: 'sellerId', foreignField: '_id', as: 's' } },
+        { $unwind: { path: '$s', preserveNullAndEmptyArrays: true } },
+        { $group: { _id: { $ifNull: ['$s.brandId', ''] }, paise: { $sum: { $round: [{ $multiply: [{ $ifNull: ['$totalAmount', 0] }, 100] }, 0] } } } },
+      ]).catch(() => []),
+      SellerPurchase.aggregate([
+        { $match: { ...sellerPurchaseScope, status: 'RECORDED', purchaseDate: { $gte: prevMonthStart, $lt: monthStart } } },
+        { $group: { _id: null, paise: { $sum: { $round: [{ $multiply: [{ $ifNull: ['$totalAmount', 0] }, 100] }, 0] } } } },
+      ]).catch(() => []),
+      DungPurchase.aggregate([
+        { $match: { ...brandOnly, status: 'RECORDED', createdAt: { $gte: monthStart } } },
+        { $group: { _id: { $ifNull: ['$brandId', ''] }, paise: { $sum: { $ifNull: ['$amountPaise', 0] } } } },
+      ]).catch(() => []),
+      DungPurchase.aggregate([
+        { $match: { ...brandOnly, status: 'RECORDED', createdAt: { $gte: prevMonthStart, $lt: monthStart } } },
+        { $group: { _id: null, paise: { $sum: { $ifNull: ['$amountPaise', 0] } } } },
+      ]).catch(() => []),
+      Brand.find(scope.isAll ? {} : { brandId: scope.brandId }).select('brandId name city').lean().catch(() => []),
     ]);
+
+    // Combine current-month purchases by brand (Admin + Seller + Dung)
+    const brandNameById = new Map((brandListForPurchases || []).map((b) => [b.brandId, b.name]));
+    const byBrandMap = new Map();
+    const ensureBrandBucket = (bId) => {
+      const key = bId || '';
+      if (!byBrandMap.has(key)) {
+        byBrandMap.set(key, {
+          brandId: key,
+          brandName: key ? (brandNameById.get(key) || key) : 'Unassigned Brand',
+          adminPaise: 0,
+          sellerPaise: 0,
+          dungPaise: 0,
+        });
+      }
+      return byBrandMap.get(key);
+    };
+    for (const r of adminPurThisAgg || []) ensureBrandBucket(r._id).adminPaise += Number(r.paise || 0);
+    for (const r of sellerPurThisAgg || []) ensureBrandBucket(r._id).sellerPaise += Number(r.paise || 0);
+    for (const r of dungPurThisAgg || []) ensureBrandBucket(r._id).dungPaise += Number(r.paise || 0);
+    const purchasesByBrand = [...byBrandMap.values()]
+      .map((b) => ({
+        brandId: b.brandId,
+        brandName: b.brandName,
+        admin: Number((b.adminPaise / 100).toFixed(2)),
+        seller: Number((b.sellerPaise / 100).toFixed(2)),
+        dung: Number((b.dungPaise / 100).toFixed(2)),
+        total: Number(((b.adminPaise + b.sellerPaise + b.dungPaise) / 100).toFixed(2)),
+      }))
+      .sort((a, b) => b.total - a.total);
+    const purAdminRs = Number(((adminPurThisAgg || []).reduce((s, r) => s + Number(r.paise || 0), 0) / 100).toFixed(2));
+    const purSellerRs = Number(((sellerPurThisAgg || []).reduce((s, r) => s + Number(r.paise || 0), 0) / 100).toFixed(2));
+    const purDungRs = Number(((dungPurThisAgg || []).reduce((s, r) => s + Number(r.paise || 0), 0) / 100).toFixed(2));
+    const purchasesThisMonth = Number((purAdminRs + purSellerRs + purDungRs).toFixed(2));
+    const purchasesLastMonth = Number((((adminPurPrevAgg?.[0]?.paise || 0) + (sellerPurPrevAgg?.[0]?.paise || 0) + (dungPurPrevAgg?.[0]?.paise || 0)) / 100).toFixed(2));
 
     const revenueToday = todayRevenueAgg?.[0]?.total || 0;
     const totalVolume = totalVolumeAgg?.[0]?.total || 0;
@@ -170,7 +253,11 @@ export const getDashboardStats = async (req, res, next) => {
         totalWarehouses: warehouses.length,
         revenueToday,
         totalVolume,
+        purchasesThisMonth,
+        purchasesLastMonth,
+        purchasesBreakdown: { admin: purAdminRs, seller: purSellerRs, dung: purDungRs },
       },
+      purchasesByBrand,
       revenueChartData: chartDays,
       recentOrders,
       topSellers,
@@ -846,6 +933,557 @@ export const getAdminOrders = async (req, res, next) => {
       .lean();
 
     res.status(200).json({ success: true, orders, count: orders.length });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const ACTIVE_ORDER_STATUSES = [
+  'Placed',
+  'Accepted',
+  'Packed',
+  'Processing',
+  'Reached Store / Pickup',
+  'Out for Delivery',
+];
+const CANCELLED_RETURNED_STATUSES = [
+  'Cancelled',
+  'Returned',
+  'Return to Origin',
+  'Returned to Seller',
+  'Return Requested',
+  'Return Approved',
+  'Return Rejected',
+  'Refund Completed',
+  'Refunded',
+];
+const escapeRegexSafe = (v) => String(v || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * Read-only unified orders overview for Admin & Super Admin.
+ * Supports brand scoping, All-Brands filterBrandId (only when req.scope.isAll),
+ * seller/status/payment/date filters, search, pagination, KPIs, and batched
+ * enrichment of Brand, Seller Store, SellerNotification (commission/OTP/settlement),
+ * Captain, and itemized Products.
+ */
+export const getAdminOrdersOverview = async (req, res, next) => {
+  try {
+    const baseScope = req.scope || { isAll: false };
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 25));
+    const {
+      search,
+      filterBrandId,
+      sellerId,
+      status,
+      paymentMethod,
+      paymentStatus,
+      startDate,
+      endDate,
+    } = req.query;
+
+    // Resolve effective brand scope securely
+    let effectiveScope = baseScope;
+    const requestedFilterBrand = typeof filterBrandId === 'string' ? filterBrandId.trim() : '';
+    if (requestedFilterBrand && requestedFilterBrand.toUpperCase() !== 'ALL') {
+      const targetBrand = await findBrandByParam(requestedFilterBrand);
+      if (!targetBrand) {
+        return res.status(400).json({
+          success: false,
+          message: 'Selected brand filter was not found.',
+        });
+      }
+      if (!baseScope.isAll && targetBrand.brandId !== baseScope.brandId) {
+        return res.status(403).json({
+          success: false,
+          code: 'BRAND_FORBIDDEN',
+          message: `Forbidden: You are not authorized to access records for brand "${targetBrand.name}".`,
+        });
+      }
+      if (baseScope.isAll) {
+        const brandsInCity = await Brand.countDocuments({
+          city: new RegExp(`^${escapeRegexSafe(targetBrand.city)}$`, 'i'),
+        });
+        effectiveScope = {
+          isAll: false,
+          brandId: targetBrand.brandId,
+          brand: targetBrand,
+          city: targetBrand.city,
+          state: targetBrand.state,
+          legacyCityFallback: brandsInCity === 1,
+        };
+      }
+    }
+
+    const andClauses = [];
+    const scopeFilter = await orderScopeFilter(effectiveScope);
+    if (scopeFilter && Object.keys(scopeFilter).length > 0) {
+      andClauses.push(scopeFilter);
+    }
+
+    // Seller store filter (validated against effective scope)
+    const cleanSellerId = typeof sellerId === 'string' ? sellerId.trim() : '';
+    if (cleanSellerId && cleanSellerId.toUpperCase() !== 'ALL') {
+      if (!mongoose.Types.ObjectId.isValid(cleanSellerId)) {
+        return res.status(200).json({
+          success: true,
+          scope: {
+            isAll: baseScope.isAll,
+            brandId: effectiveScope.brandId,
+            brandName: effectiveScope.isAll ? 'All Brands' : (effectiveScope.brand?.name || effectiveScope.brandId),
+          },
+          summary: {
+            totalOrders: 0,
+            pendingActiveOrders: 0,
+            deliveredOrders: 0,
+            cancelledReturnedOrders: 0,
+            totalOrderValue: 0,
+          },
+          filters: { brands: [], sellers: [] },
+          orders: [],
+          count: 0,
+          total: 0,
+          page,
+          pages: 1,
+        });
+      }
+      const sellerDoc = await Seller.findById(cleanSellerId).select('_id brand brandId warehouseLocation.city').lean();
+      if (!sellerDoc || !sellerInScope(effectiveScope, sellerDoc)) {
+        return res.status(403).json({
+          success: false,
+          code: 'BRAND_FORBIDDEN',
+          message: 'Forbidden: Selected seller does not belong to the authorized brand scope.',
+        });
+      }
+      const sellerOrderIds = await SellerNotification.distinct('order', { sellerId: String(sellerDoc._id) });
+      andClauses.push({
+        $or: [
+          { _id: { $in: sellerOrderIds } },
+          { 'items.sellerId': String(sellerDoc._id) },
+        ],
+      });
+    }
+
+    // Order status filter
+    const cleanStatus = typeof status === 'string' ? status.trim() : '';
+    if (cleanStatus && cleanStatus.toUpperCase() !== 'ALL') {
+      if (cleanStatus === 'PENDING_ACTIVE') {
+        andClauses.push({ orderStatus: { $in: ACTIVE_ORDER_STATUSES } });
+      } else if (cleanStatus === 'CANCELLED_RETURNED') {
+        andClauses.push({ orderStatus: { $in: CANCELLED_RETURNED_STATUSES } });
+      } else if (cleanStatus === 'DELIVERED') {
+        andClauses.push({ orderStatus: 'Delivered' });
+      } else {
+        andClauses.push({ orderStatus: cleanStatus });
+      }
+    }
+
+    // Payment method & status filters
+    const cleanPayMethod = typeof paymentMethod === 'string' ? paymentMethod.trim().toUpperCase() : '';
+    if (cleanPayMethod && cleanPayMethod !== 'ALL') {
+      if (cleanPayMethod === 'ONLINE') {
+        andClauses.push({ paymentMethod: { $in: ['ONLINE', 'UPI', 'CARD', 'NETBANKING', 'WALLET'] } });
+      } else {
+        andClauses.push({ paymentMethod: cleanPayMethod });
+      }
+    }
+    const cleanPayStatus = typeof paymentStatus === 'string' ? paymentStatus.trim() : '';
+    if (cleanPayStatus && cleanPayStatus.toUpperCase() !== 'ALL') {
+      andClauses.push({ paymentStatus: cleanPayStatus });
+    }
+
+    // Date range filter (inclusive)
+    if (startDate || endDate) {
+      const range = {};
+      if (startDate) {
+        const s = new Date(`${String(startDate).slice(0, 10)}T00:00:00.000+05:30`);
+        if (!Number.isNaN(s.getTime())) range.$gte = s;
+      }
+      if (endDate) {
+        const e = new Date(`${String(endDate).slice(0, 10)}T23:59:59.999+05:30`);
+        if (!Number.isNaN(e.getTime())) range.$lte = e;
+      }
+      if (Object.keys(range).length > 0) andClauses.push({ createdAt: range });
+    }
+
+    // Search across Order ID, customer, shipping address, product name/SKU, seller store name
+    if (typeof search === 'string' && search.trim()) {
+      const rx = new RegExp(escapeRegexSafe(search.trim().slice(0, 100)), 'i');
+      const [matchedUsers, matchedNotifOrderIds, matchedSellerDocs] = await Promise.all([
+        User.find({ $or: [{ name: rx }, { phone: rx }, { email: rx }] }).select('_id').limit(200).lean(),
+        SellerNotification.distinct('order', { sellerName: rx }),
+        Seller.find({ businessName: rx }).select('_id').limit(200).lean(),
+      ]);
+      const matchedSellerIds = matchedSellerDocs.map((s) => String(s._id));
+      const matchedBySellerOrderIds = matchedSellerIds.length
+        ? await SellerNotification.distinct('order', { sellerId: { $in: matchedSellerIds } })
+        : [];
+      const orderOr = [
+        { orderId: rx },
+        { 'shippingAddress.fullName': rx },
+        { 'shippingAddress.phone': rx },
+        { 'shippingAddress.email': rx },
+        { 'shippingAddress.city': rx },
+        { 'items.name': rx },
+        { 'items.sku': rx },
+        { 'items.variantSku': rx },
+        { 'items.seller': rx },
+      ];
+      if (matchedUsers.length > 0) orderOr.push({ user: { $in: matchedUsers.map((u) => u._id) } });
+      if (matchedNotifOrderIds.length > 0 || matchedBySellerOrderIds.length > 0) {
+        orderOr.push({ _id: { $in: [...matchedNotifOrderIds, ...matchedBySellerOrderIds] } });
+      }
+      if (matchedSellerIds.length > 0) {
+        orderOr.push({ 'items.sellerId': { $in: matchedSellerIds } });
+      }
+      andClauses.push({ $or: orderOr });
+    }
+
+    const finalQuery = andClauses.length === 0 ? {} : (andClauses.length === 1 ? andClauses[0] : { $and: andClauses });
+
+    // Run paginated fetch, count, KPI summary, and dropdown metadata in parallel
+    const sellerDropdownFilter = sellerScopeFilter(baseScope);
+    const [orders, total, summaryAgg, allBrands, scopedSellers] = await Promise.all([
+      Order.find(finalQuery)
+        .populate('user', 'name phone email')
+        .populate('captainId', 'name phone vehicleType')
+        .sort({ createdAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean(),
+      Order.countDocuments(finalQuery),
+      Order.aggregate([
+        { $match: finalQuery },
+        {
+          $group: {
+            _id: null,
+            totalOrders: { $sum: 1 },
+            pendingActiveOrders: {
+              $sum: { $cond: [{ $in: ['$orderStatus', ACTIVE_ORDER_STATUSES] }, 1, 0] },
+            },
+            deliveredOrders: {
+              $sum: { $cond: [{ $eq: ['$orderStatus', 'Delivered'] }, 1, 0] },
+            },
+            cancelledReturnedOrders: {
+              $sum: { $cond: [{ $in: ['$orderStatus', CANCELLED_RETURNED_STATUSES] }, 1, 0] },
+            },
+            totalOrderValue: { $sum: { $ifNull: ['$grandTotal', 0] } },
+          },
+        },
+      ]),
+      Brand.find().select('brandId name shortName code city status').sort({ name: 1 }).lean(),
+      Seller.find(sellerDropdownFilter).select('_id businessName brand brandId warehouseLocation.city').sort({ businessName: 1 }).lean(),
+    ]);
+
+    // Build brand lookup maps (never confuse brand with seller store name)
+    const brandByKey = new Map();
+    const cityBrandCounts = new Map();
+    for (const b of allBrands) {
+      brandByKey.set(String(b._id), b);
+      if (b.brandId) brandByKey.set(b.brandId, b);
+      const cityKey = String(b.city || '').trim().toLowerCase();
+      if (cityKey) cityBrandCounts.set(cityKey, (cityBrandCounts.get(cityKey) || 0) + 1);
+    }
+    const uniqueBrandByCity = new Map();
+    for (const b of allBrands) {
+      const cityKey = String(b.city || '').trim().toLowerCase();
+      if (cityKey && cityBrandCounts.get(cityKey) === 1) uniqueBrandByCity.set(cityKey, b);
+    }
+    const resolveBrandForSeller = (sellerDoc) => {
+      if (!sellerDoc) return null;
+      if (sellerDoc.brandId && brandByKey.has(sellerDoc.brandId)) return brandByKey.get(sellerDoc.brandId);
+      if (sellerDoc.brand && brandByKey.has(String(sellerDoc.brand))) return brandByKey.get(String(sellerDoc.brand));
+      const cityKey = String(sellerDoc.warehouseLocation?.city || '').trim().toLowerCase();
+      if (cityKey && uniqueBrandByCity.has(cityKey)) return uniqueBrandByCity.get(cityKey);
+      return null;
+    };
+
+    // Batch-load SellerNotification & Seller documents for orders on this page (no N+1)
+    const orderIds = orders.map((o) => o._id);
+    const notifications = orderIds.length
+      ? await SellerNotification.find({ order: { $in: orderIds } }).lean()
+      : [];
+
+    const notifsByOrder = new Map();
+    const sellerObjIds = new Set();
+    for (const n of notifications) {
+      const key = String(n.order);
+      if (!notifsByOrder.has(key)) notifsByOrder.set(key, []);
+      notifsByOrder.get(key).push(n);
+      if (n.sellerId && mongoose.Types.ObjectId.isValid(String(n.sellerId))) sellerObjIds.add(String(n.sellerId));
+    }
+    for (const o of orders) {
+      for (const it of o.items || []) {
+        if (it.sellerId && mongoose.Types.ObjectId.isValid(String(it.sellerId))) sellerObjIds.add(String(it.sellerId));
+      }
+    }
+
+    const sellerDocs = sellerObjIds.size
+      ? await Seller.find({ _id: { $in: [...sellerObjIds] } })
+          .select('_id businessName ownerName phone brand brandId warehouseLocation.city')
+          .lean()
+      : [];
+    const sellerById = new Map(sellerDocs.map((s) => [String(s._id), s]));
+
+    // Shape enriched orders
+    const enrichedOrders = orders.map((o) => {
+      const orderNotifs = notifsByOrder.get(String(o._id)) || [];
+      const sellersMap = new Map();
+      const brandsMap = new Map();
+
+      const registerSellerBrand = (sId, fallbackStoreName, notif = null) => {
+        const sDoc = sId ? sellerById.get(String(sId)) : null;
+        const resolvedBrand = resolveBrandForSeller(sDoc);
+        const storeName = sDoc?.businessName || notif?.sellerName || fallbackStoreName || 'Unknown Store';
+        const brandId = resolvedBrand?.brandId || sDoc?.brandId || '';
+        const brandName = resolvedBrand?.name || 'Unassigned Brand';
+        if (resolvedBrand) {
+          brandsMap.set(resolvedBrand.brandId, {
+            brandId: resolvedBrand.brandId,
+            name: resolvedBrand.name,
+            shortName: resolvedBrand.shortName || resolvedBrand.name,
+            code: resolvedBrand.code || '',
+            city: resolvedBrand.city || '',
+          });
+        }
+
+        const key = sId ? String(sId) : `name:${storeName.toLowerCase()}`;
+        if (!sellersMap.has(key)) {
+          const totalAmount = notif ? Number(notif.totalAmount || 0) : 0;
+          const commRate = notif
+            ? Number(notif.commissionRate ?? o.sellerCommissionRate ?? 10)
+            : Number(o.sellerCommissionRate ?? 10);
+          const storedComm = notif ? Number(notif.commissionAmount || 0) : 0;
+          const commAmount = storedComm > 0
+            ? storedComm
+            : Number(((totalAmount * commRate) / 100).toFixed(2));
+          const storedNet = notif ? Number(notif.netSellerAmount || 0) : 0;
+          const netSellerAmount = storedNet > 0
+            ? storedNet
+            : Number(Math.max(0, totalAmount - commAmount).toFixed(2));
+
+          sellersMap.set(key, {
+            sellerId: sId ? String(sId) : '',
+            storeName,
+            ownerName: sDoc?.ownerName || '',
+            phone: sDoc?.phone || '',
+            brandId,
+            brandName,
+            notificationId: notif ? String(notif._id) : null,
+            status: notif?.status || o.sellerStatus || 'Pending',
+            rejectionReason: notif?.rejectionReason || o.rejectionReason || '',
+            totalAmount,
+            commissionRate: commRate,
+            commissionAmount: commAmount,
+            netSellerAmount,
+            settlementStatus: notif?.settlementStatus || 'PENDING',
+            pickupOtp: notif?.pickupOtp || o.pickupOtp || null,
+            pickupOtpVerified: Boolean(notif?.pickupOtpVerified || o.pickupOtpVerified),
+            pickupOtpVerifiedAt: notif?.pickupOtpVerifiedAt || o.pickupOtpVerifiedAt || null,
+            viewedAt: notif?.viewedAt || null,
+            acceptedAt: notif?.acceptedAt || o.acceptedAt || null,
+            rejectedAt: notif?.rejectedAt || o.rejectedAt || null,
+            settledAt: notif?.settledAt || null,
+            proofOfDeliveryUrl: notif?.proofOfDeliveryUrl || '',
+            captainName: notif?.captainName || '',
+            captainPhone: notif?.captainPhone || '',
+          });
+        }
+        return { storeName, brandId, brandName };
+      };
+
+      for (const n of orderNotifs) {
+        registerSellerBrand(n.sellerId, n.sellerName, n);
+      }
+
+      // Helper to resolve the real SellerNotification for a legacy order item that lacks item.sellerId
+      const findNotifForItem = (it) => {
+        if (!orderNotifs.length) return null;
+        if (it.sellerId) {
+          const byId = orderNotifs.find((n) => String(n.sellerId) === String(it.sellerId));
+          if (byId) return byId;
+        }
+        const byProd = orderNotifs.find((n) =>
+          (n.items || []).some((ni) =>
+            (it.product && ni.product && String(ni.product) === String(it.product)) ||
+            ((it.variantSku || it.sku) && (ni.variantSku || ni.sku) === (it.variantSku || it.sku)) ||
+            (ni.name && it.name && ni.name === it.name)
+          )
+        );
+        if (byProd) return byProd;
+        if (orderNotifs.length === 1) return orderNotifs[0];
+        return null;
+      };
+
+      const items = (Array.isArray(o.items) ? o.items : []).map((it) => {
+        const matchedNotif = findNotifForItem(it);
+        const resolvedSellerId = it.sellerId || matchedNotif?.sellerId || '';
+        const resolvedSellerFallback = matchedNotif?.sellerName || it.seller;
+        const sInfo = registerSellerBrand(resolvedSellerId, resolvedSellerFallback, matchedNotif);
+        const qty = Number(it.quantity) || 1;
+        const price = Number(it.price) || 0;
+        const sku = String(it.variantSku || it.sku || '').trim();
+        return {
+          productId: it.product ? String(it.product) : '',
+          name: it.name || 'Product',
+          price,
+          originalPrice: it.originalPrice != null ? Number(it.originalPrice) : null,
+          quantity: qty,
+          lineTotal: Number((price * qty).toFixed(2)),
+          image: it.image || '',
+          sku,
+          variantTitle: it.variantTitle || '',
+          selectedAttributes: it.selectedAttributes || null,
+          selectedVariants: Array.isArray(it.selectedVariants) ? it.selectedVariants : [],
+          sellerId: resolvedSellerId ? String(resolvedSellerId) : '',
+          sellerStoreName: sInfo.storeName,
+          brandId: sInfo.brandId,
+          brandName: sInfo.brandName,
+        };
+      });
+
+      const sellers = [...sellersMap.values()];
+      const brands = [...brandsMap.values()];
+
+      return {
+        _id: String(o._id),
+        orderId: o.orderId || String(o._id),
+        orderSource: o.orderSource || 'ONLINE',
+        createdAt: o.createdAt,
+        updatedAt: o.updatedAt,
+        customer: {
+          id: o.user?._id ? String(o.user._id) : '',
+          name: o.shippingAddress?.fullName || o.user?.name || 'Customer',
+          phone: o.shippingAddress?.phone || o.user?.phone || '',
+          email: o.shippingAddress?.email || o.user?.email || '',
+        },
+        shippingAddress: o.shippingAddress || {},
+        deliverySlot: o.deliverySlot || {},
+        deliveryInstructions: o.deliveryInstructions || '',
+        brands,
+        primaryBrandName: brands[0]?.name || 'Unassigned Brand',
+        primaryBrandId: brands[0]?.brandId || '',
+        sellers,
+        primarySellerName: sellers[0]?.storeName || 'Unknown Store',
+        items,
+        totalQuantity: items.reduce((sum, it) => sum + (it.quantity || 1), 0),
+        pricing: {
+          itemsTotal: Number(o.itemsTotal || 0),
+          shippingFee: Number(o.shippingFee || 0),
+          codCharge: Number(o.codCharge || 0),
+          discount: Number(o.discount || 0),
+          gst: Number(o.gst || 0),
+          grandTotal: Number(o.grandTotal || 0),
+        },
+        paymentMethod: String(o.paymentMethod || 'COD').toUpperCase(),
+        paymentStatus: o.paymentStatus || 'Pending',
+        razorpay: o.razorpay || null,
+        orderStatus: o.orderStatus || 'Placed',
+        sellerStatus: o.sellerStatus || 'Pending',
+        rejectionReason: o.rejectionReason || '',
+        returnStatus: o.returnStatus || null,
+        returnReason: o.returnReason || '',
+        refundStatus: o.refundStatus || null,
+        commission: {
+          rate: Number(o.sellerCommissionRate || 0),
+          amount: sellers.length
+            ? Number(sellers.reduce((s, x) => s + (x.commissionAmount || 0), 0).toFixed(2))
+            : Number(o.sellerCommissionAmount || 0),
+          sellerPayable: sellers.length
+            ? Number(sellers.reduce((s, x) => s + (x.netSellerAmount || 0), 0).toFixed(2))
+            : Number(o.sellerEarning || 0),
+        },
+        captain: o.captainId
+          ? {
+              id: String(o.captainId._id),
+              name: o.captainId.name || '',
+              phone: o.captainId.phone || '',
+              vehicleType: o.captainId.vehicleType || '',
+              status: o.captainStatus || null,
+            }
+          : (sellers[0]?.captainName
+              ? {
+                  id: '',
+                  name: sellers[0].captainName,
+                  phone: sellers[0].captainPhone || '',
+                  vehicleType: '',
+                  status: o.captainStatus || null,
+                }
+              : null),
+        pickupOtp: o.pickupOtp || sellers[0]?.pickupOtp || null,
+        pickupOtpVerified: Boolean(o.pickupOtpVerified || sellers.some((s) => s.pickupOtpVerified)),
+        deliveryOtpVerified: Boolean(o.deliveryOtpVerified),
+        proofOfDeliveryUrl: o.proofOfDeliveryUrl || sellers.find((s) => s.proofOfDeliveryUrl)?.proofOfDeliveryUrl || '',
+        timeline: {
+          placedAt: o.createdAt,
+          acceptedAt: o.acceptedAt || sellers.find((s) => s.acceptedAt)?.acceptedAt || null,
+          rejectedAt: o.rejectedAt || sellers.find((s) => s.rejectedAt)?.rejectedAt || null,
+          captainAssignedAt: o.captainAssignedAt || null,
+          captainPickedUpAt: o.captainPickedUpAt || null,
+          captainDeliveredAt: o.captainDeliveredAt || null,
+          returnedAt: o.returnedAt || null,
+          refundedAt: o.refundedAt || null,
+        },
+      };
+    });
+
+    const agg = summaryAgg[0] || {};
+    const availableBrands = baseScope.isAll
+      ? allBrands.map((b) => ({
+          brandId: b.brandId,
+          name: b.name,
+          shortName: b.shortName || b.name,
+          code: b.code || '',
+          city: b.city || '',
+          status: b.status || 'Active',
+        }))
+      : (baseScope.brand
+          ? [{
+              brandId: baseScope.brand.brandId,
+              name: baseScope.brand.name,
+              shortName: baseScope.brand.shortName || baseScope.brand.name,
+              code: baseScope.brand.code || '',
+              city: baseScope.brand.city || '',
+              status: baseScope.brand.status || 'Active',
+            }]
+          : []);
+
+    const availableSellers = scopedSellers.map((s) => {
+      const b = resolveBrandForSeller(s);
+      return {
+        _id: String(s._id),
+        businessName: s.businessName || 'Seller Store',
+        brandId: b?.brandId || s.brandId || '',
+        brandName: b?.name || 'Unassigned Brand',
+        city: s.warehouseLocation?.city || '',
+      };
+    });
+
+    return res.status(200).json({
+      success: true,
+      scope: {
+        isAll: baseScope.isAll,
+        effectiveIsAll: effectiveScope.isAll,
+        brandId: effectiveScope.brandId,
+        brandName: effectiveScope.isAll ? 'All Brands' : (effectiveScope.brand?.name || effectiveScope.brandId),
+      },
+      summary: {
+        totalOrders: agg.totalOrders || 0,
+        pendingActiveOrders: agg.pendingActiveOrders || 0,
+        deliveredOrders: agg.deliveredOrders || 0,
+        cancelledReturnedOrders: agg.cancelledReturnedOrders || 0,
+        totalOrderValue: Number((agg.totalOrderValue || 0).toFixed(2)),
+      },
+      filters: {
+        brands: availableBrands,
+        sellers: availableSellers,
+      },
+      count: enrichedOrders.length,
+      total,
+      page,
+      pages: Math.ceil(total / limit) || 1,
+      orders: enrichedOrders,
+    });
   } catch (error) {
     next(error);
   }

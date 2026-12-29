@@ -1323,6 +1323,10 @@ export const adminService = {
     const response = await API.get('/admin/orders');
     return response.data;
   },
+  getOrdersOverview: async (params = {}) => {
+    const response = await API.get('/admin/orders/overview', { params });
+    return response.data;
+  },
   getUsers: async (forceRefresh = false) => {
     const now = Date.now();
     if (!forceRefresh && adminClientCache.users.data && (now - adminClientCache.users.timestamp < 30000)) {

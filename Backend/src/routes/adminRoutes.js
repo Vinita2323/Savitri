@@ -16,6 +16,7 @@ import {
   getAvailableCaptains,
   assignCaptainToOrder,
   getAdminOrders,
+  getAdminOrdersOverview,
   updateAdminOrderStatus,
   getUserOrdersForAdmin,
   updateReturnOrderStatus,
@@ -85,6 +86,7 @@ router.get('/captains/available', getAvailableCaptains);
 
 // Order Management (Admin)
 router.get('/orders', getAdminOrders);
+router.get('/orders/overview', getAdminOrdersOverview);
 router.put('/orders/:orderId/status', updateAdminOrderStatus);
 router.put('/orders/:orderId/assign-captain', assignCaptainToOrder);
 router.put('/orders/:orderId/return-status', updateReturnOrderStatus);

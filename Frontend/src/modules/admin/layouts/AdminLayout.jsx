@@ -108,6 +108,8 @@ const EmployeePayrollPage = lazy(() => import('../employees/pages/EmployeePayrol
 const AdminPurchasePage = lazy(() => import('../purchases/AdminPurchasePage'));
 const VendorsPage = lazy(() => import('../vendors/VendorsPage'));
 const AdminDocumentsPage = lazy(() => import('../pages/AdminDocumentsPage'));
+const AllOrdersView = lazy(() => import('../../../components/AllOrdersView'));
+import { getAdminBrand } from '../../../utils/adminBrand';
 const PosBillingPage = lazy(() => import('../pos-billing/pages/PosBillingPage'));
 const PosHistoryPage = lazy(() => import('../pos-billing/pages/PosHistoryPage').then((m) => ({ default: m.PosHistoryPage })));
 import { PosNavProvider } from '../pos-billing/context/PosNav';
@@ -213,6 +215,13 @@ const AdminLayoutContent = () => {
         return <SkuAuditManagement />;
       case 'taxes':
         return <TaxManagement />;
+      case 'orders_overview':
+      case 'orders-overview':
+        return (
+          <div className="pb-8">
+            <AllOrdersView brandKey={getAdminBrand() || 'ADMIN'} showBrandFilter={false} />
+          </div>
+        );
       case 'orders':
       case 'orders_all':
       case 'orders_pending':

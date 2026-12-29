@@ -16,6 +16,7 @@ const SuperAdminRefunds = lazy(() => import('../pages/SuperAdminRefunds').then(m
 const SuperAdminCommissions = lazy(() => import('../pages/SuperAdminCommissions').then(m => ({ default: m.SuperAdminCommissions })));
 const SuperAdminReports = lazy(() => import('../pages/SuperAdminReports').then(m => ({ default: m.SuperAdminReports })));
 const SuperAdminInventory = lazy(() => import('../pages/SuperAdminInventory'));
+const SuperAdminOrders = lazy(() => import('../pages/SuperAdminOrders').then((m) => ({ default: m.SuperAdminOrders })));
 const SuperAdminStores = lazy(() => import('../pages/SuperAdminStores'));
 const SuperAdminDeliveryPartners = lazy(() => import('../pages/SuperAdminDeliveryPartners'));
 const SuperAdminBrands = lazy(() => import('../pages/SuperAdminBrands'));
@@ -212,6 +213,7 @@ const SuperAdminRoutesContent = () => {
           <Route path="/brands/create" element={<CreateBrandPage />} />
           <Route path="/brands/edit/:id" element={<CreateBrandPage />} />
           <Route path="/inventory" element={<SuperAdminInventory />} />
+          <Route path="/orders" element={<SuperAdminOrders />} />
           <Route path="/bulk-uploads" element={<BulkUploadsPage />} />
           <Route path="/catalog-control" element={<CatalogControlPage />} />
           <Route path="/delivery-partners" element={<SuperAdminDeliveryPartners />} />

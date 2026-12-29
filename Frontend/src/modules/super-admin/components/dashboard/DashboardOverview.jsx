@@ -252,7 +252,7 @@ export const DashboardOverview = ({ overview, metrics = {}, ledger = [], brandNa
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5">
         <Tile icon={IndianRupee} label="Revenue (30 days)" value={inrCompact(rev30)} change={revChange} changeLabel="vs previous 15 days" bg="bg-gradient-to-br from-sky-50 to-blue-100/70" iconBg="bg-blue-200/70 text-blue-700" onClick={() => navigate('/super-admin/payments')} />
         <Tile icon={ShoppingBag} label="Orders (30 days)" value={num(ord30)} change={ordChange} changeLabel="vs previous 15 days" bg="bg-gradient-to-br from-emerald-50 to-teal-100/70" iconBg="bg-emerald-200/70 text-emerald-700" onClick={() => navigate('/super-admin/payments')} />
-        <Tile icon={ShoppingCart} label="Purchases this month" value={inrCompact(mSum(lastM) / 100)} change={buyChange} changeLabel="vs last month" goodWhenUp={false} bg="bg-gradient-to-br from-orange-50 to-amber-100/70" iconBg="bg-orange-200/70 text-orange-700" onClick={() => navigate('/super-admin/seller-purchases')} />
+        <Tile icon={ShoppingCart} label="Purchases this month" value={inrCompact(mSum(lastM) / 100)} change={buyChange} changeLabel="vs last month" goodWhenUp={false} bg="bg-gradient-to-br from-orange-50 to-amber-100/70" iconBg="bg-orange-200/70 text-orange-700" onClick={() => navigate('/super-admin/purchase-reports')} />
         <Tile icon={Wallet} label="Platform commission" value={inrCompact(metrics.totalPlatformCommission || 0)} note={`${inr(metrics.totalOutstandingLiabilities || 0)} held in wallets`} bg="bg-gradient-to-br from-rose-50 to-pink-100/70" iconBg="bg-rose-200/70 text-rose-700" onClick={() => navigate('/super-admin/transactions')} />
       </div>
 

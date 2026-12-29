@@ -441,12 +441,21 @@ export const getLedgerTransactions = async (req, res, next) => {
 
     if (search && search.trim()) {
       const cleanSearch = search.trim().slice(0, 100).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      query.$or = [
+      const orClauses = [
         { transactionId: { $regex: cleanSearch, $options: 'i' } },
         { referenceId: { $regex: cleanSearch, $options: 'i' } },
         { entityName: { $regex: cleanSearch, $options: 'i' } },
         { description: { $regex: cleanSearch, $options: 'i' } },
       ];
+      // Also match ledger entries whose linked order contains a matching product name
+      const matchedOrders = await Order.find({ 'items.name': { $regex: cleanSearch, $options: 'i' } })
+        .select('orderId')
+        .limit(100)
+        .lean();
+      if (matchedOrders.length > 0) {
+        orClauses.push({ referenceId: { $in: matchedOrders.map((o) => o.orderId) } });
+      }
+      query.$or = orClauses;
     }
 
     // Apply Scope Filter
@@ -492,6 +501,68 @@ export const getLedgerTransactions = async (req, res, next) => {
       pending: sumWhere((k) => k.status === 'PENDING'),
     };
 
+    // Attach purchased product details (and payment method fallback) from linked orders
+    const orderObjIds = [];
+    const orderRefIds = [];
+    for (const t of transactions) {
+      if (t.referenceModel && t.referenceModel !== 'Order') continue;
+      if (t.referenceObjId && mongoose.Types.ObjectId.isValid(String(t.referenceObjId))) {
+        orderObjIds.push(new mongoose.Types.ObjectId(String(t.referenceObjId)));
+      }
+      if (t.referenceId && typeof t.referenceId === 'string') {
+        orderRefIds.push(t.referenceId);
+      }
+    }
+
+    let orderByObjId = new Map();
+    let orderByRefId = new Map();
+    if (orderObjIds.length > 0 || orderRefIds.length > 0) {
+      const orOrder = [];
+      if (orderObjIds.length > 0) orOrder.push({ _id: { $in: orderObjIds } });
+      if (orderRefIds.length > 0) orOrder.push({ orderId: { $in: orderRefIds } });
+      const orders = await Order.find({ $or: orOrder })
+        .select('orderId items paymentMethod')
+        .lean();
+      orderByObjId = new Map(orders.map((o) => [String(o._id), o]));
+      orderByRefId = new Map(orders.map((o) => [o.orderId, o]));
+    }
+
+    const enrichedTransactions = transactions.map((t) => {
+      const order =
+        (t.referenceModel && t.referenceModel !== 'Order')
+          ? null
+          : orderByObjId.get(String(t.referenceObjId || '')) || orderByRefId.get(t.referenceId || '') || null;
+      if (!order) return { ...t, products: [], orderPaymentMethod: '' };
+
+      let items = Array.isArray(order.items) ? order.items : [];
+      if (
+        ['SELLER_EARNING', 'PLATFORM_COMMISSION'].includes(t.category) &&
+        t.entityType === 'SELLER' &&
+        t.entityId
+      ) {
+        const sellerItems = items.filter((it) => String(it.sellerId || '') === String(t.entityId));
+        if (sellerItems.length > 0) items = sellerItems;
+      }
+
+      const products = items.map((it) => {
+        const qty = Number(it.quantity) || 1;
+        const price = Number(it.price) || 0;
+        return {
+          name: it.name || 'Product',
+          quantity: qty,
+          price,
+          variantTitle: it.variantTitle || '',
+          total: Number((price * qty).toFixed(2)),
+        };
+      });
+
+      return {
+        ...t,
+        products,
+        orderPaymentMethod: order.paymentMethod ? String(order.paymentMethod).toUpperCase() : '',
+      };
+    });
+
     res.status(200).json({
       success: true,
       scope: {
@@ -500,12 +571,12 @@ export const getLedgerTransactions = async (req, res, next) => {
         brandName: scope.brand?.name || 'All Regions',
         city: scope.city,
       },
-      count: transactions.length,
+      count: enrichedTransactions.length,
       total,
       page,
       pages: Math.ceil(total / limit) || 1,
       summary,
-      transactions,
+      transactions: enrichedTransactions,
     });
   } catch (error) {
     next(error);

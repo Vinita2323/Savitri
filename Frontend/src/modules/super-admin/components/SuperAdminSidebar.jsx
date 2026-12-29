@@ -187,6 +187,11 @@ export const SuperAdminSidebar = () => {
           icon: Store,
         },
         {
+          to: '/super-admin/orders',
+          label: 'All Orders',
+          icon: ShoppingBag,
+        },
+        {
           to: '/super-admin/inventory',
           label: 'Inventory Control',
           icon: Boxes,

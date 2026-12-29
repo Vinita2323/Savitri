@@ -47,8 +47,12 @@ export const AdminDashboard = ({ onNavigate }) => {
     activeCaptains: 0,
     revenueToday: 0,
     totalVolume: 0,
+    purchasesThisMonth: 0,
+    purchasesLastMonth: 0,
+    purchasesBreakdown: { admin: 0, seller: 0, dung: 0 },
   });
 
+  const [purchasesByBrand, setPurchasesByBrand] = useState([]);
   const [revenueChartData, setRevenueChartData] = useState([]);
   const [recentOrders, setRecentOrders] = useState([]);
   const [topSellers, setTopSellers] = useState([]);
@@ -68,6 +72,7 @@ export const AdminDashboard = ({ onNavigate }) => {
       const res = await adminService.getDashboardStats();
       if (res && res.success) {
         if (res.stats) setStats(res.stats);
+        if (Array.isArray(res.purchasesByBrand)) setPurchasesByBrand(res.purchasesByBrand);
         if (Array.isArray(res.revenueChartData)) setRevenueChartData(res.revenueChartData);
         if (Array.isArray(res.recentOrders)) setRecentOrders(res.recentOrders);
         if (Array.isArray(res.topSellers)) setTopSellers(res.topSellers);
@@ -324,7 +329,7 @@ export const AdminDashboard = ({ onNavigate }) => {
       </div>
 
       {/* Secondary Operations Grid (Compact) */}
-      <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+      <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
         <StatWidget 
           title="TOTAL SELLERS" 
           value={String(stats.totalSellers ?? 0)} 
@@ -358,6 +363,81 @@ export const AdminDashboard = ({ onNavigate }) => {
           icon={DollarSign}
           onClick={() => onNavigate('wallet')}
         />
+        <StatWidget 
+          title="PURCHASES THIS MONTH" 
+          value={`₹${Number(stats.purchasesThisMonth ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`} 
+          change={
+            stats.purchasesLastMonth > 0
+              ? `vs ₹${Number(stats.purchasesLastMonth).toLocaleString('en-IN', { maximumFractionDigits: 0 })} last mo`
+              : 'Current month'
+          }
+          isPositive={true} 
+          icon={ShoppingCart}
+          onClick={() => onNavigate('purchase_dashboard')}
+        />
+      </div>
+
+      {/* Purchases This Month — Brand-wise Breakdown */}
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-b border-slate-100 bg-slate-50/70">
+          <div>
+            <h3 className="text-sm font-bold text-slate-800 m-0 flex items-center gap-2">
+              <ShoppingCart size={16} className="text-[#F7941D]" />
+              Purchases This Month (Brand-wise)
+            </h3>
+            <p className="text-[11px] text-slate-500 m-0 mt-0.5">
+              Admin, Seller, and Dung purchases recorded this month for your authorized brand scope
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold">
+            <span className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200">
+              Admin: ₹{Number(stats.purchasesBreakdown?.admin ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+            </span>
+            <span className="px-2.5 py-1 rounded-lg bg-sky-50 text-sky-700 border border-sky-200">
+              Seller: ₹{Number(stats.purchasesBreakdown?.seller ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+            </span>
+            <span className="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200">
+              Dung: ₹{Number(stats.purchasesBreakdown?.dung ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+            </span>
+            <button
+              type="button"
+              onClick={() => onNavigate('purchase_dashboard')}
+              className="px-2.5 py-1 rounded-lg bg-[#1A2E0A] text-white border-none cursor-pointer hover:bg-[#2A4515]"
+            >
+              Open Purchases
+            </button>
+          </div>
+        </div>
+        {purchasesByBrand.length > 0 ? (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr className="bg-slate-50/60 text-slate-500 uppercase tracking-wider text-[11px] border-b border-slate-100">
+                  <th className="px-5 py-2.5 font-semibold">Brand</th>
+                  <th className="px-4 py-2.5 font-semibold text-right">Admin Purchases</th>
+                  <th className="px-4 py-2.5 font-semibold text-right">Seller Purchases</th>
+                  <th className="px-4 py-2.5 font-semibold text-right">Dung Purchases</th>
+                  <th className="px-5 py-2.5 font-semibold text-right">Total</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {purchasesByBrand.map((b, i) => (
+                  <tr key={b.brandId || `unassigned-${i}`} className={i % 2 === 1 ? 'bg-slate-50/50' : 'bg-white'}>
+                    <td className="px-5 py-2.5 font-semibold text-[#1A2E0A]">{b.brandName}</td>
+                    <td className="px-4 py-2.5 text-right font-mono text-slate-700">₹{Number(b.admin).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+                    <td className="px-4 py-2.5 text-right font-mono text-slate-700">₹{Number(b.seller).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+                    <td className="px-4 py-2.5 text-right font-mono text-slate-700">₹{Number(b.dung).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+                    <td className="px-5 py-2.5 text-right font-mono font-bold text-[#F7941D]">₹{Number(b.total).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="m-0 px-5 py-5 text-center text-xs text-slate-400">
+            No recorded purchases for this month in the current brand scope.
+          </p>
+        )}
       </div>
 
       {/* Charts Section */}

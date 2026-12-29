@@ -102,6 +102,7 @@ const EMPTY_FILTERS = {
 const toLedgerRow = (t = {}, brandName = '') => {
   const meta = t.metadata || {};
   const status = STATUS_LABELS[t.status] || t.status || '—';
+  const products = Array.isArray(t.products) ? t.products : [];
   return {
     id: String(t._id || t.transactionId),
     transactionId: t.transactionId || '—',
@@ -110,10 +111,14 @@ const toLedgerRow = (t = {}, brandName = '') => {
     category: CATEGORY_LABELS[t.category] || t.category || '—',
     partyName: t.entityName || t.entityType || 'Platform',
     partyId: t.entityId || '—',
+    products,
+    productSummary: products.length
+      ? products.map((p) => `${p.name}${p.quantity > 1 ? ` (x${p.quantity})` : ''}`).join(', ')
+      : '',
     amount: Number(t.amount) || 0,
     type: t.type === 'DEBIT' ? 'Debit' : 'Credit',
     referenceId: t.referenceId || '—',
-    paymentMethod: meta.paymentMethod || meta.method || '—',
+    paymentMethod: meta.paymentMethod || meta.method || t.orderPaymentMethod || '—',
     gatewayRef: meta.gatewayRef || meta.gatewayRefundId || meta.razorpayPaymentId || '—',
     status,
     remarks: t.description || meta.remarks || '—',
@@ -256,6 +261,7 @@ export const SuperAdminTransactions = ({ fixedCategory, pageTitle } = {}) => {
       'Brand',
       'Category',
       'Party / Entity',
+      'Products',
       'Amount',
       'Type',
       'Reference ID',
@@ -271,6 +277,7 @@ export const SuperAdminTransactions = ({ fixedCategory, pageTitle } = {}) => {
         t.brand,
         t.category,
         t.partyName,
+        t.productSummary || '—',
         Number(t.amount).toFixed(2),
         t.type,
         t.referenceId,
@@ -377,7 +384,7 @@ export const SuperAdminTransactions = ({ fixedCategory, pageTitle } = {}) => {
                 type="search"
                 value={filters.search}
                 onChange={(e) => setFilter('search', e.target.value)}
-                placeholder="Txn ID, order, party..."
+                placeholder="Txn ID, order, party, product..."
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-sm text-slate-800 outline-none placeholder:text-slate-400 focus:border-[#F7941D]"
               />
             </div>
@@ -457,23 +464,24 @@ export const SuperAdminTransactions = ({ fixedCategory, pageTitle } = {}) => {
 
         <div className="overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-xs">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[1100px] border-collapse text-left text-sm">
+            <table className="w-full min-w-[1180px] border-collapse text-left text-xs">
               <thead>
-                <tr className="border-b border-slate-200/80 bg-slate-50/80 text-sm font-medium uppercase tracking-wider text-slate-500">
+                <tr className="border-b border-slate-200/80 bg-slate-50/80 text-[11px] font-medium uppercase tracking-wider text-slate-500">
                   {[
                     'Transaction ID',
                     'Date & Time',
                     'Brand',
                     'Category',
                     'Party / Entity',
+                    'Products',
                     'Amount',
                     'Type',
                     'Reference ID',
-                    'Payment Method',
+                    'Method',
                     'Status',
                     'Action',
                   ].map((heading) => (
-                    <th key={heading} className="px-4 py-3.5 font-normal">
+                    <th key={heading} className="whitespace-nowrap px-3 py-3 font-medium">
                       {heading}
                     </th>
                   ))}
@@ -482,7 +490,7 @@ export const SuperAdminTransactions = ({ fixedCategory, pageTitle } = {}) => {
               <tbody className="divide-y divide-slate-100">
                 {loading ? (
                   <tr>
-                    <td colSpan={11} className="px-4 py-14 text-center">
+                    <td colSpan={12} className="px-4 py-14 text-center">
                       <p className="m-0 inline-flex items-center gap-2 text-sm font-medium text-slate-600">
                         <Loader2 size={16} className="animate-spin" /> Loading transactions...
                       </p>
@@ -490,7 +498,7 @@ export const SuperAdminTransactions = ({ fixedCategory, pageTitle } = {}) => {
                   </tr>
                 ) : error ? (
                   <tr>
-                    <td colSpan={11} className="px-4 py-14 text-center">
+                    <td colSpan={12} className="px-4 py-14 text-center">
                       <p className="m-0 inline-flex items-center gap-2 text-sm font-medium text-rose-700">
                         <AlertCircle size={16} /> {error}
                       </p>
@@ -507,7 +515,7 @@ export const SuperAdminTransactions = ({ fixedCategory, pageTitle } = {}) => {
                   </tr>
                 ) : rows.length === 0 ? (
                   <tr>
-                    <td colSpan={11} className="px-4 py-14 text-center">
+                    <td colSpan={12} className="px-4 py-14 text-center">
                       <p className="m-0 text-sm font-medium text-slate-700">No transactions found</p>
                       <p className="m-0 mt-1 text-sm font-medium text-slate-400">
                         There are no ledger entries for {brandName} with the current filters.
@@ -517,24 +525,41 @@ export const SuperAdminTransactions = ({ fixedCategory, pageTitle } = {}) => {
                 ) : (
                   rows.map((txn) => (
                     <tr key={txn.id} className="transition-colors hover:bg-slate-50/70">
-                      <td className="px-4 py-3.5 font-mono font-normal text-[#F7941D]">{txn.transactionId}</td>
-                      <td className="whitespace-nowrap px-4 py-3.5 font-mono text-sm text-slate-500">
+                      <td className="whitespace-nowrap px-3 py-3 font-mono text-xs font-medium text-[#F7941D]">{txn.transactionId}</td>
+                      <td className="whitespace-nowrap px-3 py-3 font-mono text-xs text-slate-500">
                         {formatWhen(txn.createdAt)}
                       </td>
-                      <td className="px-4 py-3.5 font-normal text-[#1A2E0A]">{txn.brand}</td>
-                      <td className="px-4 py-3.5">
-                        <span className="rounded-md border border-slate-200 bg-slate-100 px-2 py-0.5 text-sm font-normal text-slate-700">
+                      <td className="max-w-[140px] px-3 py-3 text-xs font-normal text-[#1A2E0A]">{txn.brand}</td>
+                      <td className="whitespace-nowrap px-3 py-3">
+                        <span className="inline-block whitespace-nowrap rounded-md border border-slate-200 bg-slate-100 px-2 py-0.5 text-xs font-normal text-slate-700">
                           {txn.category}
                         </span>
                       </td>
-                      <td className="px-4 py-3.5">
-                        <div className="font-normal text-slate-900">{txn.partyName}</div>
-                        <div className="font-mono text-sm text-slate-400">{txn.partyId}</div>
+                      <td className="max-w-[180px] px-3 py-3">
+                        <div className="truncate text-xs font-medium text-slate-900" title={txn.partyName}>{txn.partyName}</div>
+                        <div className="truncate font-mono text-[11px] text-slate-400" title={txn.partyId}>{txn.partyId}</div>
                       </td>
-                      <td className="px-4 py-3.5 font-mono text-base font-medium text-slate-900">{formatINR(txn.amount)}</td>
-                      <td className="px-4 py-3.5">
+                      <td className="max-w-[210px] px-3 py-3">
+                        {txn.products?.length > 0 ? (
+                          <div title={txn.productSummary}>
+                            <div className="truncate text-xs font-medium text-slate-800">
+                              {txn.products[0].name}
+                              {txn.products[0].quantity > 1 ? ` × ${txn.products[0].quantity}` : ''}
+                            </div>
+                            {txn.products.length > 1 && (
+                              <span className="mt-0.5 inline-block rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 border border-emerald-200">
+                                +{txn.products.length - 1} more item{txn.products.length - 1 > 1 ? 's' : ''}
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-slate-400">—</span>
+                        )}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-3 font-mono text-sm font-medium text-slate-900">{formatINR(txn.amount)}</td>
+                      <td className="whitespace-nowrap px-3 py-3">
                         <span
-                          className={`font-mono text-sm font-medium ${
+                          className={`whitespace-nowrap font-mono text-xs font-medium ${
                             txn.type === 'Credit' ? 'text-emerald-700' : 'text-rose-700'
                           }`}
                         >
@@ -542,18 +567,18 @@ export const SuperAdminTransactions = ({ fixedCategory, pageTitle } = {}) => {
                           {formatINR(txn.amount)}
                         </span>
                       </td>
-                      <td className="px-4 py-3.5 font-mono text-sm text-slate-600">{txn.referenceId}</td>
-                      <td className="px-4 py-3.5 font-semibold text-slate-700">{txn.paymentMethod}</td>
-                      <td className="px-4 py-3.5">
-                        <span className={`rounded-full border px-2.5 py-0.5 text-sm font-normal ${statusClass(txn.status)}`}>
+                      <td className="whitespace-nowrap px-3 py-3 font-mono text-xs text-slate-600">{txn.referenceId}</td>
+                      <td className="whitespace-nowrap px-3 py-3 text-xs font-semibold text-slate-700">{txn.paymentMethod}</td>
+                      <td className="whitespace-nowrap px-3 py-3">
+                        <span className={`inline-block whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-normal ${statusClass(txn.status)}`}>
                           {txn.status}
                         </span>
                       </td>
-                      <td className="px-4 py-3.5">
+                      <td className="whitespace-nowrap px-3 py-3">
                         <button
                           type="button"
                           onClick={() => setSelectedTxn(txn)}
-                          className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-200 bg-slate-100 px-2 py-1.5 text-sm font-normal text-slate-700 hover:bg-[#1A2E0A] hover:text-white"
+                          className="inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg border border-slate-200 bg-slate-100 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-[#1A2E0A] hover:text-white"
                         >
                           <Eye size={13} />
                           View Details
@@ -638,6 +663,29 @@ export const SuperAdminTransactions = ({ fixedCategory, pageTitle } = {}) => {
                   <span className="text-right font-normal text-slate-900">{value}</span>
                 </div>
               ))}
+              {selectedTxn.products?.length > 0 && (
+                <div>
+                  <p className="mb-1.5 font-semibold text-slate-500">
+                    Purchased products ({selectedTxn.products.length})
+                  </p>
+                  <div className="divide-y divide-slate-200/70 rounded-xl border border-slate-200 bg-slate-50">
+                    {selectedTxn.products.map((item, idx) => (
+                      <div key={`${item.name}-${idx}`} className="flex items-start justify-between gap-3 px-3 py-2">
+                        <div className="min-w-0 flex-1">
+                          <p className="m-0 text-xs font-medium text-slate-900">{item.name}</p>
+                          <p className="m-0 mt-0.5 text-[11px] text-slate-500">
+                            {item.variantTitle ? `${item.variantTitle} · ` : ''}
+                            {item.quantity} × {formatINR(item.price)}
+                          </p>
+                        </div>
+                        <span className="shrink-0 font-mono text-xs font-medium text-slate-900">
+                          {formatINR(item.total)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
               <div>
                 <p className="mb-1 font-semibold text-slate-500">Remarks</p>
                 <p className="m-0 rounded-xl border border-slate-200 bg-slate-50 p-3 font-medium text-slate-700">
