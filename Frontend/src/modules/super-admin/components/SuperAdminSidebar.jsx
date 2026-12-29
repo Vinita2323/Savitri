@@ -13,6 +13,7 @@ import {
   Percent,
   BarChart3,
   LogOut,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Lock,
@@ -49,6 +50,16 @@ import { useDocumentSections } from '../../../hooks/useDocumentSections';
 import ManageDocumentSectionsModal from '../../../components/ManageDocumentSectionsModal';
 import { SuperAdminBrandSwitcher } from './SuperAdminBrandSwitcher';
 
+const OPEN_GROUPS_KEY = 'savitri_sa_sidebar_open_groups';
+
+const isNavItemActive = (item, pathname) =>
+  pathname === item.to ||
+  (item.to === '/super-admin/employees'
+    ? pathname === '/super-admin/employees' || pathname === '/super-admin/employees/' || pathname === '/super-admin/employees/dashboard'
+    : item.to.startsWith('/super-admin/documents/')
+      ? pathname === item.to
+      : item.to !== '/super-admin/dashboard' && pathname.startsWith(item.to));
+
 export const SuperAdminSidebar = () => {
   const { sidebarOpen, setSidebarOpen, logout, superAdmin } = useSuperAdmin();
   const { activePages: docPages, refresh: refreshDocSections } = useDocumentSections();
@@ -56,6 +67,21 @@ export const SuperAdminSidebar = () => {
   const navigate = useNavigate();
   const [query, setQuery] = useState('');
   const [showManageDocs, setShowManageDocs] = useState(false);
+  const [openGroups, setOpenGroups] = useState(() => {
+    try {
+      const saved = localStorage.getItem(OPEN_GROUPS_KEY);
+      if (saved) return JSON.parse(saved);
+    } catch { /* ignore */ }
+    return {};
+  });
+
+  const toggleGroup = (group) => {
+    setOpenGroups((prev) => {
+      const next = { ...prev, [group]: !prev[group] };
+      try { localStorage.setItem(OPEN_GROUPS_KEY, JSON.stringify(next)); } catch { /* ignore */ }
+      return next;
+    });
+  };
 
   // Keep the open page's section in view (after a reload, a link from a page, or clearing the search). A menu item that
   // is already visible is left where it is, so clicking in the menu never makes it jump.
@@ -360,6 +386,18 @@ export const SuperAdminSidebar = () => {
     },
   ];
 
+  // Automatically expand the section containing the currently active route.
+  const activeGroup = navigationItems.find((sec) => sec.items.some((item) => isNavItemActive(item, location.pathname)))?.group;
+  React.useEffect(() => {
+    if (!activeGroup) return;
+    setOpenGroups((prev) => {
+      if (prev[activeGroup]) return prev;
+      const next = { ...prev, [activeGroup]: true };
+      try { localStorage.setItem(OPEN_GROUPS_KEY, JSON.stringify(next)); } catch { /* ignore */ }
+      return next;
+    });
+  }, [activeGroup]);
+
   // Menu search: every typed word must be in the item's name or its section's name. The collapsed (icon) sidebar shows everything.
   const words = sidebarOpen ? query.trim().toLowerCase().split(/\s+/).filter(Boolean) : [];
   const shownSections = !words.length
@@ -421,38 +459,52 @@ export const SuperAdminSidebar = () => {
       )}
 
       {/* Navigation Scrollable Body */}
-      <div ref={menuRef} className="flex-1 overflow-y-auto py-4 px-3 space-y-5 sidebar-scroll">
+      <div ref={menuRef} className="flex-1 overflow-y-auto py-4 px-3 space-y-2.5 sidebar-scroll">
         {words.length > 0 && shownSections.length === 0 && <p className="m-0 px-3 text-sm text-teal-100/60">No menu item matches.</p>}
-        {shownSections.map((sec, idx) => (
-          <div key={idx} data-section className={`space-y-1 ${idx > 0 ? 'border-t border-white/10 pt-4' : ''}`}>
+        {shownSections.map((sec, idx) => {
+          const isExpanded = !sidebarOpen || words.length > 0 || Boolean(openGroups[sec.group]);
+          const hasActive = sec.items.some((item) => isNavItemActive(item, location.pathname));
+          return (
+          <div key={sec.group} data-section className={`space-y-1.5 ${idx > 0 ? 'border-t border-white/10 pt-2.5' : ''}`}>
             {sidebarOpen && (
-              <div className="mb-2 flex items-center justify-between gap-2 rounded-r-lg border-l-4 border-[#F7941D] bg-[#F7941D]/10 px-3 py-1.5">
-                <h4 className="m-0 text-sm font-bold uppercase leading-snug tracking-wide text-[#F7941D]">
+              <div
+                role="button"
+                tabIndex={0}
+                onClick={() => toggleGroup(sec.group)}
+                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleGroup(sec.group); } }}
+                aria-expanded={isExpanded}
+                className={`flex items-center justify-between gap-2 rounded-r-lg border-l-4 border-[#F7941D] px-3 py-2 cursor-pointer transition-colors ${
+                  hasActive || isExpanded ? 'bg-[#F7941D]/15 hover:bg-[#F7941D]/20' : 'bg-[#F7941D]/10 hover:bg-[#F7941D]/15'
+                }`}
+              >
+                <h4 className="m-0 min-w-0 flex-1 truncate text-xs font-bold uppercase leading-snug tracking-wide text-[#F7941D]">
                   {sec.group}
                 </h4>
-                {sec.manageAction && (
-                  <button
-                    type="button"
-                    onClick={sec.manageAction}
-                    title="Manage sections"
-                    aria-label="Manage document sections"
-                    className="inline-flex items-center gap-1 rounded-md border border-[#F7941D]/40 bg-[#F7941D]/15 px-1.5 py-0.5 text-[11px] font-semibold text-[#F7941D] cursor-pointer hover:bg-[#F7941D] hover:text-[#1A2E0A] transition-colors"
-                  >
-                    <FolderPlus size={12} /> Manage
-                  </button>
-                )}
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {sec.manageAction && (
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); sec.manageAction(); }}
+                      title="Manage sections"
+                      aria-label="Manage document sections"
+                      className="inline-flex items-center gap-1 rounded-md border border-[#F7941D]/40 bg-[#F7941D]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#F7941D] cursor-pointer hover:bg-[#F7941D] hover:text-[#1A2E0A] transition-colors"
+                    >
+                      <FolderPlus size={11} /> Manage
+                    </button>
+                  )}
+                  {isExpanded ? (
+                    <ChevronDown size={15} className="text-[#F7941D]" />
+                  ) : (
+                    <ChevronRight size={15} className="text-[#F7941D]/80" />
+                  )}
+                </div>
               </div>
             )}
-            <div className="space-y-1">
+            {isExpanded && (
+            <div className={`space-y-1 ${sidebarOpen ? 'border-l-2 border-[#F7941D]/35 ml-2 pl-2' : ''}`}>
               {sec.items.map((item) => {
                 const Icon = item.icon;
-                const isActive =
-                  location.pathname === item.to ||
-                  (item.to === '/super-admin/employees'
-                    ? location.pathname === '/super-admin/employees' || location.pathname === '/super-admin/employees/' || location.pathname === '/super-admin/employees/dashboard'
-                    : item.to.startsWith('/super-admin/documents/')
-                      ? location.pathname === item.to
-                      : item.to !== '/super-admin/dashboard' && location.pathname.startsWith(item.to));
+                const isActive = isNavItemActive(item, location.pathname);
 
                 return (
                   <NavLink
@@ -460,7 +512,7 @@ export const SuperAdminSidebar = () => {
                     to={item.to}
                     onClick={() => setQuery('')}
                     data-active={isActive || undefined}
-                    className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl transition-all text-[15px] font-normal border-none cursor-pointer no-underline ${
+                    className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl transition-all text-[14.5px] font-normal border-none cursor-pointer no-underline ${
                       isActive
                         ? 'bg-[#79B433] text-white font-medium shadow-md shadow-[#001c1b]/60'
                         : 'text-teal-100/80 hover:text-white hover:bg-[#003837]'
@@ -468,7 +520,7 @@ export const SuperAdminSidebar = () => {
                     title={!sidebarOpen ? item.label : undefined}
                   >
                     <Icon
-                      size={20}
+                      size={18}
                       className={isActive ? 'text-white shrink-0' : 'text-teal-300/70 shrink-0'}
                     />
                     {sidebarOpen && <span className="truncate">{item.label}</span>}
@@ -476,8 +528,10 @@ export const SuperAdminSidebar = () => {
                 );
               })}
             </div>
+            )}
           </div>
-        ))}
+          );
+        })}
       </div>
 
       {/* Footer Profile & Logout */}
