@@ -20,6 +20,7 @@ export const employeeService = {
   createEmployee: (data) => unwrap(API.post('/employees', data), 'Could not create employee'),
   updateEmployee: (id, updates) => unwrap(API.put(`/employees/${id}`, updates), 'Could not update employee'),
   toggleEmployeeStatus: (id, status) => unwrap(API.patch(`/employees/${id}/status`, { status }), 'Could not change status'),
+  deleteEmployee: (id, reason = '') => unwrap(API.delete(`/employees/${id}`, { data: { reason } }), 'Could not delete employee'),
 
   // 2. Attendance
   getAttendanceRecords: (params = {}) => unwrap(API.get('/employees/attendance/records', { params }), 'Could not load attendance'),

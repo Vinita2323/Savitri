@@ -66,6 +66,7 @@ const Expenses = ({ brand }) => {
   const [categories, setCategories] = useState([]);
   useEffect(() => { service.categories().then((r) => setCategories(r.categories)).catch((e) => setError(e.message)); }, []);
   const [reject, setReject] = useState(null);
+  const [delExp, setDelExp] = useState(null);
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const set = (k) => (e) => setFilters((p) => ({ ...p, [k]: e.target.value }));
@@ -94,12 +95,14 @@ const Expenses = ({ brand }) => {
                   <td className={`${th} font-bold whitespace-nowrap`}>{inr(x.amountPaise)}</td>
                   <td className={`${th} whitespace-nowrap`}>{x.payment ? <><span className="block text-xs font-semibold text-emerald-700">Paid {day(x.payment.paidOn)}</span><InvoiceButton load={() => service.expenseInvoice(x.id)} name={x.payment.code} /></> : <span className="text-xs font-semibold text-amber-700">Not paid</span>}</td>
                   <td className={th}><span className="flex flex-wrap gap-1">{x.proofs.map((p, n) => <button key={n} type="button" className={btnGhost} data-testid="view-proof" title={p.name} onClick={() => run(async () => setViewing({ blob: await service.proof(x.id, n), name: p.name }))}>{x.proofs.length > 1 ? n + 1 : 'View'}</button>)}</span></td>
-                  <td className={th}>{x.status === 'PENDING' ? (
-                    <span className="flex gap-2">
+                  <td className={th}><span className="flex flex-wrap items-center gap-2">{x.status === 'PENDING' ? (
+                    <>
                       <button type="button" className={btnPrimary} disabled={busy} data-testid="approve" onClick={() => run(async () => { await service.decideExpense(x.id, 'approve'); await load(); })}>Approve</button>
                       <button type="button" className={btnDanger} disabled={busy} onClick={() => { setReject(x); setReason(''); }}>Reject</button>
-                    </span>
-                  ) : <Badge tone={EXPENSE_TONE[x.status]}>{x.status === 'APPROVED' ? 'Approved' : 'Rejected'}{x.decidedBy && ` · ${x.decidedBy}`}</Badge>}</td>
+                    </>
+                  ) : <Badge tone={EXPENSE_TONE[x.status]}>{x.status === 'APPROVED' ? 'Approved' : 'Rejected'}{x.decidedBy && ` · ${x.decidedBy}`}</Badge>}
+                    <button type="button" data-perm="employees.manage" data-testid="expense-delete" className="text-xs font-semibold text-rose-600 hover:underline bg-transparent border-0 cursor-pointer" disabled={busy} onClick={() => { setError(''); setDelExp(x); }}>Delete</button>
+                  </span></td>
                 </tr>
               ))}</tbody>
             </table></div>
@@ -112,6 +115,17 @@ const Expenses = ({ brand }) => {
           <div className="flex flex-col gap-3">
             <Field label="Reason *"><input className={inputCls} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} /></Field>
             <button type="button" className={btnDanger} disabled={busy || !reason.trim()} onClick={() => run(async () => { await service.decideExpense(reject.id, 'reject', reason); setReject(null); await load(); })}>Reject expense</button>
+          </div>
+        </Modal>
+      )}
+      {delExp && (
+        <Modal title="Delete this expense?" onClose={() => setDelExp(null)} testId="expense-delete-modal">
+          <div className="flex flex-col gap-3 text-sm">
+            <p className="m-0 text-slate-600">Permanently delete <b>{delExp.categoryLabel}</b> expense of <b>{inr(delExp.amountPaise)}</b> by {delExp.employeeName} on {day(delExp.date)}? Its proof files will also be removed. This cannot be undone.</p>
+            <div className="flex justify-end gap-2">
+              <button type="button" className={btnGhost} disabled={busy} onClick={() => setDelExp(null)}>Keep it</button>
+              <button type="button" className={btnDanger} disabled={busy} data-testid="expense-delete-confirm" onClick={() => run(async () => { await service.deleteExpense(delExp.id); setDelExp(null); await load(); })}>{busy ? 'Deleting…' : 'Delete permanently'}</button>
+            </div>
           </div>
         </Modal>
       )}
@@ -156,8 +170,13 @@ const Farmers = ({ brand }) => {
   const [farmers, setFarmers] = useState(null);
   const [error, setError] = useState('');
   const [open, setOpen] = useState(null);
+  const [delBusy, setDelBusy] = useState(false);
   const load = useCallback(() => service.farmers().then((r) => setFarmers(r.farmers)).catch((e) => setError(e.message)), []);
   useEffect(() => { setFarmers(null); setError(''); load(); }, [load, brand]);
+  const doDeleteFarmer = async (f) => {
+    setDelBusy(true); setError('');
+    try { await service.deleteFarmer(f.id); setOpen(null); await load(); } catch (e) { setError(e.message); setOpen(null); } finally { setDelBusy(false); }
+  };
 
   return (
     <>
@@ -175,7 +194,7 @@ const Farmers = ({ brand }) => {
                   <td className={th}><Badge tone={f.active ? 'blue' : 'slate'}>{f.active ? TYPE_LABEL[f.type] : 'Stopped'}</Badge></td>
                   <td className={th}>{f.type === 'DUNG' ? '—' : num(f.lastReading)}</td><td className={th}>{f.type === 'DUNG' ? '—' : inr(f.gasRatePaise)}</td>
                   <td className={`${th} whitespace-nowrap`}><Balance paise={f.balancePaise} /></td>
-                  <td className={`${th} whitespace-nowrap`}><button type="button" className={btnGhost} onClick={() => setOpen({ kind: 'sheet', farmer: f })} data-testid="open-sheet">Monthly sheet</button> <button type="button" className={btnGhost} onClick={() => setOpen({ kind: 'edit', farmer: f })}>Edit</button></td>
+                  <td className={`${th} whitespace-nowrap`}><button type="button" className={btnGhost} onClick={() => setOpen({ kind: 'sheet', farmer: f })} data-testid="open-sheet">Monthly sheet</button> <button type="button" className={btnGhost} onClick={() => setOpen({ kind: 'edit', farmer: f })}>Edit</button> <button type="button" data-perm="employees.manage" data-testid="farmer-delete" className={btnDanger} onClick={() => setOpen({ kind: 'delete', farmer: f })}>Delete</button></td>
                 </tr>
               ))}</tbody>
             </table></div>
@@ -184,6 +203,18 @@ const Farmers = ({ brand }) => {
       )}
       {open?.kind === 'sheet' && <Modal wide title={`${open.farmer.name} · monthly sheet`} onClose={() => setOpen(null)}><FarmerSheet service={service} farmerId={open.farmer.id} canCancel onChanged={load} /></Modal>}
       {open?.kind === 'edit' && <EditFarmer farmer={open.farmer} onClose={(saved) => { setOpen(null); if (saved) load(); }} />}
+      {open?.kind === 'delete' && (
+        <Modal title={`Delete ${open.farmer.name}?`} onClose={() => !delBusy && setOpen(null)} testId="farmer-delete-modal">
+          <div className="flex flex-col gap-3 text-sm">
+            <p className="m-0 text-slate-600">Permanently delete farmer <b>{open.farmer.name}</b> ({open.farmer.brandName}) along with all of their biogas meter readings and farmer payment records? This cannot be undone.</p>
+            <p className="m-0 text-xs text-slate-500">Note: Dung purchase entries recorded in Dung Purchases are managed separately on the Dung Purchases page.</p>
+            <div className="flex justify-end gap-2">
+              <button type="button" className={btnGhost} disabled={delBusy} onClick={() => setOpen(null)}>Keep it</button>
+              <button type="button" className={btnDanger} disabled={delBusy} data-testid="farmer-delete-confirm" onClick={() => doDeleteFarmer(open.farmer)}>{delBusy ? 'Deleting…' : 'Delete permanently'}</button>
+            </div>
+          </div>
+        </Modal>
+      )}
     </>
   );
 };

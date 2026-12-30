@@ -11,6 +11,7 @@ import bcrypt from 'bcryptjs';
 import {
   actorFromReq,
   employeeBrandFilter,
+  employeeBrandIds,
   employeeCoversBrand,
   escapeRegex,
   generateEmployeeCode,
@@ -333,6 +334,60 @@ export const toggleEmployeeStatus = async (req, res) => {
       success: true,
       message: `Employee status changed to ${emp.employmentStatus}.`,
       employee: out,
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: err.message });
+  }
+};
+
+// Permanently delete an employee (Admin for own single-brand employee; Super Admin for any employee)
+export const deleteEmployee = async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(404).json({ success: false, message: 'Employee not found.' });
+    }
+    const emp = await Employee.findById(id);
+    const inScope = !req.scope || req.scope.isAll || (emp && employeeCoversBrand(emp, req.scope.brandId));
+    if (!emp || !inScope) {
+      return res.status(404).json({ success: false, message: 'Employee not found.' });
+    }
+
+    const isSuper = String(req.user?.role || '').replace(/-/g, '_') === 'super_admin';
+    const assignedBrands = employeeBrandIds(emp);
+    if (!isSuper && assignedBrands.length > 1) {
+      return res.status(409).json({
+        success: false,
+        message: 'This employee belongs to multiple brands. Ask a Super Admin to delete them or remove them from this brand first.',
+      });
+    }
+
+    const reason = String(req.body?.reason || req.query?.reason || '').trim().slice(0, 300);
+    const snapshot = {
+      id: String(emp._id),
+      employeeId: emp.employeeId || '',
+      fullName: emp.fullName || '',
+      email: emp.email || '',
+      phone: emp.phone || '',
+      brandId: emp.brandId || '',
+      brandIds: assignedBrands,
+      reason,
+    };
+
+    await logActivity({
+      action: 'employee_deleted',
+      actor: actorFromReq(req),
+      employee: emp,
+      entity: 'Employee',
+      entityId: emp._id,
+      details: snapshot,
+    });
+
+    await emp.deleteOne();
+    return res.status(200).json({
+      success: true,
+      message: `Employee "${snapshot.fullName || snapshot.employeeId}" deleted.`,
+      deleted: snapshot,
     });
   } catch (err) {
     return res.status(500).json({ success: false, message: err.message });

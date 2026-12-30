@@ -7,6 +7,7 @@ import {
   createEmployee,
   updateEmployee,
   toggleEmployeeStatus,
+  deleteEmployee,
   getAttendanceRecords,
   checkIn,
   checkOut,
@@ -92,5 +93,6 @@ router.get('/:id', getEmployeeById);
 router.post('/', requireBrandForWrite, createEmployee);
 router.put('/:id', requireBrandForWrite, updateEmployee);
 router.patch('/:id/status', toggleEmployeeStatus);
+router.delete('/:id', deleteEmployee);
 
 export default router;

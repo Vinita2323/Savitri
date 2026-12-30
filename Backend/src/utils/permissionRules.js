@@ -201,6 +201,7 @@ rule('GET', '/employees/:', ['employees.view']);
 rule('POST', '/employees', ['employees.create']);
 rule('PUT', '/employees/:', ['employees.edit']);
 rule('PATCH', '/employees/:/status', ['employees.edit']);
+rule('DELETE', '/employees/:', ['employees.manage']);
 
 rule('GET', '/employee-management/overview', ['employees.view']);
 rule('GET', '/employee-management/selfies/.+', ['attendance.view']);
@@ -216,6 +217,7 @@ rule('GET', '/employee-management/biogas-bill', ['employees.view']);
 rule('PUT', '/employee-management/biogas-bill/header', ['employees.manage']);
 rule('GET', '/employee-management/farmers/:/sheet', ['employees.view']);
 rule('PUT', '/employee-management/farmers/:', ['employees.manage']);
+rule('DELETE', '/employee-management/farmers/:', ['employees.manage']);
 rule('PUT', '/employee-management/farmer-(readings|payments)/:/cancel', ['employees.manage']);
 rule('GET', '/employee-management/expenses', ['employees.view']);
 rule('GET', '/employee-management/expenses/:/invoice', ['employees.view']);
@@ -223,6 +225,7 @@ rule('GET', '/employee-management/farmers/:/invoices/:', ['employees.view']);
 rule('GET', '/employee-management/expense-categories', ['employees.view']);
 rule('GET', '/employee-management/expenses/:/proof', ['employees.view']);
 rule('PUT', '/employee-management/expenses/:/(approve|reject)', ['employees.manage']);
+rule('DELETE', '/employee-management/expenses/:', ['employees.manage']);
 rule('PUT', '/employee-management/dung-purchases/:/cancel', ['employees.manage']);
 rule('GET POST', '/employee-management/employees/:/brand-change', ['employees.manage']); // and Super Admin only
 rule('PUT', '/employee-management/employees/:/department', ['employees.edit']);

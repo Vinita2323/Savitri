@@ -25,6 +25,7 @@ const serviceFor = (base) => ({
   farmers: () => call(API.get(`${base}/farmers`), 'Could not load farmers'),
   addFarmer: (body) => call(API.post(`${base}/farmers`, body), 'Could not add the farmer'),
   editFarmer: (id, body) => call(API.put(`${base}/farmers/${id}`, body), 'Could not save the farmer'),
+  deleteFarmer: (id) => call(API.delete(`${base}/farmers/${id}`), 'Could not delete the farmer'),
   sheet: (id, month) => call(API.get(`${base}/farmers/${id}/sheet`, { params: { month } }), 'Could not load the sheet'),
   sheetFile: (id, month, format) => blob(`${base}/farmers/${id}/sheet`, { month, format }),
   addReading: (id, body, file = null) => { const [data, cfg] = readingPayload(body, file); return call(API.post(`${base}/farmers/${id}/readings`, data, cfg), 'Could not save the reading'); },
@@ -50,6 +51,7 @@ const serviceFor = (base) => ({
   proof: (id, n = 0) => blob(`${base}/expenses/${id}/proof`, { n }),
   withdrawExpense: (id) => call(API.delete(`${base}/expenses/${id}`), 'Could not remove the expense'),
   decideExpense: (id, decision, reason) => call(API.put(`${base}/expenses/${id}/${decision}`, { reason }), 'Could not save the decision'),
+  deleteExpense: (id) => call(API.delete(`${base}/expenses/${id}`), 'Could not delete the expense'),
 });
 
 export const employeeFarmerService = serviceFor('/employee-portal');

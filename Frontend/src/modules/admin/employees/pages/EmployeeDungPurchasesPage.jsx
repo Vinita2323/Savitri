@@ -3,6 +3,7 @@ import { Camera } from 'lucide-react';
 import { useEmployee } from '../context/EmployeeContext';
 import { EmployeeHeader } from '../components/EmployeeHeader';
 import { employeeManagementService } from '../../../../services/employeeService';
+import purchaseManageService from '../../../../services/purchaseManageService';
 import PurchaseManageBar from '../../purchases/PurchaseManageBar';
 import { ProofViewer } from '../../../employee/components/FarmerLogUi';
 import { Badge, Card, Empty, Notice, Spinner, btnDanger, btnGhost, btnPrimary, fmtDate, inputCls } from '../../../employee/components/ui';
@@ -22,6 +23,7 @@ export const EmployeeDungPurchasesPage = ({ onNavigate }) => {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [cancel, setCancel] = useState(null);
+  const [delTarget, setDelTarget] = useState(null);
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [view, setView] = useState(null);
@@ -47,6 +49,11 @@ export const EmployeeDungPurchasesPage = ({ onNavigate }) => {
   const doCancel = async () => {
     setBusy(true);
     try { await employeeManagementService.cancelDungPurchase(cancel.id, reason); setCancel(null); setReason(''); await load(); } catch (e) { setError(e.message); setCancel(null); } finally { setBusy(false); }
+  };
+  const doDelete = async () => {
+    if (!delTarget || !reason.trim()) return;
+    setBusy(true); setError('');
+    try { await purchaseManageService.remove('dung', delTarget.id, reason.trim()); setDelTarget(null); setReason(''); await load(); } catch (e) { setError(e.message); setDelTarget(null); } finally { setBusy(false); }
   };
   const t = data?.totals;
 
@@ -106,7 +113,7 @@ export const EmployeeDungPurchasesPage = ({ onNavigate }) => {
                       <td className="px-3 text-right">{inr(p.balancePaise)}</td>
                       <td className="px-3">{p.proof ? <button type="button" onClick={(e) => { e.stopPropagation(); openPhoto(p); }} className="inline-flex items-center gap-1 text-xs font-semibold text-sky-700 bg-sky-50 border border-sky-200 rounded-lg px-2 py-1 cursor-pointer" data-testid="admin-dung-photo"><Camera className="w-3.5 h-3.5" />Photo</button> : <span className="text-xs text-slate-400">—</span>}</td>
                       <td className="px-3">{p.status === 'CANCELLED' ? <Badge tone="slate">Cancelled</Badge> : <Badge tone={PAY_TONE[p.payStatus]}>{PAY_LABEL[p.payStatus]}</Badge>}</td>
-                      <td className="px-3">{p.status === 'RECORDED' && <button className="text-xs font-semibold text-rose-600 bg-transparent border-0 cursor-pointer" onClick={(e) => { e.stopPropagation(); setCancel(p); setReason(''); }}>Cancel</button>}</td>
+                      <td className="px-3 whitespace-nowrap text-right">{p.status === 'RECORDED' && <button className="text-xs font-semibold text-amber-700 bg-transparent border-0 cursor-pointer mr-2" onClick={(e) => { e.stopPropagation(); setCancel(p); setReason(''); }}>Cancel</button>}<button data-perm="purchases.delete" data-testid="admin-dung-delete" className="text-xs font-semibold text-rose-600 bg-transparent border-0 cursor-pointer" onClick={(e) => { e.stopPropagation(); setDelTarget(p); setReason(''); }}>Delete</button></td>
                     </tr>))}</tbody></table></div>
               )}
             </Card>
@@ -153,6 +160,16 @@ export const EmployeeDungPurchasesPage = ({ onNavigate }) => {
             <p className="m-0 text-sm text-slate-500">{cancel.farmer.name} · {inr(cancel.amountPaise)}. It will no longer count in the totals.</p>
             <input className={inputCls} placeholder="Reason (required)" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} />
             <div className="flex gap-2"><button className={`${btnGhost} flex-1`} onClick={() => setCancel(null)}>Back</button><button className={`${btnDanger} flex-1`} disabled={busy || !reason.trim()} onClick={doCancel}>Cancel purchase</button></div>
+          </div>
+        </div>
+      )}
+      {delTarget && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-900/50" role="dialog" data-testid="admin-dung-delete-modal">
+          <div className="bg-white rounded-2xl p-5 w-full max-w-sm space-y-3">
+            <p className="m-0 font-bold text-slate-900">Delete {delTarget.code} permanently?</p>
+            <p className="m-0 text-sm text-slate-500">{delTarget.farmer.name} · {inr(delTarget.amountPaise)}. The purchase and its payment records will be permanently deleted.</p>
+            <input className={inputCls} placeholder="Reason (required)" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} />
+            <div className="flex gap-2"><button className={`${btnGhost} flex-1`} disabled={busy} onClick={() => setDelTarget(null)}>Keep it</button><button className={`${btnDanger} flex-1`} disabled={busy || !reason.trim()} data-testid="admin-dung-delete-confirm" onClick={doDelete}>{busy ? 'Deleting…' : 'Delete permanently'}</button></div>
           </div>
         </div>
       )}

@@ -213,6 +213,31 @@ const cancelEntry = async (Model, who, id, reason, { latestOnly = false } = {}) 
   await e.save();
   return { id: String(e._id) };
 };
+
+/** Permanently delete a farmer and their gas readings & payments (brand-scoped). */
+export const deleteFarmer = async (who, id) => {
+  const f = await loadFarmer(who, id);
+  const readings = await GasReading.find({ farmer: f._id }).select('proof').lean();
+  for (const r of readings) {
+    if (r.proof?.key) await removeReceipt(r.proof.key).catch(() => {});
+  }
+  const [delReadings, delPayments] = await Promise.all([
+    GasReading.deleteMany({ farmer: f._id }),
+    FarmerPayment.deleteMany({ farmer: f._id }),
+  ]);
+  await f.deleteOne();
+  return { deleted: { name: f.name, readings: delReadings.deletedCount || 0, payments: delPayments.deletedCount || 0 } };
+};
+
+/** Permanently delete a site expense and its stored proof files (brand-scoped). */
+export const deleteExpense = async (who, id) => {
+  const x = await loadExpense(who, id);
+  for (const p of proofsOf(x)) {
+    if (p?.key) await removeReceipt(p.key).catch(() => {});
+  }
+  await x.deleteOne();
+  return { id: String(x._id) };
+};
 export const updateReading = async (who, id, body, file = null) => {
   if (!mongoose.Types.ObjectId.isValid(id)) throw new LogError(404, 'Reading not found.');
   const e = await GasReading.findOne({ _id: id, ...brandFilter(who) });

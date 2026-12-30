@@ -300,6 +300,22 @@ export const EmployeeProvider = ({ children }) => {
     }
   };
 
+  const handleDeleteEmployee = async (id, reason = '') => {
+    try {
+      const res = await employeeService.deleteEmployee(id, reason);
+      if (res.success) {
+        showAlert(res.message || 'Employee deleted.', 'success');
+        fetchEmployees();
+        fetchDashboardMetrics();
+        return { success: true };
+      }
+      return { success: false, message: res.message || 'Could not delete employee.' };
+    } catch (err) {
+      showAlert(err.message, 'error');
+      return { success: false, message: err.message };
+    }
+  };
+
   const handleCreateTask = async (taskData) => {
     try {
       const res = await employeeService.createTask(taskData);
@@ -494,6 +510,7 @@ export const EmployeeProvider = ({ children }) => {
     handleCreateEmployee,
     handleUpdateEmployee,
     handleToggleStatus,
+    handleDeleteEmployee,
     handleCreateTask,
     handleCreateTasksBulk,
     handleUpdateTaskStatus,

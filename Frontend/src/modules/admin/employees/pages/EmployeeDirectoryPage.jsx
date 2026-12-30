@@ -26,6 +26,7 @@ import {
   CheckCircle2,
   Clock,
   ShieldCheck,
+  Trash2,
 } from 'lucide-react';
 
 export const EmployeeDirectoryPage = ({ onNavigate }) => {
@@ -37,12 +38,17 @@ export const EmployeeDirectoryPage = ({ onNavigate }) => {
     handleCreateEmployee,
     handleUpdateEmployee,
     handleToggleStatus,
+    handleDeleteEmployee,
     isLoading,
     fetchEmployees,
     showAlert,
   } = useEmployee();
   const isSuper = useLocation().pathname.startsWith('/super-admin');
   const [brandFor, setBrandFor] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleteReason, setDeleteReason] = useState('');
+  const [deleteError, setDeleteError] = useState('');
+  const [deleteBusy, setDeleteBusy] = useState(false);
   const [manageBrandsFor, setManageBrandsFor] = useState(null);
   const [manageDeptsOpen, setManageDeptsOpen] = useState(false);
   const [deptDocs, setDeptDocs] = useState([]);
@@ -442,6 +448,16 @@ Open Payroll > Salary setup to finish it.`);
                             ) : (
                               <UserCheck className="w-4 h-4" />
                             )}
+                          </button>
+                          <button
+                            data-perm="employees.manage"
+                            data-testid="emp-delete-btn"
+                            type="button"
+                            onClick={() => { setDeleteError(''); setDeleteReason(''); setDeleteTarget(emp); }}
+                            className="p-2 text-slate-400 hover:text-rose-700 rounded-lg hover:bg-rose-50 transition-colors cursor-pointer"
+                            title="Delete Employee"
+                          >
+                            <Trash2 className="w-4 h-4" />
                           </button>
                         </div>
                       </td>
@@ -964,6 +980,98 @@ Open Payroll > Salary setup to finish it.`);
         />
       )}
       {preview && <FilePreview files={preview.files} index={preview.index} onIndex={(i) => setPreview((q) => ({ ...q, index: i }))} onClose={() => setPreview(null)} />}
+
+      {/* ── DELETE EMPLOYEE CONFIRMATION MODAL ── */}
+      {deleteTarget && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs"
+          onClick={(e) => { if (e.target === e.currentTarget && !deleteBusy) setDeleteTarget(null); }}
+        >
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md overflow-hidden border border-slate-100">
+            <div className="bg-rose-50 px-6 py-4 border-b border-rose-100 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center">
+                  <Trash2 className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-base font-extrabold text-slate-900 m-0">Delete Employee</h3>
+                  <p className="text-xs text-rose-700 m-0">This action cannot be undone.</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={deleteBusy}
+                onClick={() => setDeleteTarget(null)}
+                className="p-1.5 rounded-lg text-slate-500 hover:bg-rose-100/60 cursor-pointer border-0 bg-transparent"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-6 space-y-4 text-sm">
+              <p className="m-0 text-slate-700">
+                Permanently delete <strong>{deleteTarget.fullName}</strong>{' '}
+                {deleteTarget.employeeId ? <span className="font-mono text-xs text-slate-500">({deleteTarget.employeeId})</span> : null}?
+              </p>
+              <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs text-slate-600 space-y-1">
+                {deleteTarget.email && <p className="m-0"><strong>Email:</strong> {deleteTarget.email}</p>}
+                {deleteTarget.phone && <p className="m-0"><strong>Phone:</strong> {deleteTarget.phone}</p>}
+                {(deleteTarget.brandName || deleteTarget.brandId) && (
+                  <p className="m-0"><strong>Primary Brand:</strong> {deleteTarget.brandName || deleteTarget.brandId}</p>
+                )}
+                <p className="m-0 pt-1 text-slate-500">
+                  Their account will be removed and logged out immediately. Historical attendance, task, and payroll logs are preserved.
+                </p>
+              </div>
+              <label className="block text-xs font-bold text-slate-700">
+                Reason (optional)
+                <input
+                  type="text"
+                  maxLength={300}
+                  value={deleteReason}
+                  onChange={(e) => setDeleteReason(e.target.value)}
+                  placeholder="e.g. Duplicate or test account"
+                  className="mt-1.5 w-full px-3.5 py-2.5 text-sm font-normal border border-slate-200 rounded-xl outline-none focus:border-rose-500"
+                />
+              </label>
+              {deleteError && (
+                <p className="m-0 p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">
+                  {deleteError}
+                </p>
+              )}
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={deleteBusy}
+                  onClick={() => setDeleteTarget(null)}
+                  className="px-4 py-2 rounded-xl text-sm font-semibold text-slate-600 hover:bg-slate-100 border border-slate-200 bg-white cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={deleteBusy}
+                  data-testid="emp-delete-confirm"
+                  onClick={async () => {
+                    setDeleteBusy(true);
+                    setDeleteError('');
+                    const res = await handleDeleteEmployee(deleteTarget._id, deleteReason.trim());
+                    setDeleteBusy(false);
+                    if (res?.success) {
+                      if (selectedProfileEmp?._id === deleteTarget._id) setSelectedProfileEmp(null);
+                      setDeleteTarget(null);
+                    } else {
+                      setDeleteError(res?.message || 'Could not delete employee.');
+                    }
+                  }}
+                  className="px-5 py-2 rounded-xl text-sm font-bold bg-rose-600 hover:bg-rose-700 text-white border-0 cursor-pointer disabled:opacity-60"
+                >
+                  {deleteBusy ? 'Deleting…' : 'Delete Employee'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

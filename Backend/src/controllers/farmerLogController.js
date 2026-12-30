@@ -21,6 +21,7 @@ const who = (req) => (req.employee
 export const farmers = wrap(async (req, res) => res.json({ success: true, farmers: await svc.listFarmers(who(req), req.query) }));
 export const addFarmer = wrap(async (req, res) => res.status(201).json({ success: true, farmer: await svc.createFarmer(who(req), req.body || {}) }));
 export const editFarmer = wrap(async (req, res) => res.json({ success: true, farmer: await svc.updateFarmer(who(req), req.params.id, req.body || {}) }));
+export const removeFarmer = wrap(async (req, res) => res.json({ success: true, ...(await svc.deleteFarmer(who(req), req.params.id)) }));
 export const addReading = wrap(async (req, res) => res.status(201).json({ success: true, reading: await svc.addReading(who(req), req.params.id, req.body || {}, req.file) }));
 export const editReading = wrap(async (req, res) => res.json({ success: true, reading: await svc.updateReading(who(req), req.params.id, req.body || {}, req.file) }));
 export const readingProof = wrap(async (req, res) => {
@@ -76,6 +77,7 @@ export const addExpense = wrap(async (req, res) => res.status(201).json({ succes
 export const withdrawExpense = wrap(async (req, res) => res.json({ success: true, ...(await svc.withdrawExpense(who(req), req.params.id)) }));
 export const approveExpense = wrap(async (req, res) => res.json({ success: true, expense: await svc.decideExpense(who(req), req.params.id, 'APPROVED') }));
 export const rejectExpense = wrap(async (req, res) => res.json({ success: true, expense: await svc.decideExpense(who(req), req.params.id, 'REJECTED', req.body?.reason) }));
+export const removeExpense = wrap(async (req, res) => res.json({ success: true, ...(await svc.deleteExpense(who(req), req.params.id)) }));
 export const proof = wrap(async (req, res) => {
   const x = await svc.loadExpense(who(req), req.params.id);
   const one = svc.proofsOf(x)[Number(req.query.n) || 0];
