@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Download, Eye, Lock } from 'lucide-react';
+import { Download, Eye, Lock, Trash2 } from 'lucide-react';
 import adminPurchaseService from '../../../services/adminPurchaseService';
+import purchaseManageService from '../../../services/purchaseManageService';
 import { rateText } from '../../../utils/gst';
 import { SplitLines } from '../../../components/GstSplitFields';
 import BillLinks from '../../../components/BillLinks';
@@ -401,18 +402,35 @@ export function StockUpdates({ version }) {
 
 // ───────────────────────── associated seller purchases (read only) ─────────────────────────
 
-const SellerPurchaseDetail = ({ id, onClose, payNow = false }) => {
+const SellerPurchaseDetail = ({ id, onClose, payNow = false, onDeleted }) => {
   const [d, setD] = useState(null);
   const [error, setError] = useState('');
+  const [delOpen, setDelOpen] = useState(false);
+  const [delReason, setDelReason] = useState('');
+  const [delBusy, setDelBusy] = useState(false);
   useEffect(() => { adminPurchaseService.sellerPurchase(id).then(setD).catch((e) => setError(e.message)); }, [id]);
   const p = d?.purchase;
+  const confirmDelete = async () => {
+    if (!delReason.trim()) { setError('Give a reason for deleting.'); return; }
+    setDelBusy(true); setError('');
+    try {
+      await purchaseManageService.remove('seller', id, delReason.trim());
+      setDelOpen(false);
+      onDeleted?.();
+      onClose();
+    } catch (e) { setError(e.message); setDelOpen(false); } finally { setDelBusy(false); }
+  };
   return (
-    <Drawer title={p ? `${p.purchaseId} · ${p.seller.name}` : 'Seller purchase'} subtitle={p ? `${p.seller.storeName} · ${fmtDate(p.purchaseDate)} · read only` : ''} onClose={onClose} testId="sp-drawer">
+    <Drawer title={p ? `${p.purchaseId} · ${p.seller.name}` : 'Seller purchase'} subtitle={p ? `${p.seller.storeName} · ${fmtDate(p.purchaseDate)}` : ''} onClose={onClose} testId="sp-drawer">
       {!d && !error && <Spinner />}
       {error && <Notice type="error">{error}</Notice>}
       {p && (
         <div className="space-y-4 mt-3" data-testid="sp-detail">
-          <div className="flex items-center gap-2"><StatusChip status={p.status} /><PayChip status={p.paymentStatus} /><span className="text-xs text-slate-500 inline-flex items-center gap-1"><Lock size={11} /> You can view this purchase but not change it.</span></div>
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusChip status={p.status} />
+            <PayChip status={p.paymentStatus} />
+            <button type="button" data-perm="purchases.delete" data-testid="sp-detail-delete" onClick={() => { setError(''); setDelReason(''); setDelOpen(true); }} className="ml-auto inline-flex cursor-pointer items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100"><Trash2 size={13} /> Delete</button>
+          </div>
           <div className="grid sm:grid-cols-3 gap-3 rounded-xl bg-slate-50 p-3 text-sm">
             <div><p className="m-0 text-[11px] text-slate-500">Seller</p><p className="m-0 font-bold">{p.seller.name}</p><p className="m-0 text-xs text-slate-500">{p.seller.storeName} · {p.seller.phone}</p></div>
             <div><p className="m-0 text-[11px] text-slate-500">Supplier</p><p className="m-0 font-bold">{p.supplierName}</p><p className="m-0 text-xs text-slate-500">{p.supplierPhone}</p></div>
@@ -432,6 +450,12 @@ const SellerPurchaseDetail = ({ id, onClose, payNow = false }) => {
           ) : <p className="m-0 text-xs text-slate-400">No bill was attached.</p>}
         </div>
       )}
+      {delOpen && p && (
+        <Modal title="Delete this seller purchase?" onClose={() => setDelOpen(false)} testId="sp-del-modal" footer={<><button type="button" className={btnGhost} onClick={() => setDelOpen(false)}>Keep it</button><button type="button" data-testid="sp-del-confirm" className={btnDanger} disabled={delBusy || !delReason.trim()} onClick={confirmDelete}>{delBusy ? 'Deleting…' : 'Delete permanently'}</button></>}>
+          <p className="m-0 mb-3 text-sm text-slate-600">Purchase <b>{p.purchaseId}</b> ({fmtMoney(p.totalAmountPaise)}) will be permanently deleted and any stock it added will be reversed (if still available). A record is kept in the audit log.</p>
+          <Labeled label="Reason *"><input data-testid="sp-del-reason" className={inputCls} value={delReason} maxLength={300} placeholder="e.g. Duplicate or test entry" onChange={(e) => setDelReason(e.target.value)} /></Labeled>
+        </Modal>
+      )}
     </Drawer>
   );
 };
@@ -442,16 +466,37 @@ export function SellerPurchases({ showSummary = false }) {
   const [page, setPage] = useState(1);
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
+  const [msg, setMsg] = useState('');
   const [open, setOpen] = useState(null);
   const [payNow, setPayNow] = useState(false);
-  const [tick, setTick] = useState(0); // bumped when the detail closes so a payment shows in the list
+  const [delTarget, setDelTarget] = useState(null);
+  const [delReason, setDelReason] = useState('');
+  const [delBusy, setDelBusy] = useState(false);
+  const [tick, setTick] = useState(0); // bumped when the detail closes or a record is deleted
   const search = useDebounced(f.search);
   useEffect(() => { adminPurchaseService.sellers().then((r) => setSellers(r.sellers)).catch(() => {}); }, []);
   useEffect(() => { setError(''); adminPurchaseService.sellerPurchases({ ...f, search, page, limit: 20 }).then(setData).catch((e) => setError(e.message)); }, [f.sellerId, f.paymentStatus, f.status, f.purchaseHeadId, f.purchaseSubHeadId, f.from, f.to, search, page, tick]); // eslint-disable-line react-hooks/exhaustive-deps
   const set = (p) => { setF({ ...f, ...p }); setPage(1); };
+  const confirmRowDelete = async () => {
+    if (!delTarget || !delReason.trim()) return;
+    setDelBusy(true); setError(''); setMsg('');
+    try {
+      await purchaseManageService.remove('seller', delTarget.id, delReason.trim());
+      setMsg(`Deleted seller purchase ${delTarget.purchaseId}.`);
+      setDelTarget(null);
+      setDelReason('');
+      setTick((n) => n + 1);
+    } catch (e) {
+      setError(e.message);
+      setDelTarget(null);
+    } finally {
+      setDelBusy(false);
+    }
+  };
   return (
     <div className="space-y-4" data-testid="sellers">
-      <Notice type="info"><span className="inline-flex items-center gap-1.5"><Lock size={13} /> Purchases made by your associated sellers. This view lets you look at them and record payments (if you have been given that access). You cannot edit, cancel or delete them.</span></Notice>
+      <Notice type="info"><span className="inline-flex items-center gap-1.5"><Lock size={13} /> Purchases made by your associated sellers. You can view them, record payments, or delete entries (if you have delete permission).</span></Notice>
+      {msg && <Notice type="success">{msg}</Notice>}
       <Card>
         <div className="flex flex-wrap items-end gap-3">
           <label className="text-xs font-semibold text-slate-500 flex-1 min-w-[180px]">Search<input data-testid="sp-search" className={`${inputCls} mt-1`} placeholder="Seller name or purchase ID" value={f.search} onChange={(e) => set({ search: e.target.value })} /></label>
@@ -492,7 +537,7 @@ export function SellerPurchases({ showSummary = false }) {
           <Card>
             {data.purchases.length === 0 ? <Empty>No seller purchases found.</Empty> : (
               <Table testId="sp-table">
-                <thead><tr className={headCls}><TH>Seller</TH><TH>Seller ID</TH><TH>Store</TH><TH>Purchase ID</TH><TH>Head / Sub-Head</TH><TH>Product</TH><TH>SKU</TH><TH>HSN</TH><TH>Supplier</TH><TH>Date</TH><TH right>Qty</TH><TH right>GST rate</TH><TH right>CGST</TH><TH right>SGST</TH><TH right>IGST</TH><TH right>GST amt</TH><TH right>Amount</TH><TH>Payment</TH><TH>Status</TH><TH /></tr></thead>
+                <thead><tr className={headCls}><TH>Seller</TH><TH>Seller ID</TH><TH>Store</TH><TH>Purchase ID</TH><TH>Head / Sub-Head</TH><TH>Product</TH><TH>SKU</TH><TH>HSN</TH><TH>Supplier</TH><TH>Date</TH><TH right>Qty</TH><TH right>GST rate</TH><TH right>CGST</TH><TH right>SGST</TH><TH right>IGST</TH><TH right>GST amt</TH><TH right>Amount</TH><TH>Payment</TH><TH>Status</TH><th className="sticky right-0 bg-slate-50 px-3 py-3 text-right font-semibold shadow-[-6px_0_10px_-6px_rgba(15,23,42,0.12)]">Actions</th></tr></thead>
                 <tbody className="divide-y divide-slate-100">
                   {data.purchases.map((p) => (
                     <tr key={p.id} data-testid="sp-row" data-seller={p.sellerName} data-id={p.purchaseId}>
@@ -502,7 +547,11 @@ export function SellerPurchases({ showSummary = false }) {
                       <td className="px-3 py-3">{p.productName}</td><td className="px-3 py-3">{p.sku || '-'}</td><td className="px-3 py-3">{p.hsnCode || '—'}</td><td className="px-3 py-3">{p.supplierName}</td>
                       <td className="px-3 py-3 whitespace-nowrap">{fmtDate(p.purchaseDate)}</td><td className="px-3 py-3 text-right">{p.quantity}</td><td className="px-3 py-3 text-right">{rateText(p.gstPercent)}</td><td className="px-3 py-3 text-right">{p.cgstPaise == null ? '—' : fmtMoney(p.cgstPaise)}</td><td className="px-3 py-3 text-right">{p.sgstPaise == null ? '—' : fmtMoney(p.sgstPaise)}</td><td className="px-3 py-3 text-right">{p.igstPaise == null ? '—' : fmtMoney(p.igstPaise)}</td><td className="px-3 py-3 text-right">{p.gstPercent == null ? '—' : fmtMoney(p.gstPaise)}</td><td className="px-3 py-3 text-right font-semibold">{fmtMoney(p.amountPaise)}</td>
                       <td className="px-3 py-3"><PayChip status={p.paymentStatus} /></td><td className="px-3 py-3"><StatusChip status={p.status} /></td>
-                      <td className="px-3 py-3 text-right"><button type="button" data-testid="sp-open" className={btnGhost} onClick={() => { setPayNow(false); setOpen(p.id); }}>View</button>{p.status === 'RECORDED' && p.paymentStatus !== 'PAID' && <button type="button" data-perm="purchases.manage" data-testid="sp-pay" className="ml-2 cursor-pointer rounded-lg border-0 bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white" onClick={() => { setPayNow(true); setOpen(p.id); }}>Pay</button>}</td>
+                      <td className="sticky right-0 bg-white px-3 py-3 text-right whitespace-nowrap shadow-[-6px_0_10px_-6px_rgba(15,23,42,0.12)]">
+                        <button type="button" data-testid="sp-open" className={btnGhost} onClick={() => { setPayNow(false); setOpen(p.id); }}>View</button>
+                        {p.status === 'RECORDED' && p.paymentStatus !== 'PAID' && <button type="button" data-perm="purchases.manage" data-testid="sp-pay" className="ml-1.5 cursor-pointer rounded-lg border-0 bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white" onClick={() => { setPayNow(true); setOpen(p.id); }}>Pay</button>}
+                        <button type="button" data-perm="purchases.delete" data-testid="sp-delete" onClick={() => { setError(''); setMsg(''); setDelReason(''); setDelTarget(p); }} className="ml-1.5 inline-flex cursor-pointer items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100"><Trash2 size={13} /> Delete</button>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -512,7 +561,13 @@ export function SellerPurchases({ showSummary = false }) {
           <Pager page={data.page} pages={data.pages} onPage={setPage} />
         </>
       )}
-      {open && <SellerPurchaseDetail id={open} payNow={payNow} onClose={() => { setOpen(null); setPayNow(false); setTick((n) => n + 1); }} />}
+      {open && <SellerPurchaseDetail id={open} payNow={payNow} onDeleted={() => { setMsg('Seller purchase deleted.'); setTick((n) => n + 1); }} onClose={() => { setOpen(null); setPayNow(false); setTick((n) => n + 1); }} />}
+      {delTarget && (
+        <Modal title="Delete this seller purchase?" onClose={() => setDelTarget(null)} testId="sp-row-del-modal" footer={<><button type="button" className={btnGhost} onClick={() => setDelTarget(null)}>Keep it</button><button type="button" data-testid="sp-row-del-confirm" className={btnDanger} disabled={delBusy || !delReason.trim()} onClick={confirmRowDelete}>{delBusy ? 'Deleting…' : 'Delete permanently'}</button></>}>
+          <p className="m-0 mb-3 text-sm text-slate-600">Purchase <b>{delTarget.purchaseId}</b> ({delTarget.productName} · {fmtMoney(delTarget.amountPaise)}) will be permanently deleted and any stock it added will be reversed (if still available). A record is kept in the audit log.</p>
+          <Labeled label="Reason *"><input data-testid="sp-row-del-reason" className={inputCls} value={delReason} maxLength={300} placeholder="e.g. Duplicate or test entry" onChange={(e) => setDelReason(e.target.value)} /></Labeled>
+        </Modal>
+      )}
     </div>
   );
 }
