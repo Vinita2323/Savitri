@@ -92,7 +92,7 @@ const Expenses = ({ brand }) => {
         <Card title={`Approved ${inr(data.totals.approvedPaise)} · Waiting ${inr(data.totals.pendingPaise)}`}>
           {data.expenses.length === 0 ? <Empty>No expenses.</Empty> : (
             <div className="overflow-auto max-h-[68vh] rounded-xl border border-slate-200"><table className="w-full text-sm border-separate border-spacing-0">
-              <thead className="sticky top-0 z-10 bg-slate-50"><tr className="text-left text-xs text-slate-600">{['Date', 'Employee', 'Brand', 'Category', 'Details', 'Amount', 'Payment', 'Proof', 'Status'].map((h) => <th key={h} className={`${th} bg-slate-50 border-b border-slate-200 whitespace-nowrap`}>{h}</th>)}</tr></thead>
+              <thead className="sticky top-0 z-10 bg-emerald-700"><tr className="text-left text-sm font-bold uppercase tracking-wide text-white">{['Date', 'Employee', 'Brand', 'Category', 'Details', 'Amount', 'Payment', 'Proof', 'Status'].map((h) => <th key={h} className="px-3.5 py-3 bg-emerald-700 border-b-2 border-emerald-800 whitespace-nowrap">{h}</th>)}</tr></thead>
               <tbody>{data.expenses.map((x) => (
                 <tr key={x.id} className="odd:bg-white even:bg-slate-50/60 hover:bg-emerald-50/30" data-testid="expense-row">
                   <td className={`${th} border-b border-slate-100 whitespace-nowrap`}>{day(x.date)}</td><td className={`${th} border-b border-slate-100`}>{x.employeeName}<span className="block text-xs text-slate-400">{x.employeeCode}</span></td><td className={`${th} border-b border-slate-100`}>{x.brandName}{x.sellerName && <span className="block text-xs text-slate-500">Seller: {x.sellerName}</span>}</td><td className={`${th} border-b border-slate-100`}>{x.categoryLabel}</td>
@@ -192,7 +192,7 @@ const Farmers = ({ brand }) => {
         <Card title={`Farmers (${farmers.length})`}>
           {farmers.length === 0 ? <Empty>No farmers yet. Employees add them in the Employee app.</Empty> : (
             <div className="overflow-auto max-h-[68vh] rounded-xl border border-slate-200"><table className="w-full text-sm border-separate border-spacing-0">
-              <thead className="sticky top-0 z-10 bg-slate-50"><tr className="text-left text-xs text-slate-600">{['Farmer', 'Brand', 'Type', 'Meter No. / Reading', 'Gas rate', 'Balance', 'Actions'].map((h) => <th key={h} className={`${th} bg-slate-50 border-b border-slate-200 whitespace-nowrap`}>{h}</th>)}</tr></thead>
+              <thead className="sticky top-0 z-10 bg-emerald-700"><tr className="text-left text-sm font-bold uppercase tracking-wide text-white">{['Farmer', 'Brand', 'Type', 'Meter No. / Reading', 'Gas rate', 'Balance', 'Actions'].map((h) => <th key={h} className="px-3.5 py-3 bg-emerald-700 border-b-2 border-emerald-800 whitespace-nowrap">{h}</th>)}</tr></thead>
               <tbody>{farmers.map((f) => (
                 <tr key={f.id} className="odd:bg-white even:bg-slate-50/60 hover:bg-emerald-50/30" data-testid="farmer-row">
                   <td className={`${th} border-b border-slate-100 font-semibold whitespace-nowrap`}>{f.name}<span className="block text-xs font-normal text-slate-400">{[f.village, f.phone].filter(Boolean).join(' · ')}</span></td>
@@ -208,14 +208,14 @@ const Farmers = ({ brand }) => {
                   </td>
                   <td className={`${th} border-b border-slate-100 whitespace-nowrap`}>{f.type === 'DUNG' ? '—' : inr(f.gasRatePaise)}</td>
                   <td className={`${th} border-b border-slate-100 whitespace-nowrap`}><Balance paise={f.balancePaise} /></td>
-                  <td className={`${th} border-b border-slate-100`}>
-                    <div className="flex flex-wrap gap-1.5 min-w-[240px]">
-                      <button type="button" className={`${btnGhost} !px-2.5 !py-1.5 !text-xs`} onClick={() => setOpen({ kind: 'ledger', farmer: f })} data-testid="open-ledger">Ledger</button>
-                      <button type="button" data-perm="employees.manage" className={`${btnPrimary} !px-2.5 !py-1.5 !text-xs`} onClick={() => setOpen({ kind: 'collect', farmer: f })} data-testid="open-collect">Collect / Pay</button>
-                      <button type="button" data-perm="employees.manage" className={`${btnGhost} !px-2.5 !py-1.5 !text-xs`} onClick={() => setOpen({ kind: 'opening', farmer: f })} data-testid="open-opening">Prev. Dues</button>
-                      <button type="button" className={`${btnGhost} !px-2.5 !py-1.5 !text-xs`} onClick={() => setOpen({ kind: 'sheet', farmer: f })} data-testid="open-sheet">Monthly sheet</button>
-                      <button type="button" className={`${btnGhost} !px-2.5 !py-1.5 !text-xs`} onClick={() => setOpen({ kind: 'edit', farmer: f })}>Edit</button>
-                      <button type="button" data-perm="employees.manage" data-testid="farmer-delete" className={`${btnDanger} !px-2.5 !py-1.5 !text-xs`} onClick={() => setOpen({ kind: 'delete', farmer: f })}>Delete</button>
+                  <td className={`${th} border-b border-slate-100 whitespace-nowrap`}>
+                    <div className="flex flex-nowrap items-center gap-1.5">
+                      <button type="button" className={btnGhost} onClick={() => setOpen({ kind: 'ledger', farmer: f })} data-testid="open-ledger">Ledger</button>
+                      <button type="button" data-perm="employees.manage" className={btnPrimary} onClick={() => setOpen({ kind: 'collect', farmer: f })} data-testid="open-collect">Collect / Pay</button>
+                      <button type="button" data-perm="employees.manage" className={btnGhost} onClick={() => setOpen({ kind: 'opening', farmer: f })} data-testid="open-opening">Prev. Dues</button>
+                      <button type="button" className={btnGhost} onClick={() => setOpen({ kind: 'sheet', farmer: f })} data-testid="open-sheet">Monthly sheet</button>
+                      <button type="button" className={btnGhost} onClick={() => setOpen({ kind: 'edit', farmer: f })}>Edit</button>
+                      <button type="button" data-perm="employees.manage" data-testid="farmer-delete" className={btnDanger} onClick={() => setOpen({ kind: 'delete', farmer: f })}>Delete</button>
                     </div>
                   </td>
                 </tr>
