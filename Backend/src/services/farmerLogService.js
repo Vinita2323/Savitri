@@ -4,6 +4,9 @@ import Seller from '../models/Seller.model.js';
 import { sellerScopeFilter } from '../middleware/scopeMiddleware.js';
 import DungPurchase, { PAY_METHODS } from '../models/DungPurchase.model.js';
 import { Farmer, GasReading, FarmerPayment, SiteExpense, BillHeader, ExpenseCategory, FARMER_TYPES, DEFAULT_CATEGORIES, DEFAULT_GAS_RATE_PAISE } from '../models/FarmerLog.model.js';
+import FarmerOpeningBalance from '../models/FarmerOpeningBalance.model.js';
+import BiogasSale from '../models/BiogasSale.model.js';
+import PaymentAllocation from '../models/PaymentAllocation.model.js';
 import { MoneyError, mulDiv, toPaise } from '../utils/payrollMoney.js';
 import { istDateString, isValidDateString } from './employeeCore.js';
 import { newCode } from './payrollSalary.js';
@@ -217,6 +220,14 @@ const cancelEntry = async (Model, who, id, reason, { latestOnly = false } = {}) 
 /** Permanently delete a farmer and their gas readings & payments (brand-scoped). */
 export const deleteFarmer = async (who, id) => {
   const f = await loadFarmer(who, id);
+  const [hasOpenings, hasSales, hasAllocs] = await Promise.all([
+    FarmerOpeningBalance.exists({ farmer: f._id }),
+    BiogasSale.exists({ farmer: f._id }),
+    PaymentAllocation.exists({ farmer: f._id }),
+  ]);
+  if (hasOpenings || hasSales || hasAllocs) {
+    throw new LogError(409, 'This farmer has opening balance, biogas sales, or allocated payment records and cannot be permanently deleted. Mark them inactive instead to preserve the audit trail.');
+  }
   const readings = await GasReading.find({ farmer: f._id }).select('proof').lean();
   for (const r of readings) {
     if (r.proof?.key) await removeReceipt(r.proof.key).catch(() => {});
@@ -249,6 +260,11 @@ export const updateReading = async (who, id, body, file = null) => {
   if (readingMilli < e.previousMilli) {
     throw bad(`The reading cannot be less than the previous one (${e.previousMilli / 1000}).`);
   }
+  const newUnitsMilli = readingMilli - e.previousMilli;
+  const newAmountPaise = mulDiv(newUnitsMilli, e.ratePaise, 1000);
+  if ((e.paidPaise || 0) > newAmountPaise) {
+    throw bad('Cannot lower this meter reading below the amount already allocated from payments. Cancel those payments first.');
+  }
   if (!file) {
     throw bad('Upload a meter photo as proof when editing a reading.');
   }
@@ -260,6 +276,10 @@ export const updateReading = async (who, id, body, file = null) => {
   e.amountPaise = mulDiv(e.unitsMilli, e.ratePaise, 1000);
   if (body.note !== undefined) e.note = text(body.note, 300);
   e.proof = newProof;
+  if (typeof e.paidPaise === 'number' && e.paidPaise > 0) {
+    e.balancePaise = Math.max(0, e.amountPaise - e.paidPaise);
+    e.payStatus = e.balancePaise === 0 ? 'PAID' : 'PARTIAL';
+  }
   try {
     await e.save();
   } catch (err) {
@@ -278,8 +298,47 @@ export const updateReading = async (who, id, body, file = null) => {
   };
 };
 
-export const cancelReading = (who, id, reason) => cancelEntry(GasReading, who, id, reason, { latestOnly: true });
-export const cancelPayment = (who, id, reason) => cancelEntry(FarmerPayment, who, id, reason);
+export const cancelReading = async (who, id, reason) => {
+  if (mongoose.Types.ObjectId.isValid(id)) {
+    const r = await GasReading.findOne({ _id: id, ...brandFilter(who) }).select('paidPaise').lean();
+    if (r && (r.paidPaise || 0) > 0) {
+      throw new LogError(409, 'This meter reading has allocated payments. Cancel those payments first.');
+    }
+  }
+  return cancelEntry(GasReading, who, id, reason, { latestOnly: true });
+};
+
+export const cancelPayment = async (who, id, reason) => {
+  if (!mongoose.Types.ObjectId.isValid(id)) throw new LogError(404, 'Entry not found.');
+  const hasAllocs = await PaymentAllocation.exists({ paymentId: id, status: 'ACTIVE' });
+  if (!hasAllocs) return cancelEntry(FarmerPayment, who, id, reason);
+
+  const cleanReason = text(reason, 300);
+  if (!cleanReason) throw bad('Give a reason for cancelling.');
+  const { reverseAllocationsForPayment } = await import('./farmerLedgerService.js');
+
+  const session = await mongoose.startSession();
+  try {
+    let result;
+    await session.withTransaction(async () => {
+      const p = await FarmerPayment.findOne({ _id: id, ...brandFilter(who) }).session(session);
+      if (!p) throw new LogError(404, 'Entry not found.');
+      if (p.status === 'CANCELLED') throw new LogError(409, 'This entry is already cancelled.');
+      if (who.employee && (p.createdBy?.id !== who.actor.id || istDateString(p.createdAt) !== istDateString())) {
+        throw new LogError(403, 'You can cancel your own entry only on the day you saved it. Please ask your admin.');
+      }
+      const reversed = await reverseAllocationsForPayment(p, who.actor, cleanReason, session);
+      p.status = 'CANCELLED';
+      p.cancelReason = cleanReason;
+      p.cancelledBy = who.actor;
+      await p.save({ session });
+      result = { id: String(p._id), reversedAllocations: reversed };
+    });
+    return result;
+  } finally {
+    await session.endSession();
+  }
+};
 
 export const farmerSheet = async (who, id, month) => {
   const f = await loadFarmer(who, id);

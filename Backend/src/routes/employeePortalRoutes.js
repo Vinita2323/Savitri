@@ -8,6 +8,7 @@ import { mySalaryH, myPayrollsH, myPayrollH, mySlipH, myPaymentsH, myReceiptH } 
 import { uploadMiddleware as docUpload, listMine as docList, addMine as docAdd, updateMine as docUpdate, deleteMine as docDelete, fileMine as docFile } from '../controllers/employeeDocumentController.js';
 import * as dung from '../controllers/dungPurchaseController.js';
 import * as farm from '../controllers/farmerLogController.js';
+import * as ledger from '../controllers/farmerLedgerController.js';
 import { dungUploadMiddleware, proofsUploadMiddleware, receiptUploadMiddleware } from '../utils/paymentReceipts.js';
 import { simpleRateLimit } from '../middleware/simpleRateLimit.js';
 import { logPushRegistrationFailures } from '../middleware/logPushRegistration.js';
@@ -161,6 +162,16 @@ router.get('/biogas-bill', farm.bill);
 router.get('/farmers', farm.farmers);
 router.post('/farmers', farmLimit, farm.addFarmer);
 router.get('/farmers/:id/sheet', farm.sheet);
+// Employee-authorized ledger view, new opening balance entry, and separate-mode FIFO collection
+// (Adjustments, legacy balance conversion, and COMBINED settlement remain Admin / Super Admin only.)
+router.get('/farmers/:id/ledger', ledger.farmerLedger);
+router.get('/farmers/:id/opening-balances', ledger.openingBalances);
+router.post('/farmers/:id/opening-balances', farmLimit, receiptUploadMiddleware, ledger.addOpeningBalance);
+router.get('/opening-balances/:id/proof', ledger.openingProof);
+router.post('/farmers/:id/payments/preview', farmLimit, ledger.previewPayment);
+router.post('/farmers/:id/payments/collect', farmLimit, receiptUploadMiddleware, ledger.collectPayment);
+router.get('/farmer-payments/:id/proof', ledger.paymentProof);
+router.get('/biogas-sales/:id/proof', ledger.biogasSaleProof);
 router.post('/farmers/:id/readings', farmLimit, receiptUploadMiddleware, farm.addReading);
 router.put('/farmer-readings/:id', farmLimit, receiptUploadMiddleware, farm.editReading);
 router.get('/farmer-readings/:id/proof', farm.readingProof);

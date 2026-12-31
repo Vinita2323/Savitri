@@ -49,6 +49,10 @@ const readingSchema = new mongoose.Schema(
     unitsMilli: paise,
     ratePaise: paise,
     amountPaise: paise,
+    paidPaise: { type: Number, default: 0, min: 0, validate: Number.isInteger },
+    balancePaise: { type: Number, default: null }, // null on legacy readings -> treated as amountPaise - paidPaise
+    payStatus: { type: String, enum: ['PAID', 'PARTIAL', 'UNPAID'], default: 'UNPAID' },
+    dueDate: { type: String, default: '' },
     proof: { key: String, name: String, mime: String, size: Number },
   },
   { timestamps: true }
@@ -58,7 +62,26 @@ readingSchema.index({ farmer: 1, date: 1 }, { unique: true, partialFilterExpress
 
 /** Money settled on the farmer's account (not against one dung entry). */
 const paymentSchema = new mongoose.Schema(
-  { ...entry, code: { type: String, default: '' }, direction: { type: String, enum: ['TO_FARMER', 'FROM_FARMER'], required: true }, amountPaise: paise, method: { type: String, required: true }, reference: { type: String, default: '', maxlength: 80 }, idempotencyKey: { type: String, default: undefined } },
+  {
+    ...entry,
+    code: { type: String, default: '' },
+    direction: { type: String, enum: ['TO_FARMER', 'FROM_FARMER'], required: true },
+    mode: { type: String, enum: ['BIOGAS_RECEIVABLE', 'DUNG_PAYABLE', 'COMBINED', ''], default: '' },
+    amountPaise: paise,
+    method: { type: String, required: true },
+    reference: { type: String, default: '', maxlength: 80 },
+    proof: { key: String, name: String, mime: String, size: Number },
+    allocationsSummary: [
+      {
+        _id: false,
+        targetKind: { type: String, default: '' },
+        targetId: { type: mongoose.Schema.Types.ObjectId, default: null },
+        targetCode: { type: String, default: '' },
+        amountPaise: { type: Number, default: 0 },
+      },
+    ],
+    idempotencyKey: { type: String, default: undefined },
+  },
   { timestamps: true }
 );
 paymentSchema.index({ farmer: 1, idempotencyKey: 1 }, { unique: true, partialFilterExpression: { idempotencyKey: { $type: 'string' } } });

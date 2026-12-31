@@ -6,6 +6,8 @@ import { Badge, Empty, Field, Notice, Spinner, btnGhost, btnPrimary, inputCls, t
 import BiogasBill from '../components/BiogasBill';
 import BiogasReadings from '../components/BiogasReadings';
 import { Balance, InvoiceButton, EXPENSE_TONE, ChosenFile, FarmerSheet, METHODS, Modal, ProofViewer, TYPE_LABEL, day, inr, num } from '../components/FarmerLogUi';
+import FarmerDetailsModal from '../components/FarmerDetailsModal';
+import CollectPaymentModal from '../../admin/employees/components/farmerLedger/CollectPaymentModal';
 
 const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
 const gas = (f) => f.type !== 'DUNG';
@@ -212,14 +214,25 @@ const Farmers = () => {
           <div className="flex flex-wrap gap-2">
             {f.active && gas(f) && <button type="button" className={btnPrimary} onClick={() => setOpen({ kind: 'reading', farmer: f })} data-testid="add-reading">Gas reading</button>}
             {f.active && dung(f) && <Link to="/employee/dung-purchase" state={{ farmer: { name: f.name, phone: f.phone, village: f.village } }} className={`${btnGhost} no-underline`}>Dung entry</Link>}
-            <button type="button" className={btnGhost} onClick={() => setOpen({ kind: 'payment', farmer: f })} data-testid="add-payment">Payment</button>
-            <button type="button" className={btnGhost} onClick={() => setOpen({ kind: 'sheet', farmer: f })} data-testid="open-sheet">Monthly sheet</button>
+            <button type="button" className={btnPrimary} onClick={() => setOpen({ kind: 'collect', farmer: f })} data-testid="open-collect">Collect / Pay</button>
+            <button type="button" className={btnGhost} onClick={() => setOpen({ kind: 'view', farmer: f })} data-testid="view-farmer">View</button>
           </div>
         </div>
       ))}
       {open?.kind === 'new' && <NewFarmer onClose={close} />}
       {open?.kind === 'reading' && <NewReading farmer={open.farmer} onClose={close} />}
       {open?.kind === 'payment' && <NewPayment farmer={open.farmer} onClose={close} onPaid={(id) => setDone({ farmer: open.farmer, id })} />}
+      {open?.kind === 'collect' && <CollectPaymentModal service={service} farmer={open.farmer} allowCombined={false} onClose={close} />}
+      {open?.kind === 'view' && (
+        <FarmerDetailsModal
+          service={service}
+          farmer={open.farmer}
+          canManage={false}
+          onQuickPayment={(fm) => setOpen({ kind: 'payment', farmer: fm })}
+          onClose={() => setOpen(null)}
+          onChanged={load}
+        />
+      )}
       {done && <PaymentDone {...done} onClose={() => setDone(null)} />}
       {open?.kind === 'sheet' && <Modal wide title={`${open.farmer.name} · monthly sheet`} onClose={() => setOpen(null)}><FarmerSheet service={service} farmerId={open.farmer.id} canCancel onChanged={load} /></Modal>}
     </div>

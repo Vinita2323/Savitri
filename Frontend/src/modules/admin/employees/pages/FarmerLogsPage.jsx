@@ -6,6 +6,11 @@ import { Badge, Card, Empty, Field, Notice, Spinner, btnDanger, btnGhost, btnPri
 import BiogasBill from '../../../employee/components/BiogasBill';
 import BiogasReadings from '../../../employee/components/BiogasReadings';
 import { Balance, InvoiceButton, EXPENSE_TONE, FarmerSheet, Modal, ProofViewer, TYPE_LABEL, day, inr, num } from '../../../employee/components/FarmerLogUi';
+import FarmerLedgerDrawer from '../components/farmerLedger/FarmerLedgerDrawer';
+import CollectPaymentModal from '../components/farmerLedger/CollectPaymentModal';
+import OpeningBalanceModal from '../components/farmerLedger/OpeningBalanceModal';
+import BiogasSalesTab from '../components/farmerLedger/BiogasSalesTab';
+import FarmerLedgerReportsTab from '../components/farmerLedger/FarmerLedgerReportsTab';
 
 const th = 'px-3 py-2';
 
@@ -194,13 +199,23 @@ const Farmers = ({ brand }) => {
                   <td className={th}><Badge tone={f.active ? 'blue' : 'slate'}>{f.active ? TYPE_LABEL[f.type] : 'Stopped'}</Badge></td>
                   <td className={th}>{f.type === 'DUNG' ? '—' : num(f.lastReading)}</td><td className={th}>{f.type === 'DUNG' ? '—' : inr(f.gasRatePaise)}</td>
                   <td className={`${th} whitespace-nowrap`}><Balance paise={f.balancePaise} /></td>
-                  <td className={`${th} whitespace-nowrap`}><button type="button" className={btnGhost} onClick={() => setOpen({ kind: 'sheet', farmer: f })} data-testid="open-sheet">Monthly sheet</button> <button type="button" className={btnGhost} onClick={() => setOpen({ kind: 'edit', farmer: f })}>Edit</button> <button type="button" data-perm="employees.manage" data-testid="farmer-delete" className={btnDanger} onClick={() => setOpen({ kind: 'delete', farmer: f })}>Delete</button></td>
+                  <td className={`${th} whitespace-nowrap`}>
+                    <button type="button" className={btnGhost} onClick={() => setOpen({ kind: 'ledger', farmer: f })} data-testid="open-ledger">Ledger</button>{' '}
+                    <button type="button" data-perm="employees.manage" className={btnPrimary} onClick={() => setOpen({ kind: 'collect', farmer: f })} data-testid="open-collect">Collect / Pay</button>{' '}
+                    <button type="button" data-perm="employees.manage" className={btnGhost} onClick={() => setOpen({ kind: 'opening', farmer: f })} data-testid="open-opening">Prev. Dues</button>{' '}
+                    <button type="button" className={btnGhost} onClick={() => setOpen({ kind: 'sheet', farmer: f })} data-testid="open-sheet">Monthly sheet</button>{' '}
+                    <button type="button" className={btnGhost} onClick={() => setOpen({ kind: 'edit', farmer: f })}>Edit</button>{' '}
+                    <button type="button" data-perm="employees.manage" data-testid="farmer-delete" className={btnDanger} onClick={() => setOpen({ kind: 'delete', farmer: f })}>Delete</button>
+                  </td>
                 </tr>
               ))}</tbody>
             </table></div>
           )}
         </Card>
       )}
+      {open?.kind === 'ledger' && <FarmerLedgerDrawer service={service} farmer={open.farmer} onClose={() => setOpen(null)} onChanged={load} />}
+      {open?.kind === 'collect' && <CollectPaymentModal service={service} farmer={open.farmer} onClose={(saved) => { setOpen(null); if (saved) load(); }} />}
+      {open?.kind === 'opening' && <OpeningBalanceModal service={service} farmer={open.farmer} mode="create" onClose={(saved) => { setOpen(null); if (saved) load(); }} />}
       {open?.kind === 'sheet' && <Modal wide title={`${open.farmer.name} · monthly sheet`} onClose={() => setOpen(null)}><FarmerSheet service={service} farmerId={open.farmer.id} canCancel onChanged={load} /></Modal>}
       {open?.kind === 'edit' && <EditFarmer farmer={open.farmer} onClose={(saved) => { setOpen(null); if (saved) load(); }} />}
       {open?.kind === 'delete' && (
@@ -405,7 +420,7 @@ export const FarmerLogsPage = ({ onNavigate }) => {
   const { activeBrandId, brandsList } = useEmployee();
   const [tab, setTab] = useState('expenses');
   const superAdmin = window.location.pathname.startsWith('/super-admin');
-  const tabs = [['expenses', 'Site expenses'], ['farmers', 'Farmers'], ['readings', 'Biogas reading'], ['rates', 'Standard rates'], ...(superAdmin ? [['categories', 'Categories']] : [])];
+  const tabs = [['expenses', 'Site expenses'], ['farmers', 'Farmers'], ['readings', 'Biogas reading'], ['biogas-sales', 'Biogas sales'], ['reports', 'Ledger reports'], ['rates', 'Standard rates'], ...(superAdmin ? [['categories', 'Categories']] : [])];
   return (
     <div className="min-h-screen bg-slate-50 pb-10">
       <EmployeeHeader activeTabName="farmer-logs" onNavigate={onNavigate} />
@@ -422,6 +437,8 @@ export const FarmerLogsPage = ({ onNavigate }) => {
         {tab === 'expenses' && <Expenses brand={activeBrandId} />}
         {tab === 'farmers' && <Farmers brand={activeBrandId} />}
         {tab === 'readings' && <Readings brand={activeBrandId} />}
+        {tab === 'biogas-sales' && <BiogasSalesTab service={service} brand={activeBrandId} />}
+        {tab === 'reports' && <FarmerLedgerReportsTab service={service} brand={activeBrandId} />}
         {tab === 'rates' && <StandardRates brand={activeBrandId} brandsList={brandsList} />}
         {tab === 'categories' && superAdmin && <Categories />}
       </div>

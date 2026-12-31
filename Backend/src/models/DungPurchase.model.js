@@ -23,6 +23,8 @@ const schema = new mongoose.Schema(
     idempotencyKey: { type: String, default: undefined },
 
     purchaseDate: { type: String, required: true, index: true }, // YYYY-MM-DD (IST)
+    dueDate: { type: String, default: '' }, // optional YYYY-MM-DD (IST)
+    farmerRef: { type: mongoose.Schema.Types.ObjectId, ref: 'Farmer', default: null, index: true },
     farmer: {
       name: { type: String, required: true, trim: true, maxlength: 100 },
       phone: { type: String, default: '', trim: true, maxlength: 20 },

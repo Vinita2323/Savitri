@@ -52,6 +52,33 @@ const serviceFor = (base) => ({
   withdrawExpense: (id) => call(API.delete(`${base}/expenses/${id}`), 'Could not remove the expense'),
   decideExpense: (id, decision, reason) => call(API.put(`${base}/expenses/${id}/${decision}`, { reason }), 'Could not save the decision'),
   deleteExpense: (id) => call(API.delete(`${base}/expenses/${id}`), 'Could not delete the expense'),
+  // Opening balances / previous dues
+  openingBalances: (farmerId) => call(API.get(`${base}/farmers/${farmerId}/opening-balances`), 'Could not load opening balances'),
+  addOpeningBalance: (farmerId, body, file = null) => {
+    const [data, cfg] = readingPayload(body, file);
+    return call(API.post(`${base}/farmers/${farmerId}/opening-balances`, data, cfg), 'Could not save the opening balance');
+  },
+  convertLegacyOpening: (farmerId, body) => call(API.post(`${base}/farmers/${farmerId}/opening-balances/convert-legacy`, body), 'Could not convert legacy opening balance'),
+  adjustOpeningBalance: (id, body) => call(API.post(`${base}/opening-balances/${id}/adjust`, body), 'Could not adjust the opening balance'),
+  openingProof: (id) => blob(`${base}/opening-balances/${id}/proof`),
+  // Biogas sales
+  biogasSales: (params) => call(API.get(`${base}/biogas-sales`, { params }), 'Could not load biogas sales'),
+  addBiogasSale: (body, file = null) => {
+    const [data, cfg] = readingPayload(body, file);
+    return call(API.post(`${base}/biogas-sales`, data, cfg), 'Could not save the biogas sale');
+  },
+  cancelBiogasSale: (id, reason) => call(API.put(`${base}/biogas-sales/${id}/cancel`, { reason }), 'Could not cancel the biogas sale'),
+  biogasSaleProof: (id) => blob(`${base}/biogas-sales/${id}/proof`),
+  // FIFO payment collection & preview
+  previewPayment: (farmerId, body) => call(API.post(`${base}/farmers/${farmerId}/payments/preview`, body), 'Could not preview payment adjustment'),
+  collectPayment: (farmerId, body, file = null) => {
+    const [data, cfg] = readingPayload(body, file);
+    return call(API.post(`${base}/farmers/${farmerId}/payments/collect`, data, cfg), 'Could not save the payment');
+  },
+  paymentProof: (id) => blob(`${base}/farmer-payments/${id}/proof`),
+  // Ledger & reports
+  farmerLedger: (farmerId, params) => call(API.get(`${base}/farmers/${farmerId}/ledger`, { params }), 'Could not load farmer ledger'),
+  farmerReports: (params) => call(API.get(`${base}/farmer-reports`, { params }), 'Could not load ledger reports'),
 });
 
 export const employeeFarmerService = serviceFor('/employee-portal');
