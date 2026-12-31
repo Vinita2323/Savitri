@@ -91,16 +91,16 @@ const Expenses = ({ brand }) => {
       {data && (
         <Card title={`Approved ${inr(data.totals.approvedPaise)} · Waiting ${inr(data.totals.pendingPaise)}`}>
           {data.expenses.length === 0 ? <Empty>No expenses.</Empty> : (
-            <div className="overflow-x-auto"><table className="w-full text-sm">
-              <thead><tr className="text-left text-xs text-slate-500">{['Date', 'Employee', 'Brand', 'Category', 'Details', 'Amount', 'Payment', 'Proof', 'Status'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
+            <div className="overflow-auto max-h-[68vh] rounded-xl border border-slate-200"><table className="w-full text-sm border-separate border-spacing-0">
+              <thead className="sticky top-0 z-10 bg-slate-50"><tr className="text-left text-xs text-slate-600">{['Date', 'Employee', 'Brand', 'Category', 'Details', 'Amount', 'Payment', 'Proof', 'Status'].map((h) => <th key={h} className={`${th} bg-slate-50 border-b border-slate-200 whitespace-nowrap`}>{h}</th>)}</tr></thead>
               <tbody>{data.expenses.map((x) => (
-                <tr key={x.id} className="border-t border-slate-100" data-testid="expense-row">
-                  <td className={`${th} whitespace-nowrap`}>{day(x.date)}</td><td className={th}>{x.employeeName}<span className="block text-xs text-slate-400">{x.employeeCode}</span></td><td className={th}>{x.brandName}{x.sellerName && <span className="block text-xs text-slate-500">Seller: {x.sellerName}</span>}</td><td className={th}>{x.categoryLabel}</td>
-                  <td className={th}>{x.note || '—'}{x.rejectReason && <span className="block text-xs text-rose-600">{x.rejectReason}</span>}</td>
-                  <td className={`${th} font-bold whitespace-nowrap`}>{inr(x.amountPaise)}</td>
-                  <td className={`${th} whitespace-nowrap`}>{x.payment ? <><span className="block text-xs font-semibold text-emerald-700">Paid {day(x.payment.paidOn)}</span><InvoiceButton load={() => service.expenseInvoice(x.id)} name={x.payment.code} /></> : <span className="text-xs font-semibold text-amber-700">Not paid</span>}</td>
-                  <td className={th}><span className="flex flex-wrap gap-1">{x.proofs.map((p, n) => <button key={n} type="button" className={btnGhost} data-testid="view-proof" title={p.name} onClick={() => run(async () => setViewing({ blob: await service.proof(x.id, n), name: p.name }))}>{x.proofs.length > 1 ? n + 1 : 'View'}</button>)}</span></td>
-                  <td className={th}><span className="flex flex-wrap items-center gap-2">{x.status === 'PENDING' ? (
+                <tr key={x.id} className="odd:bg-white even:bg-slate-50/60 hover:bg-emerald-50/30" data-testid="expense-row">
+                  <td className={`${th} border-b border-slate-100 whitespace-nowrap`}>{day(x.date)}</td><td className={`${th} border-b border-slate-100`}>{x.employeeName}<span className="block text-xs text-slate-400">{x.employeeCode}</span></td><td className={`${th} border-b border-slate-100`}>{x.brandName}{x.sellerName && <span className="block text-xs text-slate-500">Seller: {x.sellerName}</span>}</td><td className={`${th} border-b border-slate-100`}>{x.categoryLabel}</td>
+                  <td className={`${th} border-b border-slate-100`}>{x.note || '—'}{x.rejectReason && <span className="block text-xs text-rose-600">{x.rejectReason}</span>}</td>
+                  <td className={`${th} border-b border-slate-100 font-bold whitespace-nowrap`}>{inr(x.amountPaise)}</td>
+                  <td className={`${th} border-b border-slate-100 whitespace-nowrap`}>{x.payment ? <><span className="block text-xs font-semibold text-emerald-700">Paid {day(x.payment.paidOn)}</span><InvoiceButton load={() => service.expenseInvoice(x.id)} name={x.payment.code} /></> : <span className="text-xs font-semibold text-amber-700">Not paid</span>}</td>
+                  <td className={`${th} border-b border-slate-100`}><span className="flex flex-wrap gap-1">{x.proofs.map((p, n) => <button key={n} type="button" className={btnGhost} data-testid="view-proof" title={p.name} onClick={() => run(async () => setViewing({ blob: await service.proof(x.id, n), name: p.name }))}>{x.proofs.length > 1 ? n + 1 : 'View'}</button>)}</span></td>
+                  <td className={`${th} border-b border-slate-100`}><span className="flex flex-wrap items-center gap-2">{x.status === 'PENDING' ? (
                     <>
                       <button type="button" className={btnPrimary} disabled={busy} data-testid="approve" onClick={() => run(async () => { await service.decideExpense(x.id, 'approve'); await load(); })}>Approve</button>
                       <button type="button" className={btnDanger} disabled={busy} onClick={() => { setReject(x); setReason(''); }}>Reject</button>
@@ -191,21 +191,32 @@ const Farmers = ({ brand }) => {
       {farmers && (
         <Card title={`Farmers (${farmers.length})`}>
           {farmers.length === 0 ? <Empty>No farmers yet. Employees add them in the Employee app.</Empty> : (
-            <div className="overflow-x-auto"><table className="w-full text-sm">
-              <thead><tr className="text-left text-xs text-slate-500">{['Farmer', 'Brand', 'Type', 'Meter', 'Gas rate', 'Balance', ''].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
+            <div className="overflow-auto max-h-[68vh] rounded-xl border border-slate-200"><table className="w-full text-sm border-separate border-spacing-0">
+              <thead className="sticky top-0 z-10 bg-slate-50"><tr className="text-left text-xs text-slate-600">{['Farmer', 'Brand', 'Type', 'Meter No. / Reading', 'Gas rate', 'Balance', 'Actions'].map((h) => <th key={h} className={`${th} bg-slate-50 border-b border-slate-200 whitespace-nowrap`}>{h}</th>)}</tr></thead>
               <tbody>{farmers.map((f) => (
-                <tr key={f.id} className="border-t border-slate-100" data-testid="farmer-row">
-                  <td className={`${th} font-semibold`}>{f.name}<span className="block text-xs font-normal text-slate-400">{[f.village, f.phone].filter(Boolean).join(' · ')}</span></td><td className={th}>{f.brandName}</td>
-                  <td className={th}><Badge tone={f.active ? 'blue' : 'slate'}>{f.active ? TYPE_LABEL[f.type] : 'Stopped'}</Badge></td>
-                  <td className={th}>{f.type === 'DUNG' ? '—' : num(f.lastReading)}</td><td className={th}>{f.type === 'DUNG' ? '—' : inr(f.gasRatePaise)}</td>
-                  <td className={`${th} whitespace-nowrap`}><Balance paise={f.balancePaise} /></td>
-                  <td className={`${th} whitespace-nowrap`}>
-                    <button type="button" className={btnGhost} onClick={() => setOpen({ kind: 'ledger', farmer: f })} data-testid="open-ledger">Ledger</button>{' '}
-                    <button type="button" data-perm="employees.manage" className={btnPrimary} onClick={() => setOpen({ kind: 'collect', farmer: f })} data-testid="open-collect">Collect / Pay</button>{' '}
-                    <button type="button" data-perm="employees.manage" className={btnGhost} onClick={() => setOpen({ kind: 'opening', farmer: f })} data-testid="open-opening">Prev. Dues</button>{' '}
-                    <button type="button" className={btnGhost} onClick={() => setOpen({ kind: 'sheet', farmer: f })} data-testid="open-sheet">Monthly sheet</button>{' '}
-                    <button type="button" className={btnGhost} onClick={() => setOpen({ kind: 'edit', farmer: f })}>Edit</button>{' '}
-                    <button type="button" data-perm="employees.manage" data-testid="farmer-delete" className={btnDanger} onClick={() => setOpen({ kind: 'delete', farmer: f })}>Delete</button>
+                <tr key={f.id} className="odd:bg-white even:bg-slate-50/60 hover:bg-emerald-50/30" data-testid="farmer-row">
+                  <td className={`${th} border-b border-slate-100 font-semibold whitespace-nowrap`}>{f.name}<span className="block text-xs font-normal text-slate-400">{[f.village, f.phone].filter(Boolean).join(' · ')}</span></td>
+                  <td className={`${th} border-b border-slate-100 whitespace-nowrap`}>{f.brandName}</td>
+                  <td className={`${th} border-b border-slate-100 whitespace-nowrap`}><Badge tone={f.active ? 'blue' : 'slate'}>{f.active ? TYPE_LABEL[f.type] : 'Stopped'}</Badge></td>
+                  <td className={`${th} border-b border-slate-100 whitespace-nowrap`}>
+                    {f.type === 'DUNG' ? '—' : (
+                      <>
+                        <span className="font-semibold text-slate-800">{f.meterNo || '—'}</span>
+                        <span className="block text-xs text-slate-400">Reading: {num(f.lastReading)}</span>
+                      </>
+                    )}
+                  </td>
+                  <td className={`${th} border-b border-slate-100 whitespace-nowrap`}>{f.type === 'DUNG' ? '—' : inr(f.gasRatePaise)}</td>
+                  <td className={`${th} border-b border-slate-100 whitespace-nowrap`}><Balance paise={f.balancePaise} /></td>
+                  <td className={`${th} border-b border-slate-100`}>
+                    <div className="flex flex-wrap gap-1.5 min-w-[240px]">
+                      <button type="button" className={`${btnGhost} !px-2.5 !py-1.5 !text-xs`} onClick={() => setOpen({ kind: 'ledger', farmer: f })} data-testid="open-ledger">Ledger</button>
+                      <button type="button" data-perm="employees.manage" className={`${btnPrimary} !px-2.5 !py-1.5 !text-xs`} onClick={() => setOpen({ kind: 'collect', farmer: f })} data-testid="open-collect">Collect / Pay</button>
+                      <button type="button" data-perm="employees.manage" className={`${btnGhost} !px-2.5 !py-1.5 !text-xs`} onClick={() => setOpen({ kind: 'opening', farmer: f })} data-testid="open-opening">Prev. Dues</button>
+                      <button type="button" className={`${btnGhost} !px-2.5 !py-1.5 !text-xs`} onClick={() => setOpen({ kind: 'sheet', farmer: f })} data-testid="open-sheet">Monthly sheet</button>
+                      <button type="button" className={`${btnGhost} !px-2.5 !py-1.5 !text-xs`} onClick={() => setOpen({ kind: 'edit', farmer: f })}>Edit</button>
+                      <button type="button" data-perm="employees.manage" data-testid="farmer-delete" className={`${btnDanger} !px-2.5 !py-1.5 !text-xs`} onClick={() => setOpen({ kind: 'delete', farmer: f })}>Delete</button>
+                    </div>
                   </td>
                 </tr>
               ))}</tbody>

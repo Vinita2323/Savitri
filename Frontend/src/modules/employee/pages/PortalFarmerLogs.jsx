@@ -207,7 +207,7 @@ const Farmers = () => {
       {shown.map((f) => (
         <div key={f.id} className="rounded-2xl border border-slate-200 bg-white p-4 flex flex-col gap-2" data-testid="farmer-card">
           <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0"><p className="m-0 font-bold text-slate-900">{f.name}</p><p className="m-0 text-xs text-slate-500">{[f.village, f.phone].filter(Boolean).join(' · ') || '—'}{gas(f) && ` · Meter ${num(f.lastReading)}`}</p></div>
+            <div className="min-w-0"><p className="m-0 font-bold text-slate-900">{f.name}</p><p className="m-0 text-xs text-slate-500">{[f.village, f.phone].filter(Boolean).join(' · ') || '—'}{gas(f) && `${f.meterNo ? ` · Meter #${f.meterNo}` : ''} · Reading ${num(f.lastReading)}`}</p></div>
             <Badge tone={f.active ? 'blue' : 'slate'}>{f.active ? TYPE_LABEL[f.type] : 'Stopped'}</Badge>
           </div>
           <p className="m-0 text-[13px]"><Balance paise={f.balancePaise} /></p>
