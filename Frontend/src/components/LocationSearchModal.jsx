@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Search, MapPin, Navigation, X, Check, Loader2, AlertCircle, Building2, ChevronRight } from 'lucide-react';
+import { Search, MapPin, Navigation, X, Check, Loader2, AlertCircle, Building2, ChevronRight, Store } from 'lucide-react';
 import { MapService } from '../services/MapService';
+import BrandPickerPanel from './BrandPickerPanel';
 
 /**
  * Reusable Mobile-First Google Places Location Autocomplete & Search Modal.
@@ -21,7 +22,9 @@ const LocationSearchModal = ({
   placeholder = 'Search street, building, area, landmark... / सड़क, भवन, क्षेत्र, लैंडमार्क खोजें...',
   initialLocation = null,
   accentColor = '#047857',
+  showBrands = false,
 }) => {
+  const [activeTab, setActiveTab] = useState(showBrands ? 'brands' : 'address');
   const [query, setQuery] = useState('');
   const [predictions, setPredictions] = useState([]);
   const [searching, setSearching] = useState(false);
@@ -38,6 +41,7 @@ const LocationSearchModal = ({
       setErrorMsg('');
       setQuery('');
       setPredictions([]);
+      if (showBrands) setActiveTab('brands');
       if (initialLocation && (initialLocation.address || initialLocation.formattedAddress)) {
         setSelectedLocation(initialLocation);
       } else {
@@ -139,11 +143,17 @@ const LocationSearchModal = ({
         <div className="px-5 py-4 flex items-center justify-between border-b border-slate-100 shrink-0">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl flex items-center justify-center text-white" style={{ backgroundColor: accentColor }}>
-              <MapPin size={18} />
+              {showBrands && activeTab === 'brands' ? <Store size={18} /> : <MapPin size={18} />}
             </div>
             <div>
-              <h2 className="text-[16px] font-extrabold text-slate-900 m-0 leading-tight">{title}</h2>
-              <span className="text-[11px] font-semibold text-slate-400">Powered by Google Maps / गूगल मैप्स द्वारा संचालित</span>
+              <h2 className="text-[16px] font-extrabold text-slate-900 m-0 leading-tight">
+                {showBrands && activeTab === 'brands' ? 'Select Brand / Store' : title}
+              </h2>
+              <span className="text-[11px] font-semibold text-slate-400">
+                {showBrands && activeTab === 'brands'
+                  ? 'Choose a brand to view its sellers and products'
+                  : 'Powered by Google Maps / गूगल मैप्स द्वारा संचालित'}
+              </span>
             </div>
           </div>
           <button 
@@ -155,6 +165,43 @@ const LocationSearchModal = ({
           </button>
         </div>
 
+        {/* Optional Brand / Address Tab Switcher (only on customer header) */}
+        {showBrands && (
+          <div className="px-4 pt-3 pb-2 bg-white border-b border-slate-100 shrink-0">
+            <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-xl">
+              <button
+                type="button"
+                onClick={() => setActiveTab('brands')}
+                data-testid="tab-select-brand"
+                className={`py-2 text-xs font-bold rounded-lg border-0 cursor-pointer flex items-center justify-center gap-1.5 transition-all ${
+                  activeTab === 'brands' ? 'bg-white text-slate-900 shadow-xs' : 'bg-transparent text-slate-500'
+                }`}
+              >
+                <Store size={14} /> Select Brand
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('address')}
+                data-testid="tab-search-address"
+                className={`py-2 text-xs font-bold rounded-lg border-0 cursor-pointer flex items-center justify-center gap-1.5 transition-all ${
+                  activeTab === 'address' ? 'bg-white text-slate-900 shadow-xs' : 'bg-transparent text-slate-500'
+                }`}
+              >
+                <MapPin size={14} /> Search Address
+              </button>
+            </div>
+          </div>
+        )}
+
+        {showBrands && activeTab === 'brands' ? (
+          <BrandPickerPanel
+            accentColor={accentColor}
+            initialBrandId={initialLocation?.brandId || ''}
+            onSelectBrand={onSelect}
+            onClose={onClose}
+          />
+        ) : (
+        <>
         {/* Search Input Box */}
         <div className="p-4 bg-slate-50 border-b border-slate-100 shrink-0 space-y-2.5">
           <div className="relative flex items-center bg-white border-2 rounded-2xl shadow-2xs transition-all focus-within:ring-2" style={{ borderColor: accentColor }}>
@@ -309,6 +356,8 @@ const LocationSearchModal = ({
             Confirm This Location / इस स्थान की पुष्टि करें
           </button>
         </div>
+        </>
+        )}
       </div>
     </div>
   );

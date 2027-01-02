@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Building2, ChevronDown, Plus, Settings, Layers } from 'lucide-react';
+import { Building2, ChevronDown, Plus, Settings, Search, X } from 'lucide-react';
 import { useSuperAdmin } from '../context/SuperAdminContext';
 
 /**
@@ -24,7 +24,23 @@ export const SuperAdminBrandSwitcher = ({ collapsed = false }) => {
   }, [brands]);
 
   const [open, setOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
   const rootRef = useRef(null);
+  const searchInputRef = useRef(null);
+
+  const filteredBrands = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return activeBrands;
+    return activeBrands.filter((b) =>
+      `${b.name || ''} ${b.city || ''} ${b.code || ''} ${b.brandId || ''}`.toLowerCase().includes(q)
+    );
+  }, [activeBrands, searchQuery]);
+
+  const showAllOption = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return true;
+    return 'all regions consolidated all india hubs all-in'.includes(q);
+  }, [searchQuery]);
 
   useEffect(() => {
     const onDoc = (e) => {
@@ -35,11 +51,20 @@ export const SuperAdminBrandSwitcher = ({ collapsed = false }) => {
   }, []);
 
   useEffect(() => {
+    if (open) {
+      setTimeout(() => searchInputRef.current?.focus(), 50);
+    } else {
+      setSearchQuery('');
+    }
+  }, [open]);
+
+  useEffect(() => {
     if (collapsed || !sidebarOpen) setOpen(false);
   }, [collapsed, sidebarOpen]);
 
   const handleSelectScope = (id) => {
     setSelectedBrandId(id);
+    setSearchQuery('');
     setOpen(false);
   };
 
@@ -66,8 +91,35 @@ export const SuperAdminBrandSwitcher = ({ collapsed = false }) => {
         </span>
       </div>
 
+      {/* Search Brands Input */}
+      <div className="border-b border-slate-100 px-2.5 py-2 bg-slate-50/60">
+        <div className="relative flex items-center">
+          <Search size={14} className="pointer-events-none absolute left-2.5 text-slate-400" />
+          <input
+            ref={searchInputRef}
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search brand, city or code..."
+            data-testid="brand-switcher-search"
+            className="w-full rounded-lg border border-slate-200 bg-white py-1.5 pl-8 pr-7 text-xs font-medium text-slate-800 outline-none placeholder:text-slate-400 focus:border-[#79B433] focus:ring-2 focus:ring-[#79B433]/20"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => { setSearchQuery(''); searchInputRef.current?.focus(); }}
+              aria-label="Clear brand search"
+              className="absolute right-2 cursor-pointer border-none bg-transparent p-0.5 text-slate-400 hover:text-slate-600"
+            >
+              <X size={13} />
+            </button>
+          )}
+        </div>
+      </div>
+
       <div className="max-h-64 overflow-y-auto py-1">
         {/* Consolidated Option */}
+        {showAllOption && (
         <button
           type="button"
           onClick={() => handleSelectScope('ALL')}
@@ -90,8 +142,9 @@ export const SuperAdminBrandSwitcher = ({ collapsed = false }) => {
             {selectedBrandId === 'ALL' ? <span className="h-2 w-2 rounded-full bg-[#79B433]" /> : null}
           </span>
         </button>
+        )}
 
-        <div className="my-1 border-t border-slate-100" />
+        {showAllOption && <div className="my-1 border-t border-slate-100" />}
 
         {activeBrands.length === 0 ? (
           <div className="px-3 py-4 text-center">
@@ -107,8 +160,19 @@ export const SuperAdminBrandSwitcher = ({ collapsed = false }) => {
               Activate Brands
             </button>
           </div>
+        ) : filteredBrands.length === 0 ? (
+          <div className="px-3 py-5 text-center">
+            <p className="text-xs font-semibold text-slate-600">No brands match "{searchQuery}"</p>
+            <button
+              type="button"
+              onClick={() => { setSearchQuery(''); searchInputRef.current?.focus(); }}
+              className="mt-1.5 cursor-pointer border-none bg-transparent text-[11px] font-bold text-[#79B433] hover:underline"
+            >
+              Clear search
+            </button>
+          </div>
         ) : (
-          activeBrands.map((brand) => {
+          filteredBrands.map((brand) => {
             const active = brand.id === selectedBrandId || brand.brandId === selectedBrandId;
             const radius = brand.operatingRadiusKm !== undefined ? brand.operatingRadiusKm : 25;
             return (

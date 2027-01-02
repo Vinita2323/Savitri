@@ -305,7 +305,7 @@ const limitedBrandIds = async (req) => {
 export const getProducts = async (req, res) => {
   try {
     const now = Date.now();
-    const { category, subCategory, section, search, sellerId, seller, lat, lng, latitude, longitude, admin, all } = req.query;
+    const { category, subCategory, section, search, sellerId, seller, brandId: queryBrandId, lat, lng, latitude, longitude, admin, all } = req.query;
 
     const userLat = lat !== undefined ? lat : latitude;
     const userLng = lng !== undefined ? lng : longitude;
@@ -400,6 +400,15 @@ export const getProducts = async (req, res) => {
       if (req.query.source === 'bulk') query.source = 'bulk';
       if (req.query.stockState === 'out') query.stock = { $lte: 0 };
       if (req.query.stockState === 'in') query.stock = { $gt: 0 };
+    } else if (!isAdminOrInternal && queryBrandId && String(queryBrandId).trim() && String(queryBrandId).trim().toUpperCase() !== 'ALL') {
+      // Customer explicitly picked a brand from the storefront brand picker: show all published products from that brand's sellers
+      const brandSellers = await Seller.find({
+        brandId: String(queryBrandId).trim(),
+        $or: [{ status: 'approved' }, { accountStatus: 'approved' }],
+        status: { $nin: ['rejected', 'suspended'] },
+        accountStatus: { $nin: ['rejected', 'suspended'] },
+      }).select('_id').lean();
+      query.sellerId = { $in: brandSellers.map((x) => x._id) };
     } else if (isValidCoordinate(userLat, userLng)) {
       // Customer Storefront: Find sellers covering this user's location based on each seller's serviceRadius
       const { eligibleSellerIds, eligibleSellerNames } = await getEligibleSellersForLocation(userLat, userLng);

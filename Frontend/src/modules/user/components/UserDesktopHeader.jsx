@@ -390,7 +390,7 @@ const UserDesktopHeader = () => {
         </div>
       </header>
 
-      {/* Google Maps Location Search Modal */}
+      {/* Google Maps Location & Brand Search Modal */}
       {showLocationModal && (
         <LocationSearchModal
           isOpen={showLocationModal}
@@ -399,6 +399,7 @@ const UserDesktopHeader = () => {
           initialLocation={locationContext?.currentLocation}
           accentColor="#689A2B"
           title="Select Delivery Address"
+          showBrands
         />
       )}
     </>

@@ -23,7 +23,7 @@ export const invalidatePublicSellersCache = () => {
 // @access  Public
 router.get('/', async (req, res) => {
   try {
-    const { category, search, lat, lng, latitude, longitude, admin, all } = req.query;
+    const { category, search, brandId, lat, lng, latitude, longitude, admin, all } = req.query;
     const userLat = lat !== undefined ? lat : latitude;
     const userLng = lng !== undefined ? lng : longitude;
     const isAdminOrInternal = admin === 'true' || all === 'true' || req.headers['x-admin-request'] === 'true' || req.user?.role === 'admin';
@@ -33,6 +33,46 @@ router.get('/', async (req, res) => {
     const cached = publicSellersCache.get(cacheKey);
     if (cached && (now - cached.timestamp < 10000) && !req.query.fresh) {
       return res.status(200).json(cached.data);
+    }
+
+    // 0. Explicit brand filter (customer chose a specific brand from the header brand picker)
+    if (brandId && String(brandId).trim() && String(brandId).trim().toUpperCase() !== 'ALL') {
+      const bQuery = {
+        brandId: String(brandId).trim(),
+        $or: [{ status: 'approved' }, { accountStatus: 'approved' }],
+        status: { $nin: ['rejected', 'suspended'] },
+        accountStatus: { $nin: ['rejected', 'suspended'] },
+      };
+      if (search) bQuery.businessName = { $regex: search, $options: 'i' };
+      if (category && category.toLowerCase() !== 'all') bQuery.categories = { $regex: category, $options: 'i' };
+      const dbSellers = await Seller.find(bQuery)
+        .select('businessName ownerName businessType storeLogo tagline warehouseLocation location serviceRadius categories isVerified status isOnline rating reviewsCount createdAt')
+        .sort({ businessName: 1 })
+        .lean();
+      const mapped = dbSellers.map((plain) => ({
+        _id: String(plain._id),
+        id: String(plain._id),
+        businessName: plain.businessName || 'Store',
+        ownerName: plain.ownerName || '',
+        businessType: plain.businessType || 'Retail Store',
+        tagline: plain.tagline || 'Quality groceries & daily essentials',
+        storeLogo: (plain.storeLogo && typeof plain.storeLogo === 'string' && !plain.storeLogo.startsWith('data:image/'))
+          ? plain.storeLogo
+          : 'https://images.unsplash.com/photo-1472851294608-062f824d29cc?w=160&auto=format&fit=crop&q=80',
+        banner: 'https://images.unsplash.com/photo-1578916171728-46686eac8d58?w=800&auto=format&fit=crop&q=80',
+        categories: plain.categories && plain.categories.length > 0 ? plain.categories : ['Groceries', 'Daily Needs'],
+        rating: plain.rating || 4.8,
+        reviewsCount: plain.reviewsCount || 120,
+        deliveryTime: '15-25 min',
+        distance: 'Brand Store',
+        serviceRadius: plain.serviceRadius || 5,
+        warehouseLocation: plain.warehouseLocation || { storeAddress: 'Local Store', city: plain.city || 'City' },
+        isVerified: plain.isVerified || plain.status === 'approved',
+        status: plain.status || 'approved',
+      }));
+      const payload = { success: true, count: mapped.length, sellers: mapped };
+      publicSellersCache.set(cacheKey, { data: payload, timestamp: now });
+      return res.status(200).json(payload);
     }
 
     // 1. If valid user location is provided, filter dynamically based on each seller's service radius!

@@ -28,6 +28,7 @@ const AllSellers = () => {
 
   const userLat = locationContext?.currentLocation?.lat || locationContext?.currentLocation?.latitude;
   const userLng = locationContext?.currentLocation?.lng || locationContext?.currentLocation?.longitude;
+  const selectedBrandId = locationContext?.currentLocation?.brandId || '';
 
   useEffect(() => {
     let isMounted = true;
@@ -35,7 +36,9 @@ const AllSellers = () => {
     const fetchSellers = async () => {
       try {
         setLoading(true);
-        const params = (userLat != null && userLng != null) ? { lat: userLat, lng: userLng } : {};
+        const params = selectedBrandId
+          ? { brandId: selectedBrandId }
+          : (userLat != null && userLng != null) ? { lat: userLat, lng: userLng } : {};
         const res = await sellerService.getPublicSellers(params);
         if (!isMounted) return;
 
@@ -63,7 +66,7 @@ const AllSellers = () => {
       isMounted = false;
       window.removeEventListener('savitri_location_changed', handleLocChange);
     };
-  }, [userLat, userLng]);
+  }, [userLat, userLng, selectedBrandId]);
 
   const categories = ['All', 'Groceries', 'Fresh Produce', 'Organic', 'Dry Fruits', 'Superstore'];
 

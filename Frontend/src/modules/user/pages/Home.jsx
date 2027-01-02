@@ -83,10 +83,13 @@ const Home = () => {
 
   const userLat = locationContext?.currentLocation?.lat || locationContext?.currentLocation?.latitude;
   const userLng = locationContext?.currentLocation?.lng || locationContext?.currentLocation?.longitude;
+  const selectedBrandId = locationContext?.currentLocation?.brandId || '';
 
-  const homeCacheKey = (userLat != null && userLng != null) 
-    ? `home_data_${Number(userLat).toFixed(3)}_${Number(userLng).toFixed(3)}`
-    : 'home_data_default';
+  const homeCacheKey = selectedBrandId
+    ? `home_data_brand_${selectedBrandId}`
+    : (userLat != null && userLng != null)
+      ? `home_data_${Number(userLat).toFixed(3)}_${Number(userLng).toFixed(3)}`
+      : 'home_data_default';
 
   const cachedHome = getCachedData(homeCacheKey);
   const [banners, setBanners] = useState(cachedHome?.banners || []);
@@ -109,7 +112,13 @@ const Home = () => {
           const hasSelectedLocation = localStorage.getItem('userLocation') && localStorage.getItem('savitri_selected_checkout_address');
           if (!hasSelectedLocation) clearStoredUserLocation();
         } else {
-          applySavedAddressesAsDeliveryLocation(res.addresses);
+          // Keep an explicit brand selection chosen from the header brand picker
+          let isBrandPick = false;
+          try {
+            const cur = JSON.parse(localStorage.getItem('userLocation') || 'null');
+            isBrandPick = Boolean(cur?.isBrandSelection && cur?.brandId);
+          } catch {}
+          if (!isBrandPick) applySavedAddressesAsDeliveryLocation(res.addresses);
         }
       } catch (e) {}
     })();
@@ -145,7 +154,9 @@ const Home = () => {
 
     const loadAllHomeData = async () => {
       try {
-        const locationParams = (userLat != null && userLng != null) ? { lat: userLat, lng: userLng } : {};
+        const locationParams = selectedBrandId
+          ? { brandId: selectedBrandId }
+          : (userLat != null && userLng != null) ? { lat: userLat, lng: userLng } : {};
 
         const [bannersRes, categoriesRes, sellersRes, flashRes, bestRes] = await Promise.allSettled([
           bannerService.getBanners(),
@@ -229,7 +240,7 @@ const Home = () => {
       isMounted = false;
       window.removeEventListener('savitri_location_changed', handleLocChange);
     };
-  }, [userLat, userLng]);
+  }, [userLat, userLng, selectedBrandId]);
 
   // Live flash-deal countdown (end of local day — same as FlashSale page)
   useEffect(() => {

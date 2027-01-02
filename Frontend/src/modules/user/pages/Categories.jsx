@@ -59,6 +59,7 @@ const Categories = () => {
 
   const userLat = locationContext?.currentLocation?.lat || locationContext?.currentLocation?.latitude;
   const userLng = locationContext?.currentLocation?.lng || locationContext?.currentLocation?.longitude;
+  const selectedBrandId = locationContext?.currentLocation?.brandId || '';
 
   const [toastMessage, setToastMessage] = useState('');
   const [searchInput, setSearchInput] = useState('');
@@ -232,7 +233,7 @@ const Categories = () => {
     let isMounted = true;
     const fetchCategoryProducts = async () => {
       try {
-        const cached = readProductCache(activeCategory, activeSubCategory);
+        const cached = selectedBrandId ? null : readProductCache(activeCategory, activeSubCategory);
         if (cached) {
           setProducts(cached);
           setLoadingProducts(false);
@@ -246,7 +247,9 @@ const Categories = () => {
         if (activeSubCategory) {
           params.subCategory = activeSubCategory;
         }
-        if (userLat != null && userLng != null) {
+        if (selectedBrandId) {
+          params.brandId = selectedBrandId;
+        } else if (userLat != null && userLng != null) {
           params.lat = userLat;
           params.lng = userLng;
         }
@@ -256,7 +259,7 @@ const Categories = () => {
 
         if (res && res.success && Array.isArray(res.products)) {
           setProducts(res.products);
-          writeProductCache(activeCategory, activeSubCategory, res.products);
+          if (!selectedBrandId) writeProductCache(activeCategory, activeSubCategory, res.products);
           if (activeCategory === 'All' && !activeSubCategory) {
             setTotalProductCount(res.total || res.products.length);
           }
@@ -282,7 +285,7 @@ const Categories = () => {
       isMounted = false; 
       window.removeEventListener('savitri_location_changed', handleLocChange);
     };
-  }, [activeCategory, activeSubCategory, userLat, userLng]);
+  }, [activeCategory, activeSubCategory, userLat, userLng, selectedBrandId]);
 
   const handleWishlistClick = (e, product) => {
     e.stopPropagation();
