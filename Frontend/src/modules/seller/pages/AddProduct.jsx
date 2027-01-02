@@ -258,12 +258,17 @@ const AddProduct = () => {
 
   // Homepage Sections Selection
   const [selectedHomeSections, setSelectedHomeSections] = useState(['flash_sale', 'bestseller']);
-  const [toastMsg, setToastMsg] = useState('');
+  const [toast, setToast] = useState(null); // { message, type: 'success' | 'error' | 'info' }
+  const toastTimerRef = useRef(null);
+  const [fieldErrors, setFieldErrors] = useState({});
+  const [submitError, setSubmitError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [createdSuccessModal, setCreatedSuccessModal] = useState(null);
 
   const fileInputRef = useRef(null);
   const multipleFileInputRef = useRef(null);
+  const taxRateRef = useRef(null);
+  const hsnCodeRef = useRef(null);
 
   // Customer Home only loads flash_sale + bestseller — keep picker in sync
   const availableSections = [
@@ -279,21 +284,36 @@ const AddProduct = () => {
     );
   };
 
-  const showToast = (msg) => {
-    setToastMsg(msg);
-    setTimeout(() => setToastMsg(''), 4000);
+  const showToast = (message, type = 'info') => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    setToast({ message, type });
+    toastTimerRef.current = setTimeout(() => setToast(null), type === 'error' ? 6000 : 4000);
   };
+
+  useEffect(() => () => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+  }, []);
 
   const resetForm = () => {
     setFormData({
       ...initialData,
       seller: defaultSellerName
     });
+    setFieldErrors({});
+    setSubmitError('');
     setCreatedSuccessModal(null);
   };
 
   const handleInputChange = (field, value) => {
     setFormData(prev => ({ ...prev, [field]: value }));
+    if (fieldErrors[field]) {
+      setFieldErrors(prev => {
+        const next = { ...prev };
+        delete next[field];
+        return next;
+      });
+    }
+    if (submitError) setSubmitError('');
   };
 
   const [uploadingImage, setUploadingImage] = useState(false);
@@ -304,7 +324,7 @@ const AddProduct = () => {
     const maxFiles = files.slice(0, 3);
     
     setUploadingImage(true);
-    showToast(`Optimizing & uploading ${maxFiles.length} gallery image(s)...`);
+    showToast(`Optimizing & uploading ${maxFiles.length} gallery image(s)...`, 'info');
 
     for (const file of maxFiles) {
       try {
@@ -335,7 +355,7 @@ const AddProduct = () => {
       }
     }
     setUploadingImage(false);
-    showToast(`${maxFiles.length} gallery image(s) processed!`);
+    showToast(`${maxFiles.length} gallery image(s) processed!`, 'success');
   };
 
   const removeGalleryImage = (indexToRemove) => {
@@ -350,7 +370,7 @@ const AddProduct = () => {
     if (file) {
       try {
         setUploadingImage(true);
-        showToast(`Optimizing & uploading "${file.name}"...`);
+        showToast(`Optimizing & uploading "${file.name}"...`, 'info');
         const compressed = await compressAndResizeImage(file, 1000, 1000, 0.75);
         if (compressed) {
           let finalUrl = compressed.dataUrl;
@@ -370,11 +390,11 @@ const AddProduct = () => {
             [field]: finalUrl,
             [`${field}File`]: file.name
           }));
-          showToast(`Image "${file.name}" uploaded successfully!`);
+          showToast(`Image "${file.name}" uploaded successfully!`, 'success');
         }
       } catch (err) {
         console.error('Error uploading image:', err);
-        showToast('Error optimizing image.');
+        showToast('Error optimizing image. Please try another file.', 'error');
       } finally {
         setUploadingImage(false);
       }
@@ -383,23 +403,36 @@ const AddProduct = () => {
 
   const handleFormSubmit = async (e, statusToSave = 'Published') => {
     e.preventDefault();
+    setSubmitError('');
 
-    // HSN code and GST rate are required on every product
-    if (!validHsn(String(formData.hsnCode || '').trim())) {
-      showToast('Enter the HSN code of this product (4 to 8 digits).');
-      return;
-    }
+    // Validate all mandatory fields together so every missing field is highlighted
+    const errors = {};
     if (!rateDigits(formData.taxRate)) {
-      showToast('Select the GST rate of this product.');
+      errors.taxRate = 'Select the GST tax rate for this product.';
+    }
+    if (!validHsn(String(formData.hsnCode || '').trim())) {
+      errors.hsnCode = 'Enter a valid HSN code (4 to 8 digits).';
+    }
+    if (Object.keys(errors).length > 0) {
+      setFieldErrors(errors);
+      const summary = [
+        errors.taxRate ? 'GST Rate' : null,
+        errors.hsnCode ? 'HSN Code (4–8 digits)' : null,
+      ].filter(Boolean).join(' and ');
+      const msg = `Please complete required field${Object.keys(errors).length > 1 ? 's' : ''}: ${summary}.`;
+      setSubmitError(msg);
+      showToast(msg, 'error');
+      const targetRef = errors.taxRate ? taxRateRef : hsnCodeRef;
+      targetRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      targetRef.current?.focus();
       return;
     }
-
-    // TEMP: soft validation — auto-fill missing fields instead of blocking submit
-    // (variant / price / stock hard checks disabled for now)
+    setFieldErrors({});
 
     if (shippingProblems.length > 0) {
       setShipOpen(true);
-      showToast(shippingProblems[0]);
+      setSubmitError(shippingProblems[0]);
+      showToast(shippingProblems[0], 'error');
       return;
     }
 
@@ -409,7 +442,9 @@ const AddProduct = () => {
       const wanted = usesVariants ? variantTotal() : Number(formData.stock || 0);
       const raised = usesVariants && formData.variants.some((v) => savedStock.variants[variantKey(v)] !== undefined && Number(stockOfVariant(v)) > savedStock.variants[variantKey(v)]);
       if (raised || wanted > savedStock.total) {
-        showToast('Stock can only be increased from Stock Purchases.');
+        const stockMsg = 'Stock can only be increased from Stock Purchases.';
+        setSubmitError(stockMsg);
+        showToast(stockMsg, 'error');
         return;
       }
     }
@@ -476,6 +511,9 @@ const AddProduct = () => {
         // untouched stock is not sent, so sales made while the form was open are not overwritten
         else if (!savedStock.hasVariants && finalStock === savedStock.total) delete payload.stock;
         const res = await productService.updateProduct(editId, payload);
+        if (!res || res.success === false) {
+          throw new Error(res?.message || 'The server did not confirm the product update.');
+        }
         console.log('Product updated in DB:', res);
 
         const updatedProd = res?.product || payload;
@@ -502,30 +540,34 @@ const AddProduct = () => {
         );
         localStorage.setItem('savitri_custom_products', JSON.stringify(updatedLocal));
 
-        showToast(`Product "${formData.name}" updated successfully!`);
+        showToast(`Product "${formData.name || updatedProd.name}" updated successfully!`, 'success');
         setTimeout(() => {
           navigate('/seller/products');
         }, 1200);
       } else {
         const res = await productService.createProduct(payload);
+        const createdProd = res?.product;
+        if (!res || res.success === false || !createdProd?._id) {
+          throw new Error(res?.message || 'The server did not confirm product creation. Your form has not been reset.');
+        }
         console.log('Product saved to DB:', res);
 
-        const createdProd = res?.product || res;
-        const generatedSku = createdProd?.sku || finalSku;
+        const generatedSku = createdProd.sku || finalSku;
         const newProductObj = {
-          _id: createdProd?._id,
-          id: createdProd?._id || generatedSku,
-          name: formData.name || 'New Product',
+          _id: createdProd._id,
+          id: createdProd._id,
+          name: createdProd.name || formData.name || 'New Product',
           seller: formData.seller || defaultSellerName,
-          category: formData.category,
-          subCategory: formData.subCategory,
-          image: createdProd?.mainImage || formData.mainImage || '',
-          galleryImages: createdProd?.galleryImages || formData.galleryImages || [],
+          category: createdProd.category || formData.category,
+          subCategory: createdProd.subCategory ?? formData.subCategory,
+          image: createdProd.mainImage || formData.mainImage || '',
+          galleryImages: createdProd.galleryImages || formData.galleryImages || [],
           variation: finalVariation,
-          stock: finalStock,
-          status: statusToSave,
-          mrp: finalMrp,
-          salePrice: finalSalePrice,
+          stock: createdProd.stock ?? finalStock,
+          status: createdProd.status || statusToSave,
+          mrp: createdProd.mrp ?? finalMrp,
+          salePrice: createdProd.salePrice ?? finalSalePrice,
+          sku: generatedSku,
           homeSections: selectedHomeSections,
           hasVariants: Boolean(formData.hasVariants && cleanVariantOptions.length > 0),
           variantOptions: cleanVariantOptions,
@@ -537,11 +579,31 @@ const AddProduct = () => {
         localStorage.setItem('savitri_custom_products', JSON.stringify(updatedLocal));
 
         setCreatedSuccessModal(newProductObj);
-        showToast(`Product "${formData.name}" added and saved to DB!`);
+        showToast(`Product "${newProductObj.name}" saved successfully!`, 'success');
       }
     } catch (err) {
       console.error('Error saving product to backend DB:', err);
-      showToast(`Error: ${err.response?.data?.message || err.message}`);
+      const data = err.response?.data;
+      const errMsg =
+        data?.message ||
+        (Array.isArray(data?.errors) && data.errors[0]) ||
+        (err.message === 'Network Error'
+          ? 'Network error — could not reach the server. Please check your connection and try again.'
+          : err.message) ||
+        'Could not save the product. Please review the form and try again.';
+
+      // Highlight server-reported HSN / GST errors directly on the fields
+      const serverFieldErrors = {};
+      if (/hsn/i.test(errMsg)) serverFieldErrors.hsnCode = errMsg;
+      if (/gst|tax/i.test(errMsg)) serverFieldErrors.taxRate = errMsg;
+      if (Object.keys(serverFieldErrors).length > 0) {
+        setFieldErrors(prev => ({ ...prev, ...serverFieldErrors }));
+        (serverFieldErrors.taxRate ? taxRateRef : hsnCodeRef).current?.focus();
+      }
+
+      // Never reset the form when saving fails
+      setSubmitError(errMsg);
+      showToast(errMsg, 'error');
     } finally {
       setIsSubmitting(false);
     }
@@ -602,10 +664,26 @@ const AddProduct = () => {
       )}
 
       {/* Toast Notification */}
-      {toastMsg && (
-        <div className="fixed bottom-6 right-6 z-50 bg-slate-900 text-white px-5 py-3 rounded-xl shadow-2xl flex items-center gap-2 border border-slate-700 animate-bounce">
-          <CheckCircle size={18} className="text-emerald-400" />
-          <span className="text-sm font-medium">{toastMsg}</span>
+      {toast && (
+        <div
+          role={toast.type === 'error' ? 'alert' : 'status'}
+          data-testid={`product-toast-${toast.type}`}
+          className={`fixed bottom-6 right-6 z-50 px-5 py-3 rounded-xl shadow-2xl flex items-center gap-2.5 border max-w-md ${
+            toast.type === 'error'
+              ? 'bg-rose-950 text-rose-50 border-rose-500'
+              : toast.type === 'success'
+              ? 'bg-slate-900 text-white border-emerald-500'
+              : 'bg-slate-900 text-white border-slate-700'
+          }`}
+        >
+          {toast.type === 'error' ? (
+            <AlertCircle size={18} className="text-rose-400 shrink-0" />
+          ) : toast.type === 'success' ? (
+            <CheckCircle size={18} className="text-emerald-400 shrink-0" />
+          ) : (
+            <Sparkles size={18} className="text-sky-400 shrink-0" />
+          )}
+          <span className="text-sm font-medium">{toast.message}</span>
         </div>
       )}
 
@@ -970,25 +1048,47 @@ const AddProduct = () => {
 
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1.5">GST Tax Rate *</label>
-              <select 
+              <select
+                ref={taxRateRef}
                 value={formData.taxRate}
+                aria-invalid={Boolean(fieldErrors.taxRate)}
                 onChange={(e) => handleInputChange('taxRate', e.target.value)}
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:border-[#F7941D]"
+                className={`w-full rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none border ${
+                  fieldErrors.taxRate
+                    ? 'bg-rose-50 border-rose-500 ring-2 ring-rose-100 focus:border-rose-600'
+                    : 'bg-slate-50 border-slate-200 focus:border-[#F7941D]'
+                }`}
               >
                 <option value="">Select GST rate…</option>
                 {GST_RATES.map((r) => <option key={r} value={`${r}%`}>{r === '0' ? '0% (Exempt)' : `${r}% GST`}</option>)}
               </select>
+              {fieldErrors.taxRate && (
+                <p className="mt-1 mb-0 text-xs font-medium text-rose-600 flex items-center gap-1" role="alert">
+                  <AlertCircle size={13} className="shrink-0" /> {fieldErrors.taxRate}
+                </p>
+              )}
             </div>
 
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1.5">HSN Code *</label>
-              <input 
-                type="text" 
+              <input
+                ref={hsnCodeRef}
+                type="text"
                 placeholder="e.g. 0713"
                 value={formData.hsnCode}
+                aria-invalid={Boolean(fieldErrors.hsnCode)}
                 onChange={(e) => handleInputChange('hsnCode', cleanHsnInput(e.target.value))}
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:border-[#F7941D]"
+                className={`w-full rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none border ${
+                  fieldErrors.hsnCode
+                    ? 'bg-rose-50 border-rose-500 ring-2 ring-rose-100 focus:border-rose-600'
+                    : 'bg-slate-50 border-slate-200 focus:border-[#F7941D]'
+                }`}
               />
+              {fieldErrors.hsnCode && (
+                <p className="mt-1 mb-0 text-xs font-medium text-rose-600 flex items-center gap-1" role="alert">
+                  <AlertCircle size={13} className="shrink-0" /> {fieldErrors.hsnCode}
+                </p>
+              )}
             </div>
           </div>
         </div>
@@ -1271,6 +1371,14 @@ const AddProduct = () => {
             </div>
           )}
         </div>
+
+        {/* Inline Save / Validation Error Banner */}
+        {submitError && (
+          <div role="alert" className="p-3.5 rounded-xl bg-rose-50 border border-rose-300 text-rose-800 text-sm font-medium flex items-start gap-2.5">
+            <AlertCircle size={18} className="text-rose-600 shrink-0 mt-0.5" />
+            <span>{submitError}</span>
+          </div>
+        )}
 
         {/* Submit Button */}
         <div className="pt-4 flex items-center justify-end gap-3">
